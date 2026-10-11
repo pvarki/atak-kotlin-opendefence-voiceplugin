@@ -1,0 +1,22 @@
+# Gradle and Kotlin build state
+.gradle/
+.gradle-home/
+.kotlin/
+build/
+# Machine-local settings: SDK paths, TAK repo credentials, debug-key passwords
+local.properties
+# takdev working files. takdev also applies espresso/testSetup.gradle on its own, so the SDK's espresso
+# folder stays out of the tree.
+.takdev/
+espresso/
+# Keys and build outputs (also enforced by the no-binaries hook)
+*.jks
+*.keystore
+android_keystore
+*.apk
+*.aab
+# Tool state
+.idea/
+.prettier_cache
+.claude/worktrees/
+.claude/settings.local.json

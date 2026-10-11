@@ -1,0 +1,17 @@
+[versions]
+agp = "8.13.2" # takdev 3.5.3 blocks AGP 9; its default build-tools (35.0.0) is a README prerequisite
+# Compiler and Gradle plugin. Capped: the newest that accepts kotlinStdlib's language level without a
+# deprecation warning, which allWarningsAsErrors turns into an error. Never raise kotlinStdlib to silence it.
+kotlin = "2.4.10"
+kotlinStdlib = "2.2.0" # ATAK 5.6's runtime; sets the Kotlin API level of all code
+ktlint = "1.8.0"
+
+[libraries]
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinStdlib" }
+kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlinStdlib" }
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

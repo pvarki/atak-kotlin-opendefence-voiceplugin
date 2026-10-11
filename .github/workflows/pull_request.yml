@@ -1,0 +1,22 @@
+name: Pull request
+on:
+  pull_request:
+  workflow_dispatch:
+permissions: {} # each job opts in
+jobs:
+  general-check:
+    permissions:
+      contents: read # general-check sets none itself; this caps it
+    uses: pvarki/config-ci-library/.github/workflows/general-check.yml@1786399bf62c2b691f1e8fb9dcfc7a0be72a2846 # v0.14.1+261010
+  sdk-free:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - name: Check everything that needs no ATAK SDK
+        run: JAVA_HOME="${JAVA_HOME_17_X64:?}" ./gradlew --no-daemon -PsdkFree=true check

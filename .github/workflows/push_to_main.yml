@@ -1,0 +1,31 @@
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {} # nothing by default
+jobs:
+  release:
+    # A dispatch on a branch never tags it. A repo created from this template skips its creation push, so the
+    # unrenamed copy is never released.
+    if: github.ref == 'refs/heads/main' && !github.event.created
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push the tag, create the release
+      packages: read # pull the releasenote-tool image
+      pull-requests: read # read the releasenote blocks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tag-release pushes with the checkout credentials
+      - id: tag
+        uses: pvarki/config-ci-library/.github/actions/tag-release@1786399bf62c2b691f1e8fb9dcfc7a0be72a2846 # v0.14.1+261010
+      - if: steps.tag.outputs.tag != ''
+        uses: pvarki/config-ci-library/.github/actions/release-notes@1786399bf62c2b691f1e8fb9dcfc7a0be72a2846 # v0.14.1+261010
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          release: ${{ steps.tag.outputs.version }}
+          slides: "" # its default renders pdf,pptx
+          # This job holds a write token: run the image by digest, not by its mutable tag.
+          image: ghcr.io/pvarki/releasenote-tool@sha256:75d2d7a674b90c062228b36b3eaac007f162f696e9b123c7e958fc2b9575862d # 1.0.1
+          attach-to-release: "true"
