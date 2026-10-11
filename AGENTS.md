@@ -117,6 +117,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   baselines.
 - JUnit 4, kotlin-test and hand-written fakes; no mocking framework or Robolectric.
 - The owner approves every dependency.
+- Every `.kt` file starts with `// SPDX-License-Identifier: Apache-2.0` (hook `kotlin-spdx`). A ported file adds
+  the plan §3.4 "Derived from TAK-XVoice" line, naming the XVoice path, and the NOTICE covers it.
 - Sources are Kotlin and build scripts `.kts` only. Plugin code is fenced by `kotlin-forbidden-apis`: no process
   execution, class loaders, reflection, custom trust managers or hostname verifiers, WebViews or HTML
   rendering. TLS uses the platform's PKIX with explicit anchors (plan §4.3), so it needs no exception.

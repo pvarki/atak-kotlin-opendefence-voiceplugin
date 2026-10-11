@@ -145,3 +145,11 @@ repos:
         stages: [pre-commit]
         entry: 'actions/(upload-artifact|cache)(/[\w-]+)?@|gradle/actions/setup-gradle@|^\s*cache:|pull_request_target|workflow_run|secrets:\s*inherit|write-all|--scan\b|^\s*image:(?!\s*\S+@sha256:[0-9a-f]{64})'
         files: '^\.github/(workflows|actions)/'
+      # Every Kotlin file starts with its SPDX licence identifier.
+      - id: kotlin-spdx
+        name: Kotlin files start with an SPDX licence identifier
+        language: pygrep
+        stages: [pre-commit]
+        entry: '\A// SPDX-License-Identifier: Apache-2\.0\n'
+        args: [--negate, --multiline]
+        files: '\.kt$'
