@@ -10,9 +10,10 @@ from the unreleased harness branch.
 
 - Setup: a JDK 17 to 24, and `local.properties` with `sdk.dir`, `sdk.path` and the four `takDebugKey*` settings
   (README). Settings come from `-P` or `local.properties` only, never the committed `gradle.properties`.
-- Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floor: `:core` 75% instructions and branches,
-  fail-closed).
-- Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`.
+- Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed: `:core` 75% and `:audio`
+  65%, instructions and branches).
+- Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then
+  `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
@@ -20,39 +21,60 @@ from the unreleased harness branch.
 - Dependency change: empty `<components>` in `gradle/verification-metadata.xml` (Gradle never prunes, and the
   build refuses a missing file). From an empty `GRADLE_USER_HOME`, run
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then the full gate the
-  same way. Add the other OS's `aapt2-<version>-{linux,osx}.jar` sha256 by hand, after checking its sha1 against
-  Google Maven's. Review the diff.
+  same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
+  against the repository's published one. Review the diff.
 - TPP zip, only from a tag on reviewed `main`:
 
   ```sh
-  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=<repo>/ -o <scratch>/<repo>-<version>.zip v<version>
+  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=odvoice/ -o <scratch>/odvoice-<version>.zip v<version>
   ```
 
+- Product names stay in `devices/`: `git grep -n -i -E 'aina|pryme|samsung' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'` prints nothing.
+- Code lines (budget about 7,000): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
 - Agent sandbox: add `--gradle-user-home .gradle-home --no-daemon` to Gradle runs.
 
 ## Architecture & boundaries
 
-- Layers: core `core/` (plain Kotlin, no Android or ATAK types; today `PluginLog`); edge `app/` (the ATAK
-  plugin; ATAK's `main.jar` is compileOnly); composition `VoicePlugin`, the single root, entered only through
-  `app/src/main/assets/plugin.xml`.
-- Allowed directions: `:app` → `:core` only.
-- Contracts: the SDK's current pattern, `IPlugin` with `IHostUIService`, `Pane` and `ToolbarItem`. Never
-  `AbstractPlugin`, `DropDownMapComponent` or `DropDownReceiver`: the SDK keeps them for migration only.
-- Do not copy: the ATAK SDK samples (SDK licence section 6), the GPL-3.0 atak-civ examples, or XVoice build files.
+- Layers:
+  - core `core/`: plain Kotlin with no Android or ATAK types. The Mumble protocol, TLS, identity, nets and
+    `VoiceClient`, the single API to the voice link.
+  - edge `audio/`: Android audio, Bluetooth, PTT and the voice service, in the plugin APK's own process. No
+    `INTERNET`. It never depends on `:core`; the on-device TLS test alone uses `:core`'s test fixtures.
+  - edge `app/`: ATAK. The identity, the pane, and the binder client in ATAK's process.
+  - adapters `audio/.../devices/` and `app/.../devices/`: one file per PTT device family; `Devices.kt` is the only
+    list.
+  - composition: `VoicePlugin` (root A, ATAK's process) and `VoiceService` (root B, the APK process).
+- Allowed directions: `:app` → `:core`, and `:audio` only through `<pkg>.audio.ipc`; `:audio` → nothing of ours.
+- Contracts: the binder `IVoicePlant`/`IVoiceListener` (plan §2.4; one APK, so no AIDL versioning);
+  `VoiceClient` (plan §2.5); the plugin entry `IPlugin` with a pane and a toolbar item. Never `AbstractPlugin`,
+  `DropDownMapComponent` or `DropDownReceiver`.
+- Seam rules (plan §2.6): only `:audio` touches the microphone, speaker, SCO, audio focus or Bluetooth; exactly
+  one routing decision, `TxController.deliver()`; the binder is signer-pinned both ways; the APK UID has no
+  `INTERNET`.
+- Voice-command guard-rails (Phase 3, not v1): an action needs the assistant on, local microphone audio while
+  nothing plays, the `<wake word>` first, a closed grammar with every value checked, a read-back confirmed within
+  10 s, and dispatch as the user through ATAK. Nothing that wipes, changes settings, imports or deletes is
+  reachable by voice.
+- Do not copy: the ATAK SDK samples (SDK licence section 6), the GPL-3.0 atak-civ examples, or XVoice code other
+  than the files plan §3.1 ports, each with its `Derived from` header and the NOTICE entry.
 - Tripwire: `git grep -nE '^import (androidx?|dalvik|com\.atak|com\.atakmap|gov\.tak)\.' -- core/` prints nothing.
 
 ## Crown jewels
 
 TODO(owner): confirm with `pvarki-crown-jewels`.
 
-- J1, ATAK's process (TAK credentials, certificates, positions): plugin code runs there. Guarded by no runtime
-  dependencies, the compileOnly stdlib, `kotlin-forbidden-apis`, `no-java-sources` and the ATAK-ships guard.
-- J2, release and signing: release builds are unsigned and TPP signs them; the debug key loads only in developer
-  ATAK; the TPP zip comes from `git archive` of a tag on reviewed `main`, and `v*` tags cannot move.
-- J3, the build supply chain: wrapper sha256, strict dependency verification, the takdev sha256 pin, exact
-  versions, the `gradle-*` and `no-groovy-scripts` fences and actions pinned by SHA.
-- J4, SDK licence material: the `no-binaries` and `ci-sealed` fences and the ignored `espresso/`; every file here
-  is written fresh.
+- J1, the TAK client key and p12 password, in ATAK's store: read inside the `dial` supplier before every dial into
+  an in-memory KeyStore, zeroed after loading, never held in an `:app` field, logged or sent over the binder. Any
+  new runtime dependency in `:core` or `:app` is a crown-jewel change.
+- J2, the microphone and every frame: `CallerGate` in `onTransact` (signer pin at `attach`, UID on every call),
+  input ids `INPUT_SCREEN`/`INPUT_KEY` only, size- and queue-checked `play`, capture only while PTT is held,
+  can-talk is true and the service is in the foreground.
+- J3, voice confidentiality and attribution: PKIX over the explicit anchor set (never the system anchors), the
+  hostname before any Mumble message, TLS 1.3 only. Speaker names come only from Murmur.
+- J4, data others act on: v1 sends no CoT, chat or channel changes.
+- J5, the release path: the TPP zip from `git archive` of a tag on reviewed `main`; `v*` tags cannot move.
+- J6, the build supply chain: wrapper sha256, strict dependency verification, the takdev pin, exact versions, the
+  fences, actions pinned by SHA.
 
 ## Gotchas
 
@@ -61,30 +83,31 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   `build.gradle.kts` and takdev's version and sha256 pin in `app/build.gradle.kts` move together, from the new
   SDK's `docs/dependencies.txt` and its `atak-gradle-takdev.jar`. Re-check the first part of
   `proguard-rules.pro`, `minSdk` and the README support table against the new SDK.
-- Code in ATAK's process never bundles a library ATAK ships; declare it compileOnly. A module that runs in the
-  plugin's own process is the one exception, and it needs an owner-approved allowlist.
+- Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
+  bundled stdlib is the one owner-approved exception (plan N13).
 - takdev 3.5.3 blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x patches, which run
-  on JDK 17 to 24 only: JDK 25 fails with a bare version number.
+  on JDK 17 to 24 only.
+- No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,
+  capture and playback threads (plan §11.3).
 - Gradle never verifies `files()`, `fileTree()` or `apply(from)`; the fences refuse them, apart from takdev's
   hash-checked jar.
 - Use `object :`, never SAM lambdas, in ATAK callbacks. Never add `proguard-android-optimize.txt`.
-- Never use `android.R.style.Theme_Holo` in code: it is deprecated and fails the build. Use `R.style.PluginTheme`.
-- The plugin description is one line. Versions come from `gradle.properties`, never takdev's git-based ones,
-  because TPP builds have no `.git`.
-- takdev's lint runs in release builds only, and its repackage check never fires for this layout: only the
-  rename check in the template's README catches a template name left behind.
+- The plugin description is one line. Versions come from `gradle.properties`, never takdev's git-based ones.
+- takdev's lint runs in release builds only, and its repackage check never fires for this layout.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
-  against the plugin's minSdk.
+  against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
-- Debug (SDK-key) builds go on test handsets only. A signer change needs an uninstall.
+- The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
+  `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
+- Device steps are proposed, never run unasked. Only SDK-signed debug builds go on test handsets; a signer change
+  needs an uninstall.
+- Logging: JUL logger `ODVoice` in `:core` with the AUDIT level for security events; `Log.e("ODVoice", "AUDIT …")`
+  in the edges. Never log keys, passwords, audio, positions, full MAC addresses, or callsigns in AUDIT lines.
 - Dispatch the PR workflow from a branch: on `main` it fails `no-commit-to-branch`.
 - A Dependabot PR needs a version-bump commit before it can merge.
-- Logging: JUL in `:core`, the AUDIT level for security events. Never log keys, credentials, positions or
-  message content.
-- Deliberate deviations from the pvarki standards: no Dockerfile (the ATAK SDK cannot go in an image; the
-  SDK-free build is pinned by the wrapper and dependency verification); logcat lines are not ECS JSON (the AUDIT
-  level stays); and config-ci-library's `general-check` still runs its own actions by tag and
-  `validate-bumpversion@main`, and its `release-notes` runs `docker/login-action` by tag. Those two are fixed
+- Deliberate deviations from the pvarki standards: no Dockerfile (the ATAK SDK cannot go in an image); logcat lines
+  are not ECS JSON (the AUDIT level stays); config-ci-library's `general-check` still runs its own actions by tag
+  and `validate-bumpversion@main`, and its `release-notes` runs `docker/login-action` by tag. Those two are fixed
   upstream, not here.
 - Commit subjects of 50 characters or fewer are checked in review; the commit-msg hook checks the type only.
 
@@ -92,12 +115,14 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 
 - ktlint's official style through `.editorconfig`. Android Lint and `allWarningsAsErrors` are gates, with no
   baselines.
-- JUnit 4, kotlin-test and hand-written fakes; no mocking framework.
+- JUnit 4, kotlin-test and hand-written fakes; no mocking framework or Robolectric.
 - The owner approves every dependency.
 - Sources are Kotlin and build scripts `.kts` only. Plugin code is fenced by `kotlin-forbidden-apis`: no process
-  execution, class loaders, reflection, custom trust managers or hostname verifiers, WebViews or HTML rendering.
+  execution, class loaders, reflection, custom trust managers or hostname verifiers, WebViews or HTML
+  rendering. TLS uses the platform's PKIX with explicit anchors (plan §4.3), so it needs no exception.
 
 ## Related repos
 
-- pvarki/config-ci-library: the pre-commit config, `general-check`, `tag-release` and `release-notes`.
-- pvarki/markdown-pvarki-best_practises: the standards and the agent harness.
+- pvarki/markdown-opendefence-pm: VOICE-PLUGIN-PLAN.md, the design and slices.
+- pvarki/opendefence-platform: the voice server (Murmur, murmur-agent, mumblermapi).
+- pvarki/config-ci-library and pvarki/markdown-pvarki-best_practises: CI and the standards.
