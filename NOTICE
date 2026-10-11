@@ -1,0 +1,10 @@
+OpenDefence Voice
+
+This product includes software derived from TAK-XVoice
+(https://github.com/TX-RX/TAK-XVoice), licensed under the Apache License,
+Version 2.0. The files taken from it name their origin in a "Derived from
+TAK-XVoice" header. They were taken at commit f0209df (tag odvoice-port-base)
+and modified by OpenDefence. TAK-XVoice's NOTICE carries this attribution:
+
+  XV — ATAK voice plugin
+  Copyright 2026 XV contributors
