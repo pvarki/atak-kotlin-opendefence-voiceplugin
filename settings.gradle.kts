@@ -3,6 +3,10 @@ pluginManagement {
         google()
         mavenCentral() // no Gradle plugin portal: one host less to trust
     }
+    resolutionStrategy.eachPlugin {
+        // The protobuf plugin publishes its marker only to the plugin portal: take the module from Maven Central.
+        if (requested.id.id == "com.google.protobuf") useModule("com.google.protobuf:protobuf-gradle-plugin:${requested.version}")
+    }
 }
 
 dependencyResolutionManagement {

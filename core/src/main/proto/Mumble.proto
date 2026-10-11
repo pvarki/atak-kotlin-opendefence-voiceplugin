@@ -1,0 +1,154 @@
+// Copyright 2009-2023 The Mumble Developers. All rights reserved.
+// Use of this source code is governed by a BSD-style license
+// that can be found in the LICENSE file at the root of the
+// Mumble source tree or at <https://www.mumble.info/LICENSE>.
+//
+// SPDX-License-Identifier: BSD-3-Clause AND Apache-2.0
+// Derived from TAK-XVoice app/src/main/proto/Mumble.proto at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
+//
+// Mumble's licence text is LICENSE-Mumble.txt, beside this file. Upstream is src/Mumble.proto in
+// mumble-voip/mumble at v1.5.915. This copy keeps only the messages the voice plugin reads or sends, with
+// upstream's field numbers. Voice travels as raw bytes in UDPTunnel frames, so that message needs no schema.
+
+syntax = "proto2";
+package MumbleProto;
+
+option java_package = "fi.opendefence.atak.voice.core.wire";
+option java_outer_classname = "Mumble";
+
+message Version {
+    optional uint32 version = 1;
+    optional string release = 2;
+    optional string os = 3;
+    optional string os_version = 4;
+}
+
+message Authenticate {
+    optional string username = 1;
+    optional string password = 2;
+    repeated string tokens = 3;
+    repeated int32 celt_versions = 4;
+    optional bool opus = 5 [default = false];
+}
+
+message Ping {
+    optional uint64 timestamp = 1;
+    optional uint32 good = 2;
+    optional uint32 late = 3;
+    optional uint32 lost = 4;
+    optional uint32 resync = 5;
+    optional uint32 udp_packets = 6;
+    optional uint32 tcp_packets = 7;
+    optional float udp_ping_avg = 8;
+    optional float udp_ping_var = 9;
+    optional float tcp_ping_avg = 10;
+    optional float tcp_ping_var = 11;
+}
+
+message Reject {
+    enum RejectType {
+        None = 0;
+        WrongVersion = 1;
+        InvalidUsername = 2;
+        WrongUserPW = 3;
+        WrongServerPW = 4;
+        UsernameInUse = 5;
+        ServerFull = 6;
+        NoCertificate = 7;
+        AuthenticatorFail = 8;
+    }
+    optional RejectType type = 1;
+    optional string reason = 2;
+}
+
+message ServerSync {
+    optional uint32 session = 1;
+    optional uint32 max_bandwidth = 2;
+    optional string welcome_text = 3;
+    optional uint64 permissions = 4;
+}
+
+message ChannelRemove {
+    required uint32 channel_id = 1;
+}
+
+message ChannelState {
+    optional uint32 channel_id = 1;
+    optional uint32 parent = 2;
+    optional string name = 3;
+    repeated uint32 links = 4;
+    optional string description = 5;
+    repeated uint32 links_add = 6;
+    repeated uint32 links_remove = 7;
+    optional bool temporary = 8 [default = false];
+    optional int32 position = 9 [default = 0];
+    optional bytes description_hash = 10;
+    optional uint32 max_users = 11;
+    optional bool is_enter_restricted = 12;
+    optional bool can_enter = 13;
+}
+
+message UserRemove {
+    required uint32 session = 1;
+    optional uint32 actor = 2;
+    optional string reason = 3;
+    optional bool ban = 4 [default = false];
+}
+
+message UserState {
+    optional uint32 session = 1;
+    optional uint32 actor = 2;
+    optional string name = 3;
+    optional uint32 user_id = 4;
+    optional uint32 channel_id = 5;
+    optional bool mute = 6;
+    optional bool deaf = 7;
+    optional bool suppress = 8;
+    optional bool self_mute = 9;
+    optional bool self_deaf = 10;
+    optional bytes texture = 11;
+    optional bytes plugin_context = 12;
+    optional string plugin_identity = 13;
+    optional string comment = 14;
+    optional string hash = 15;
+    optional bytes comment_hash = 16;
+    optional bytes texture_hash = 17;
+    optional bool priority_speaker = 18;
+    optional bool recording = 19;
+    // Channels to start or stop listening to (Mumble 1.4 listeners).
+    repeated uint32 listening_channel_add = 21;
+    repeated uint32 listening_channel_remove = 22;
+}
+
+// Outbound: the client asks for its permissions in channel_id (permissions unset, flush false).
+// Inbound: the resolved permission bits for channel_id, or flush = true to drop every cached answer.
+message PermissionQuery {
+    optional uint32 channel_id = 1;
+    optional uint32 permissions = 2;
+    optional bool flush = 3 [default = false];
+}
+
+message PermissionDenied {
+    enum DenyType {
+        Text = 0;
+        Permission = 1;
+        SuperUser = 2;
+        ChannelName = 3;
+        TextTooLong = 4;
+        H9K = 5;
+        TemporaryChannel = 6;
+        MissingCertificate = 7;
+        UserName = 8;
+        ChannelFull = 9;
+        NestingLimit = 10;
+        ChannelCountLimit = 11;
+        ChannelListenerLimit = 12;
+        UserListenerLimit = 13;
+    }
+    optional uint32 permission = 1;
+    optional uint32 channel_id = 2;
+    optional uint32 session = 3;
+    optional string reason = 4;
+    optional DenyType type = 5;
+    optional string name = 6;
+}

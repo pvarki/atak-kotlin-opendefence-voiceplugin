@@ -5,13 +5,19 @@ agp = "8.13.2" # takdev 3.5.3 blocks AGP 9; its default build-tools (35.0.0) is 
 kotlin = "2.4.10"
 kotlinStdlib = "2.2.0" # ATAK 5.6's runtime; sets the Kotlin API level of all code
 ktlint = "1.8.0"
+# protobuf-javalite (bundled in :core, so in ATAK's process) and protoc move together. 4.36.2: 2026-09-17.
+protobuf = "4.36.2"
+protobufPlugin = "0.10.0" # 2026-04-20; Maven Central has no plugin marker, see settings.gradle.kts
 
 [libraries]
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinStdlib" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlinStdlib" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+protobuf-javalite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protobuf" }
+protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "protobuf" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }

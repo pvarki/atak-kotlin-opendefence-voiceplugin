@@ -8,3 +8,15 @@ and modified by OpenDefence. TAK-XVoice's NOTICE carries this attribution:
 
   XV — ATAK voice plugin
   Copyright 2026 XV contributors
+
+core/src/main/proto/Mumble.proto is a reduced copy of Mumble's protocol schema
+(https://github.com/mumble-voip/mumble, src/Mumble.proto at v1.5.915), licensed
+under the BSD 3-Clause licence. Its text is core/src/main/proto/LICENSE-Mumble.txt:
+
+  Copyright (C) 2005-2022 The Mumble Developers
+
+The plugin bundles protobuf-javalite 4.36.2
+(https://github.com/protocolbuffers/protobuf, release v36.2), licensed under the
+BSD 3-Clause licence. Its text, LICENSE at that tag, is core/LICENSE-protobuf.txt:
+
+  Copyright 2008 Google Inc.

@@ -34,3 +34,5 @@
 -repackageclasses atakplugin.ODVoice
 
 # --- Plugin rules below: -keep and -dontwarn only ---
+# protobuf-lite reads message fields by name, and its jar carries no rules (protobuf's java/lite.md).
+-keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
