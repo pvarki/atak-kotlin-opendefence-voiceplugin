@@ -3,9 +3,9 @@ package fi.opendefence.atak.voice
 
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.util.Log
 import com.atak.plugins.impl.PluginContextProvider
 import com.atak.plugins.impl.PluginLayoutInflater
-import fi.opendefence.atak.voice.core.PluginLog
 import gov.tak.api.commons.graphics.Bitmap
 import gov.tak.api.plugin.IPlugin
 import gov.tak.api.plugin.IServiceController
@@ -28,7 +28,6 @@ class VoicePlugin(
             .pluginContext
             .apply { setTheme(R.style.PluginTheme) }
     private val ui: IHostUIService? = services.getService(IHostUIService::class.java)
-    private val log = PluginLog(TAG)
     private var pane: Pane? = null
 
     private val toolbarItem =
@@ -46,14 +45,14 @@ class VoicePlugin(
 
     override fun onStart() {
         ui?.addToolbarItem(toolbarItem)
-        log.info("started")
+        Log.i(TAG, "started")
     }
 
     override fun onStop() {
         pane?.let { ui?.closePane(it) }
         pane = null
         ui?.removeToolbarItem(toolbarItem)
-        log.info("stopped")
+        Log.i(TAG, "stopped")
     }
 
     private fun showPane() {

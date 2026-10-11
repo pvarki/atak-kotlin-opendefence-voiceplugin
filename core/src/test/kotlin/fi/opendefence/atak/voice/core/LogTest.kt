@@ -4,17 +4,16 @@ package fi.opendefence.atak.voice.core
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
-import java.util.logging.Logger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class PluginLogTest {
+class LogTest {
     @Test
-    fun `audit outranks severe`() = assertTrue(PluginLog.AUDIT.intValue() > Level.SEVERE.intValue())
+    fun `audit outranks severe`() = assertTrue(Audit.intValue() > Level.SEVERE.intValue())
 
     @Test
-    fun `logs under the plugin tag at each level`() {
+    fun `logs under the ODVoice tag at each level`() {
         val records = mutableListOf<LogRecord>()
         val handler =
             object : Handler() {
@@ -26,16 +25,15 @@ class PluginLogTest {
 
                 override fun close() = Unit
             }
-        // A strong reference for the whole test: JUL holds loggers weakly.
-        val logger = Logger.getLogger("test-tag").apply { addHandler(handler) }
+        log.addHandler(handler)
         try {
-            PluginLog("test-tag").apply {
-                info("i")
-                audit("a")
-            }
+            log.info("i")
+            log.log(Audit, "a")
         } finally {
-            logger.removeHandler(handler)
+            log.removeHandler(handler)
         }
-        assertEquals(listOf(Level.INFO to "i", PluginLog.AUDIT to "a"), records.map { it.level to it.message })
+        assertEquals("ODVoice", log.name)
+        assertEquals(listOf(Level.INFO to "i", Audit to "a"), records.map { it.level to it.message })
+        assertEquals("AUDIT", records.last().level.name)
     }
 }
