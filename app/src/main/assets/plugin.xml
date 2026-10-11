@@ -2,6 +2,6 @@
 <plugin>
     <extension
         type="gov.tak.api.plugin.IPlugin"
-        impl="fi.opendefence.atak.plugintemplate.TemplatePlugin"
+        impl="fi.opendefence.atak.voice.VoicePlugin"
         singleton="true" />
 </plugin>

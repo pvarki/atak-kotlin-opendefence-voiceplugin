@@ -1,10 +1,10 @@
-package fi.opendefence.atak.plugintemplate
+package fi.opendefence.atak.voice
 
 import android.content.Context
 import android.graphics.drawable.Drawable
 import com.atak.plugins.impl.PluginContextProvider
 import com.atak.plugins.impl.PluginLayoutInflater
-import fi.opendefence.atak.plugintemplate.core.PluginLog
+import fi.opendefence.atak.voice.core.PluginLog
 import gov.tak.api.commons.graphics.Bitmap
 import gov.tak.api.plugin.IPlugin
 import gov.tak.api.plugin.IServiceController
@@ -19,7 +19,7 @@ import gov.tak.platform.marshal.MarshalManager
  * The plugin's composition root. ATAK creates it from assets/plugin.xml;
  * whatever onStart registers, onStop unregisters.
  */
-class TemplatePlugin(
+class VoicePlugin(
     services: IServiceController,
 ) : IPlugin {
     private val context: Context =
@@ -68,6 +68,6 @@ class TemplatePlugin(
     }
 
     private companion object {
-        const val TAG = "OdPluginTemplate"
+        const val TAG = "ODVoice"
     }
 }

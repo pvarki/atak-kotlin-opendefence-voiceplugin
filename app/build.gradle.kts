@@ -110,7 +110,7 @@ fun versionCodeOf(
 }
 
 android {
-    namespace = "fi.opendefence.atak.plugintemplate"
+    namespace = "fi.opendefence.atak.voice"
     compileSdk = 36
     defaultConfig {
         minSdk = 21

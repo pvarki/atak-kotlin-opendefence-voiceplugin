@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">OpenDefence Plugin Template</string>
-    <!-- ATAK requires a single line. Replaced when the plugin is renamed. -->
-    <string name="app_desc">OpenDefence plugin template: replace this description.</string>
+    <string name="app_name">OpenDefence Voice</string>
+    <!-- ATAK requires a single line. -->
+    <string name="app_desc">Push-to-talk voice on the OpenDefence voice server.</string>
 </resources>

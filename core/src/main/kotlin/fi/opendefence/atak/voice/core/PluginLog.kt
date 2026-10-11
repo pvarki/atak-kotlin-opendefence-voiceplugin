@@ -1,4 +1,4 @@
-package fi.opendefence.atak.plugintemplate.core
+package fi.opendefence.atak.voice.core
 
 import java.util.logging.Level
 import java.util.logging.Logger

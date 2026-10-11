@@ -1,8 +1,7 @@
-# OpenDefence ATAK plugin template
+# OpenDefence Voice (ATAK plugin)
 
-This repo is the plugin template that OpenDefence ATAK plugins in Kotlin are created from. It is itself a working
-ATAK 5.6 plugin: a toolbar icon that opens a plain-text pane. Every rule here is copied into every plugin, so keep
-it small. A plugin made from it rewrites this paragraph.
+Push-to-talk voice for ATAK on the OpenDefence voice server. The design and its slices are VOICE-PLUGIN-PLAN.md
+in the planning repo; the build conventions come from OpenDefence's ATAK Kotlin template.
 
 TODO(owner): the pvarki agent standard block arrives with harness 1.0.0 (template plan, D8). Nothing is copied
 from the unreleased harness branch.
@@ -34,7 +33,7 @@ from the unreleased harness branch.
 ## Architecture & boundaries
 
 - Layers: core `core/` (plain Kotlin, no Android or ATAK types; today `PluginLog`); edge `app/` (the ATAK
-  plugin; ATAK's `main.jar` is compileOnly); composition `TemplatePlugin`, the single root, entered only through
+  plugin; ATAK's `main.jar` is compileOnly); composition `VoicePlugin`, the single root, entered only through
   `app/src/main/assets/plugin.xml`.
 - Allowed directions: `:app` → `:core` only.
 - Contracts: the SDK's current pattern, `IPlugin` with `IHostUIService`, `Pane` and `ToolbarItem`. Never
@@ -46,8 +45,6 @@ from the unreleased harness branch.
 
 TODO(owner): confirm with `pvarki-crown-jewels`.
 
-- J0, this plugin template: every plugin copies it; a plugin deletes this line. Guarded by the rulesets, review,
-  the TPP smoke submission, and CODEOWNERS at harness adoption.
 - J1, ATAK's process (TAK credentials, certificates, positions): plugin code runs there. Guarded by no runtime
   dependencies, the compileOnly stdlib, `kotlin-forbidden-apis`, `no-java-sources` and the ATAK-ships guard.
 - J2, release and signing: release builds are unsigned and TPP signs them; the debug key loads only in developer

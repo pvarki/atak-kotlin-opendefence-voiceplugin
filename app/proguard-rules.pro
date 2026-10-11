@@ -31,6 +31,6 @@
 -keepclassmembers class * { @gov.tak.api.annotation.DontObfuscate *; }
 
 # Unique per plugin; takdev's lint rejects the SDK sample's name. Renamed with the plugin.
--repackageclasses atakplugin.OdPluginTemplate
+-repackageclasses atakplugin.ODVoice
 
 # --- Plugin rules below: -keep and -dontwarn only ---
