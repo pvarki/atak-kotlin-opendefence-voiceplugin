@@ -4,6 +4,10 @@ plugins {
     jacoco
 }
 
+// Developer ATAK, the SDK's atak.apk (apksigner verify --print-certs), is signed with the SDK's public development
+// key: trusted in debug builds only (P9).
+val developerAtak = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
+
 // Android audio, Bluetooth and the voice service, in the plugin APK's own process (plan §2.2).
 android {
     namespace = "fi.opendefence.atak.voice.audio"
@@ -16,8 +20,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    buildFeatures { buildConfig = true }
     buildTypes {
-        debug { enableUnitTestCoverage = true }
+        // ATAK_SIGNERS: the SHA-256 digests of the ATAK signing certificates whose UID may attach (plan §4.2, J2).
+        debug {
+            enableUnitTestCoverage = true
+            buildConfigField("String[]", "ATAK_SIGNERS", "{\"$developerAtak\"}")
+        }
+        release {
+            // Play and TPP ATAK's signers are not known yet (Q10, N5): none, so a release build refuses every caller.
+            buildConfigField("String[]", "ATAK_SIGNERS", "{}")
+        }
     }
     // The JaCoCo that :core already uses: no second agent or report engine to verify.
     testCoverage { jacocoVersion = project.the<JacocoPluginExtension>().toolVersion }
@@ -39,8 +52,8 @@ dependencies {
 // Coverage floors in whole percent, fail-closed: plan §8.4 aims at 65%, and N16 measures :audio first. They hold
 // what the JVM tests measure. The Android shells run only on a device and count against them: MediaCodecOpus, the
 // AudioRecord and AudioTrack wrappers and each class's platform bindings (create). Open for the owner (N16).
-val instructionFloor = 70
-val branchFloor = 70
+val instructionFloor = 71
+val branchFloor = 71
 
 // The floors measure the Kotlin compiler's output, which is all of our code and nothing else: AGP's generated R
 // and BuildConfig classes live elsewhere. No file is excluded.
