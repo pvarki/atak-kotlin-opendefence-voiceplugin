@@ -14,8 +14,10 @@ from the unreleased harness branch.
   `core/build.gradle.kts` and `audio/build.gradle.kts` hold the numbers).
 - Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then
   `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`.
-- Instrumented tests, run by the owner on a handset or emulator: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`.
-  Agents only compile them: `./gradlew -PsdkFree=true :audio:assembleDebugAndroidTest`.
+- Instrumented tests, run by the owner on a handset or emulator in four runs (README, Device tests): with the
+  `takDebugKey*` settings, again with `-PforeignTestSigner=true`, the cases without `RECORD_AUDIO` with `noMic=true`
+  on a fresh install, and N19 on its own. Each run skips the other runs' cases and still passes; the capture cases
+  grant `RECORD_AUDIO` themselves. Agents only compile them: `./gradlew -PsdkFree=true :audio:assembleDebugAndroidTest`.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):

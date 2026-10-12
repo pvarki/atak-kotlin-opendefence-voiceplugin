@@ -37,7 +37,31 @@ is `VOICE-PLUGIN-PLAN.md` in the planning repo.
 
 See [AGENTS.md](AGENTS.md#commands).
 
+## Device tests
+
+The owner runs `:audio`'s instrumented tests on a test handset or emulator, at S9 and before every release. Agents
+only compile them. The test APK carries the shipped APK's targetSdk (the catalog's `targetSdk`), so the platform
+applies the same rules to both. Each run skips the cases that belong to another run, with a message that says which,
+and still reports success, so it takes all four:
+
+1. With the four `takDebugKey*` settings, the test APK carries the debug pin, and the service cases attach as
+   developer ATAK: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`. AGP installs the test APK without
+   runtime permissions, so every case that attaches grants `RECORD_AUDIO` itself (UiAutomation, as the shell would).
+2. With `-PforeignTestSigner=true` added, the test APK keeps the platform debug key, and the service must refuse it
+   on every call (J2's foreign-signed caller).
+3. The cases without `RECORD_AUDIO`, with the `takDebugKey*` settings, on a fresh install (a revoke kills the test
+   process, so they cannot share run 1; they fail if the grant is still there):
+   `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.noMic=true '-Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.capture.AudioCaptureTest,fi.opendefence.atak.voice.audio.service.VoiceServiceTest#attachWithoutRecordAudioReportsTheFaultAndDoesNotCrash'`.
+4. N19 on its own, which is expected to crash the test process about 10 s after the start on Android 12 and 12L,
+   and about 40 s after on 13 and later (`ForeignForegroundStartTest` says why; the test waits 15 s or 60 s). Where
+   `adb shell dumpsys activity settings` shows a non-default `service_start_foreground_timeout_ms` or
+   `service_start_foreground_anr_delay_ms`, pass their sum plus a margin as
+   `-Pandroid.testInstrumentationRunnerArguments.n19WaitMs=<ms>`:
+   `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.service.ForeignForegroundStartTest -Pandroid.testInstrumentationRunnerArguments.n19=true`.
+
 ## Release
+
+Before the merge, the owner runs the [device tests](#device-tests), all four runs.
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: the tag was not made by CI.

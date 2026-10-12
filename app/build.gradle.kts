@@ -104,7 +104,10 @@ android {
     compileSdk = 36
     defaultConfig {
         minSdk = 21
-        targetSdk = 36
+        targetSdk =
+            libs.versions.targetSdk
+                .get()
+                .toInt() // the catalog's: :audio's device tests use it too
         // From gradle.properties: TPP builds have no .git, so never takdev's git-based versions.
         versionName = pluginVersion
         versionCode = versionCodeOf(pluginVersion, atakVersion)

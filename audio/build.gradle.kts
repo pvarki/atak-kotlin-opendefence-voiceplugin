@@ -1,3 +1,5 @@
+import com.android.build.api.dsl.ApkSigningConfig
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -8,6 +10,13 @@ plugins {
 // key: trusted in debug builds only (P9).
 val developerAtak = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
 
+// The root build script reads the settings (-P or local.properties) and holds the SDK development key's signing.
+@Suppress("UNCHECKED_CAST")
+val prop = rootProject.extra["prop"] as (String) -> String?
+
+@Suppress("UNCHECKED_CAST")
+val takDebugKey = rootProject.extra["takDebugKey"] as (ApkSigningConfig) -> Boolean
+
 // Android audio, Bluetooth and the voice service, in the plugin APK's own process (plan §2.2).
 android {
     namespace = "fi.opendefence.atak.voice.audio"
@@ -16,10 +25,23 @@ android {
         minSdk = 31 // B9: API 31's communication-device path, no legacy SCO or pre-31 Bluetooth permissions
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // The instrumented test APK runs the service under the shipped APK's targetSdk, not minSdk (a library's default):
+    // the foreground-service, while-in-use, audio-focus and receiver rules differ below it.
+    testOptions {
+        targetSdk =
+            libs.versions.targetSdk
+                .get()
+                .toInt()
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // A library ships no APK: this signs only its instrumented test APK. With the four takDebugKey settings it is the
+    // SDK development key, the debug pin, so the service tests attach as developer ATAK. Without them, or with
+    // -PforeignTestSigner=true, it is the platform debug key, and the service refuses every call. The owner's device
+    // run takes both passes (README); VoiceServiceTest runs the cases that fit the signer.
+    if (prop("foreignTestSigner") != "true") takDebugKey(signingConfigs.getByName("debug"))
     buildFeatures {
         aidl = true // the binder contract, IVoicePlant and IVoiceListener (plan §2.4)
         buildConfig = true
