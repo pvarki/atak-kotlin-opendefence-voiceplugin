@@ -2,4 +2,19 @@
     <string name="app_name">OpenDefence Voice</string>
     <!-- ATAK requires a single line. -->
     <string name="app_desc">Push-to-talk voice on the OpenDefence voice server.</string>
+    <!-- Voice status in the pane (plan §11.6). -->
+    <string name="status_no_tak_server">Connect ATAK to the TAK server first</string>
+    <string name="status_closed">Not connected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_synced">Connected: %1$s</string>
+    <string name="status_no_net">no net</string>
+    <string name="status_reconnecting">Reconnecting</string>
+    <string name="refused_tls">Voice server not trusted</string>
+    <string name="refused_identity">Voice setup error: certificate</string>
+    <string name="refused_wrong_user_pw">Refused: revoked, voice disabled or certificate mismatch</string>
+    <string name="refused_kicked">Removed by the voice server</string>
+    <string name="refused_authenticator">Server cannot check the certificate now</string>
+    <string name="refused_not_ready">Voice server not ready</string>
+    <string name="refused_full">Voice server full</string>
+    <string name="refused_other">Voice server refused</string>
 </resources>
