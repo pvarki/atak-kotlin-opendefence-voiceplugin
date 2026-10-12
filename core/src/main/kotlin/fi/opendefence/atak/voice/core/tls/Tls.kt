@@ -9,7 +9,10 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.KeyManager
 import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
@@ -17,12 +20,13 @@ import javax.net.ssl.TrustManagerFactory
 /**
  * The one place the voice link's TLS is built (crown jewel J3, plan §4.3). Platform JSSE only: PKIX over
  * exactly the anchors of a [Dial], never the system anchors, the platform defaults or a hand-written trust
- * manager.
+ * manager. Every socket is [harden]ed before its handshake and checked with [requireTls13] after it.
  */
 internal object Tls {
     // An in-memory store type that exists on the JVM and on Android; KeyStore.getDefaultType() is BKS there.
     private const val STORE_TYPE = "PKCS12"
     private const val TEMP_PASSWORD_CHARS = 32
+    private const val TLS13 = "TLSv1.3"
     private val random = SecureRandom()
 
     /**
@@ -37,6 +41,39 @@ internal object Tls {
         val context = SSLContext.getInstance("TLS")
         context.init(keyManagers(d.key), trustManagers(d.anchors), null)
         return context.socketFactory
+    }
+
+    /**
+     * Call before the handshake. TLS 1.3 only, with no fallback (B4); SNI is [host] without one trailing dot,
+     * and none for an IP literal; and the platform checks that the server's certificate names [host]
+     * (endpoint identification "HTTPS") during the handshake, so a chain from a trusted CA for another name
+     * never completes one. No hostname verifier is involved. A host SNI cannot carry throws [BadServerName].
+     */
+    fun harden(
+        s: SSLSocket,
+        host: String,
+    ) {
+        val params = s.sslParameters
+        params.protocols = arrayOf(TLS13)
+        params.serverNames = listOfNotNull(serverName(host))
+        params.endpointIdentificationAlgorithm = "HTTPS"
+        s.sslParameters = params
+    }
+
+    /** Call after the handshake: fails closed with [NotTls13] if anything but TLS 1.3 was negotiated. */
+    fun requireTls13(s: SSLSocket) {
+        if (s.session.protocol != TLS13) throw NotTls13()
+    }
+
+    // SNI carries DNS names only (RFC 6066 section 3). An IP literal is recognised by its form, with no lookup.
+    private fun serverName(host: String): SNIHostName? {
+        val name = host.removeSuffix(".")
+        if (':' in name || (name.isNotEmpty() && name.all { it.isDigit() || it == '.' })) return null
+        return try {
+            SNIHostName(name)
+        } catch (e: IllegalArgumentException) {
+            throw BadServerName(e)
+        }
     }
 
     private fun trustManagers(anchors: Set<X509Certificate>): Array<TrustManager> {
@@ -68,3 +105,11 @@ internal object Tls {
         }
     }
 }
+
+/** A completed handshake that is not TLS 1.3. */
+internal class NotTls13 : SSLException("negotiated protocol is not TLSv1.3")
+
+/** A host that cannot be sent as a TLS server name (SNI); thrown by [Tls.harden], before the handshake. */
+internal class BadServerName(
+    cause: IllegalArgumentException,
+) : SSLException("host is not a valid TLS server name", cause)

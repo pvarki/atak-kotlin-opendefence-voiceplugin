@@ -47,7 +47,10 @@ class TestCa private constructor(
         return TestCa(pair, issue(name, pair, notBefore, notAfter, Role.CA), chain)
     }
 
-    /** A TLS server identity for [host] (dNSName SAN, serverAuth), with this CA's chain behind its leaf. */
+    /**
+     * A TLS server identity for [host] (a dNSName SAN, or an iPAddress SAN for an IP literal; serverAuth), with
+     * this CA's chain behind its leaf.
+     */
     fun server(
         host: String,
         notBefore: Date = hoursFromNow(-1),
@@ -88,7 +91,9 @@ class TestCa private constructor(
 
         class Server(
             val host: String,
-        ) : Role()
+        ) : Role() {
+            fun sanType(): Int = if (':' in host || host.all { it.isDigit() || it == '.' }) GeneralName.iPAddress else GeneralName.dNSName
+        }
     }
 
     companion object {
@@ -176,7 +181,7 @@ class TestCa private constructor(
                         .addExtension(
                             Extension.subjectAlternativeName,
                             false,
-                            GeneralNames(GeneralName(GeneralName.dNSName, role.host)),
+                            GeneralNames(GeneralName(role.sanType(), role.host)),
                         )
                 }
             }

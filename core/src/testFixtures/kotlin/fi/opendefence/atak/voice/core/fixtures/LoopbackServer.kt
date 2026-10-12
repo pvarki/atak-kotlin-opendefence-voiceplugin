@@ -11,7 +11,9 @@ import java.security.cert.X509Certificate
 import java.util.Collections
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.ExtendedSSLSession
 import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -33,6 +35,8 @@ class LoopbackServer private constructor(
         val clientChain: List<X509Certificate>,
         /** Why the handshake or the exchange failed, if it did. */
         val error: Exception?,
+        /** The SNI host names the client sent. */
+        val serverNames: List<String> = emptyList(),
     )
 
     /** The port to dial on the loopback address. */
@@ -102,7 +106,8 @@ class LoopbackServer private constructor(
                         val chain = tls.session.peerCertificatesOrEmpty()
                         tls.outputStream.write(GREETING)
                         tls.outputStream.flush()
-                        Handshake(tls.session.protocol, chain, null)
+                        val sni = (tls.session as ExtendedSSLSession).requestedServerNames.map { (it as SNIHostName).asciiName }
+                        Handshake(tls.session.protocol, chain, null, sni)
                     } catch (e: IOException) {
                         Handshake(null, emptyList(), e)
                     }

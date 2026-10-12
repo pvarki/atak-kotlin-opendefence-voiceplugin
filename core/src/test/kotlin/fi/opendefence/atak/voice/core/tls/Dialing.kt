@@ -23,8 +23,9 @@ internal const val TIMEOUT_MS = 2_000
 
 /**
  * Dials [port] on the loopback address as [host], the way the session does (plan §11.4): a plain socket
- * connected with a timeout, then layered TLS under the read timeout. Reads the server's greeting, because TLS
- * 1.3 reports a refused client certificate only on the first read.
+ * connected with a timeout, then layered TLS under the read timeout, hardened before the handshake and
+ * checked for TLS 1.3 after it. Reads the server's greeting, because TLS 1.3 reports a refused client
+ * certificate only on the first read.
  */
 internal fun dial(
     factory: SSLSocketFactory,
@@ -37,7 +38,9 @@ internal fun dial(
         raw.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), timeoutMs)
         raw.soTimeout = timeoutMs
         val socket = factory.createSocket(raw, host, port, true) as SSLSocket
+        Tls.harden(socket, host)
         socket.startHandshake()
+        Tls.requireTls13(socket)
         check(socket.inputStream.read() == LoopbackServer.GREETING) { "no greeting" }
         return socket
     } catch (e: Exception) {
