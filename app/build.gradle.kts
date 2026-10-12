@@ -187,4 +187,6 @@ dependencies {
     // Its kotlin-stdlib ships with it; the JetBrains annotations have no runtime use and stay out.
     implementation(project(":audio")) { exclude(group = "org.jetbrains", module = "annotations") }
     compileOnly(libs.kotlin.stdlib) // ATAK provides it; takdev adds ATAK's main.jar compileOnly
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(testFixtures(project(":core"))) // the in-memory test CA; bcpkix stays test-only (B5)
 }
