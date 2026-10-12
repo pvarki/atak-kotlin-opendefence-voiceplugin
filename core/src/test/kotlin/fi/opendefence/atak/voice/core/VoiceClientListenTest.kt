@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.core
 
 import fi.opendefence.atak.voice.core.fixtures.FakeMurmur
+import fi.opendefence.atak.voice.core.nets.desiredListens
 import fi.opendefence.atak.voice.core.session.Event
 import fi.opendefence.atak.voice.core.wire.Mumble
 import fi.opendefence.atak.voice.core.wire.MumbleMessageType
@@ -232,6 +233,26 @@ class VoiceClientListenTest {
         flushed()
         answer(14, LISTEN)
         expectListen(add = listOf(14))
+    }
+
+    @Test
+    fun `a full net we follow keeps its listener, so root A's difference removes nothing`() {
+        synced()
+        answer(13, ENTER or LISTEN)
+        val follow = desiredListens(rig.state.nets, null, null)
+        assertEquals(setOf("Missions/Guard", "Missions/Red"), follow)
+        follow.forEach { listen(it) }
+        expectListen(add = listOf(13)) // Guard waits for its Listen
+        confirmed(add = listOf(13))
+        gap()
+        rig.client.join("Missions/Red")
+        rig.pump()
+        assertEquals(13, peer.expectJoin())
+        rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.ChannelFull))
+        assertEquals(follow, desiredListens(rig.state.nets, null, null), "a full net still wants its listener")
+        assertEquals(setOf("Missions/Red"), rig.state.listening)
+        rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS)
+        peer.assertNothingSent() // no removal, and no join before a flush
     }
 
     @Test

@@ -238,3 +238,43 @@ internal class Nets {
         const val LISTEN = 0x800
     }
 }
+
+/**
+ * The nets to follow by listening (plan §5.4, §11.2): root A recomputes this on every state and calls
+ * `VoiceClient.listen` for the difference. It never joins anything, so transmitting anywhere takes a deliberate
+ * join (N6, safe default).
+ *
+ * - `Missions/Guard` whenever the tree has it, so root A needs no Guard special case;
+ * - every other `Missions/<name>` with Enter or Listen: the server admits a TAK mission's subscribers, and grants
+ *   the two together (PV `enforce.py` at 841f2da), so a refused join, which clears `enter` alone, keeps the net;
+ * - `Teams/<team>` and `Roles/<role>` from the ATAK preferences, when given and the net exists. Their values are
+ *   the server's channel names one to one (PV `channels.py` at 841f2da: 14 colours, 8 roles), matched exactly.
+ *
+ * Pure: the core still adds a listener only where Listen is granted.
+ */
+fun desiredListens(
+    nets: List<Net>,
+    team: String?,
+    role: String?,
+): Set<String> {
+    val paths = nets.mapTo(HashSet()) { it.path }
+    val desired = LinkedHashSet<String>()
+    if (GUARD in paths) desired += GUARD
+    nets.filter { (it.enter || it.listen) && isChild(MISSIONS, it.path) }.mapTo(desired) { it.path }
+    for ((container, name) in listOf(TEAMS to team, ROLES to role)) {
+        val path = container + (name ?: continue)
+        if (isChild(container, path) && path in paths) desired += path
+    }
+    return desired
+}
+
+// True if [path] names a channel directly under [container]: never the container itself, nor a deeper channel.
+private fun isChild(
+    container: String,
+    path: String,
+): Boolean = path.startsWith(container) && path.length > container.length && '/' !in path.substring(container.length)
+
+private const val MISSIONS = "Missions/"
+private const val TEAMS = "Teams/"
+private const val ROLES = "Roles/"
+private const val GUARD = "${MISSIONS}Guard"
