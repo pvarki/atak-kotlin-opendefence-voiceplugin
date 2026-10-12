@@ -80,6 +80,6 @@ data class VoiceState(
     val nets: List<Net> = emptyList(),
     /** Murmur's names of the users now sending into a channel we hear. */
     val talkers: List<String> = emptyList(),
-    /** SYNCED, in a net, and Speak granted there. */
+    /** SYNCED, in a net, Speak granted there, and not server-muted or deafened. */
     val canSpeak: Boolean = false,
 )

@@ -34,6 +34,8 @@ internal fun user(
     name: String? = null,
     channel: Int? = null,
     actor: Int? = null,
+    mute: Boolean? = null,
+    deaf: Boolean? = null,
 ): Mumble.UserState =
     Mumble.UserState
         .newBuilder()
@@ -42,6 +44,8 @@ internal fun user(
             name?.let { b.setName(it) }
             channel?.let { b.setChannelId(it) }
             actor?.let { b.setActor(it) }
+            mute?.let { b.setMute(it) }
+            deaf?.let { b.setDeaf(it) }
         }.build()
 
 internal fun userRemove(
@@ -76,11 +80,18 @@ internal fun permissions(
         .setPermissions(bits)
         .build()
 
-internal fun flush(): Mumble.PermissionQuery =
+/** A flush; Murmur's carries the channel the client last queried and our permissions there. */
+internal fun flush(
+    channel: Int? = null,
+    bits: Int? = null,
+): Mumble.PermissionQuery =
     Mumble.PermissionQuery
         .newBuilder()
-        .setFlush(true)
-        .build()
+        .also { b ->
+            b.setFlush(true)
+            channel?.let { b.setChannelId(it) }
+            bits?.let { b.setPermissions(it) }
+        }.build()
 
 internal fun denied(
     type: Mumble.PermissionDenied.DenyType,

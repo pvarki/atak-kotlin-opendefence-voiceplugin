@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.core.nets
+
+import com.google.protobuf.MessageLite
+import fi.opendefence.atak.voice.core.Link
+import fi.opendefence.atak.voice.core.Net
+import fi.opendefence.atak.voice.core.VoiceState
+import fi.opendefence.atak.voice.core.wire.Mumble
+import fi.opendefence.atak.voice.core.wire.MumbleMessageType
+
+/**
+ * Murmur's channel tree, its users and our permissions, as one session sees them (plan §5.4, §11.2). Coded
+ * against the voice server's tree at PV `mumble/src/mumblermapi/channels.py` (841f2da): `Units/`, `Missions/`
+ * (with `Guard`), `Teams/` and `Roles/` under the root.
+ *
+ * - A net is addressed by its full path, such as `Teams/Red`, so the same name in two branches is two nets.
+ * - The root and its direct children, the containers, are never nets: the root means "no net".
+ * - Membership comes only from PermissionQuery replies. A path the server refused or moved us out of is
+ *   blocked until the next flush, so the client never fights the agent (PV `agent.py`, `enforce.py`).
+ * - A flush makes every answer stale rather than forgetting it. Murmur flushes this client on every ACL change
+ *   anywhere on the server and on each of our own moves, so a stale answer still lists the net and keeps Speak,
+ *   and only a fresh answer allows a join or a listen.
+ *
+ * Owned by the core thread; not thread-safe.
+ */
+internal class Nets {
+    private class Channel(
+        var parent: Int? = null,
+        var name: String? = null,
+    )
+
+    private class User(
+        var name: String? = null,
+        var channel: Int? = null,
+        var mute: Boolean = false,
+        var deaf: Boolean = false,
+    )
+
+    private val channels = HashMap<Int, Channel>()
+    private val users = HashMap<Int, User>()
+    private val permissions = HashMap<Int, Int>()
+    private val fresh = HashSet<Int>() // channels answered since the last flush
+    private val blocked = HashSet<String>()
+
+    /**
+     * Applies one server message and returns the channels to query: every channel after a flush, the id of a
+     * channel a ChannelState names for the first time, and none otherwise. [self] is our session, or 0 before
+     * ServerSync. A move of [self] that someone else made (the agent, an admin) blocks the net it left. A flush
+     * runs [flush] first, so the answer the flush itself carries counts as fresh.
+     */
+    fun apply(
+        type: Int,
+        body: MessageLite,
+        self: Int,
+    ): List<Int> {
+        when (type) {
+            MumbleMessageType.CHANNEL_STATE -> return channelState(body as Mumble.ChannelState)
+            MumbleMessageType.PERMISSION_QUERY -> return permission(body as Mumble.PermissionQuery)
+            MumbleMessageType.CHANNEL_REMOVE -> channelRemove(body as Mumble.ChannelRemove)
+            MumbleMessageType.USER_STATE -> userState(body as Mumble.UserState, self)
+            MumbleMessageType.USER_REMOVE -> users.remove((body as Mumble.UserRemove).session)
+        }
+        return emptyList()
+    }
+
+    private fun channelState(c: Mumble.ChannelState): List<Int> {
+        if (!c.hasChannelId()) return emptyList()
+        val known = c.channelId in channels
+        val channel = channels.getOrPut(c.channelId) { Channel() }
+        if (c.hasParent()) channel.parent = c.parent
+        if (c.hasName()) channel.name = c.name
+        return if (known) emptyList() else listOf(c.channelId)
+    }
+
+    private fun channelRemove(r: Mumble.ChannelRemove) {
+        permissions.remove(r.channelId)
+        fresh.remove(r.channelId)
+        channels.remove(r.channelId)
+    }
+
+    private fun userState(
+        u: Mumble.UserState,
+        self: Int,
+    ) {
+        if (!u.hasSession()) return
+        val user = users.getOrPut(u.session) { User() }
+        if (u.hasName()) user.name = u.name
+        // Server mute and deaf: Murmur drops the voice of a muted user whatever the ACL says.
+        if (u.hasMute()) user.mute = u.mute
+        if (u.hasDeaf()) user.deaf = u.deaf
+        if (u.hasChannelId()) {
+            val left = user.channel
+            user.channel = u.channelId
+            val movedByOther = !u.hasActor() || u.actor != self
+            if (self != 0 && u.session == self && left != null && left != u.channelId && movedByOther) {
+                pathOf(left)?.let { blocked += it }
+            }
+        }
+    }
+
+    private fun permission(q: Mumble.PermissionQuery): List<Int> {
+        val all = if (q.flush) flush() else emptyList()
+        if (q.hasChannelId() && q.hasPermissions()) {
+            permissions[q.channelId] = q.permissions
+            fresh += q.channelId
+        }
+        return all
+    }
+
+    /**
+     * Makes every answer stale and drops every block; returns every channel id, to query again. A stale answer
+     * still lists its net and keeps Speak, but allows no join or listen until the fresh one arrives.
+     */
+    fun flush(): List<Int> {
+        fresh.clear()
+        blocked.clear()
+        return channels.keys.sorted()
+    }
+
+    /** The id of the net at [path]; null for the root, a container or an unknown path. */
+    fun idOf(path: String): Int? = channels.keys.firstOrNull { pathOf(it) == path && isNet(path) }
+
+    /** The full path of channel [id]; null for the root, an unknown channel, or a name that cannot be a path. */
+    fun pathOf(id: Int): String? {
+        val names = ArrayDeque<String>()
+        var at = id
+        while (at != ROOT) {
+            val channel = channels[at] ?: return null
+            val name = channel.name ?: return null
+            if (name.isEmpty() || '/' in name || names.size == MAX_DEPTH) return null // unaddressable, or a loop
+            names.addFirst(name)
+            at = channel.parent ?: return null
+        }
+        return names.joinToString("/").ifEmpty { null }
+    }
+
+    /** Enter there in a fresh answer, and not blocked. */
+    fun canJoin(path: String): Boolean = granted(path, ENTER)
+
+    /** Listen there in a fresh answer, and not blocked. */
+    fun canListen(path: String): Boolean = granted(path, LISTEN)
+
+    private fun granted(
+        path: String,
+        bit: Int,
+    ): Boolean = path !in blocked && idOf(path)?.let { it in fresh && has(it, bit) } == true
+
+    private fun has(
+        id: Int,
+        bit: Int,
+    ): Boolean = (permissions[id] ?: 0) and bit != 0
+
+    /** Blocks [path] until the next flush: after a server move, a PermissionDenied or a ChannelFull. */
+    fun block(path: String) {
+        blocked += path
+    }
+
+    /** Murmur's name for [session], if a UserState gave one. */
+    fun nameOf(session: Int): String? = users[session]?.name
+
+    /** The net [self] is in; null in the root, a container or an unknown channel. */
+    fun currentPath(self: Int): String? = users[self]?.channel?.let(::pathOf)?.takeIf(::isNet)
+
+    /**
+     * [s] with the tree filled in: our net, the nets sorted by path, and `canSpeak` (SYNCED, in a net, Speak
+     * there, and not server-muted or deafened). A `Units/` net is listed only if it, or a net below it, has the
+     * Enter permission, so ancestors stay for context, as in the browser (PV `mumble/ui/src/voice/nets.ts`). A
+     * blocked net stays listed, with `enter` and `listen` false.
+     */
+    fun into(
+        s: VoiceState,
+        self: Int,
+    ): VoiceState {
+        val all = channels.keys.mapNotNull { id -> pathOf(id)?.takeIf(::isNet)?.let { id to it } }
+        val enterable = all.filter { (id, _) -> has(id, ENTER) }.map { (_, path) -> path }
+        val nets =
+            all
+                .filter { (_, path) -> !path.startsWith(UNITS) || enterable.any { it == path || it.startsWith("$path/") } }
+                .map { (id, path) ->
+                    val open = path !in blocked
+                    Net(path, open && has(id, ENTER), open && has(id, LISTEN), has(id, SPEAK), has(id, WHISPER))
+                }.sortedBy { it.path }
+        val current = currentPath(self)
+        val me = users[self]
+        val speak = current != null && idOf(current)?.let { has(it, SPEAK) } == true && me?.mute != true && me?.deaf != true
+        return s.copy(currentPath = current, nets = nets, canSpeak = s.link == Link.SYNCED && speak)
+    }
+
+    private fun isNet(path: String): Boolean = '/' in path // depth 2 or more: not the root or a container
+
+    companion object {
+        private const val ROOT = 0
+        private const val UNITS = "Units/"
+        private const val MAX_DEPTH = 32 // a loop in a broken tree ends here
+
+        // Mumble's permission bits, as the agent writes them (PV enforce.py at 841f2da).
+        const val ENTER = 0x04
+        const val SPEAK = 0x08
+        const val WHISPER = 0x100
+        const val LISTEN = 0x800
+    }
+}
