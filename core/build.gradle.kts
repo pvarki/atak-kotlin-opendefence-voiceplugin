@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.protobuf)
-    `java-test-fixtures` // test-only fixtures (CA generator, loopback servers)
+    `java-test-fixtures` // test-only fixtures (CA generator, loopback servers, fake Murmur, manual scheduler)
     jacoco
 }
 
@@ -33,6 +33,7 @@ dependencies {
     compileOnly(libs.kotlin.stdlib) // ATAK provides it at runtime
     implementation(libs.protobuf.javalite) // ATAK ships no protobuf; owner-approved (B5)
     testFixturesImplementation(libs.kotlin.stdlib)
+    testFixturesImplementation(libs.protobuf.javalite) // the fake Murmur speaks the protobuf messages
     testFixturesImplementation(libs.bcpkix) // test only (B5); never on a main or app runtime classpath
     testImplementation(libs.kotlin.test.junit)
 }

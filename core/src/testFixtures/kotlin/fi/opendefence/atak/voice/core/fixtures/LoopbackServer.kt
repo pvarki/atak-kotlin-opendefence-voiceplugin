@@ -86,13 +86,15 @@ class LoopbackServer private constructor(
         private const val PEER_TIMEOUT_MS = 5_000
 
         /**
-         * A TLS server that presents [identity] (its chain exactly as given), accepts only [protocols], asks
-         * for a client certificate issued under [clientCa], and sends [GREETING] after its handshake.
+         * A TLS server that presents [identity] (its chain exactly as given), accepts only [protocols] and asks
+         * for a client certificate issued under [clientCa]. After a handshake it runs [exchange], which owns the
+         * connection until it returns; the default sends [GREETING], then reads until the client goes away.
          */
         fun tls(
             identity: KeyStore.PrivateKeyEntry,
             clientCa: Set<X509Certificate>,
             protocols: List<String> = listOf("TLSv1.3"),
+            exchange: (SSLSocket) -> Unit = ::greet,
         ): LoopbackServer {
             val factory = context(identity, clientCa).serverSocketFactory
             val server = factory.createServerSocket(0, 1, InetAddress.getLoopbackAddress()) as SSLServerSocket
@@ -104,16 +106,20 @@ class LoopbackServer private constructor(
                     try {
                         tls.startHandshake()
                         val chain = tls.session.peerCertificatesOrEmpty()
-                        tls.outputStream.write(GREETING)
-                        tls.outputStream.flush()
                         val sni = (tls.session as ExtendedSSLSession).requestedServerNames.map { (it as SNIHostName).asciiName }
                         Handshake(tls.session.protocol, chain, null, sni)
                     } catch (e: IOException) {
                         Handshake(null, emptyList(), e)
                     }
                 handshakes += outcome
-                if (outcome.error == null) drain(tls)
+                if (outcome.error == null) exchange(tls)
             }
+        }
+
+        private fun greet(socket: SSLSocket) {
+            socket.outputStream.write(GREETING)
+            socket.outputStream.flush()
+            drain(socket)
         }
 
         /** Accepts TCP and reads what arrives, but never answers: a TLS handshake against it times out. */
