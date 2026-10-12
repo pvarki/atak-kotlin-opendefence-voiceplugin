@@ -2,9 +2,11 @@
 package fi.opendefence.atak.voice.core.tls
 
 import fi.opendefence.atak.voice.core.Audit
+import fi.opendefence.atak.voice.core.audits
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
 import fi.opendefence.atak.voice.core.fixtures.TestCa
 import fi.opendefence.atak.voice.core.fixtures.TestCa.Companion.hoursFromNow
+import fi.opendefence.atak.voice.core.logged
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -100,7 +102,7 @@ class TlsTrustTest {
     @Test
     fun `an empty anchor set writes the audit line and builds no factory`() {
         val records =
-            recordingLog {
+            logged {
                 assertFailsWith<GeneralSecurityException> { Tls.socketFactory(Dial(client, emptySet(), "Alpha---a3f8b2VS1")) }
             }
         assertEquals(listOf(Audit to "tls_rejected reason=no_anchor"), records.map { it.level to it.message })
@@ -109,8 +111,8 @@ class TlsTrustTest {
     @Test
     fun `a good dial writes no audit line`() {
         val server = serve(ours.server(HOST))
-        val records = recordingLog { dial(server, ours.cert).close() }
-        assertEquals(emptyList(), records.filter { it.level == Audit })
+        val records = logged { dial(server, ours.cert).close() }
+        assertEquals(emptyList(), audits(records))
     }
 
     /** Runs [block] with the JVM's default trust store holding only [root], then restores the defaults. */

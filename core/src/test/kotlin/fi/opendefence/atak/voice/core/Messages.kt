@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.core
+
+import fi.opendefence.atak.voice.core.wire.Mumble
+import java.io.ByteArrayOutputStream
+import java.util.Collections
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+
+// Server messages for tests, built the way Murmur sends them: unset fields stay unset.
+
+internal fun channel(
+    id: Int,
+    parent: Int? = null,
+    name: String? = null,
+): Mumble.ChannelState =
+    Mumble.ChannelState
+        .newBuilder()
+        .also { b ->
+            b.setChannelId(id)
+            parent?.let { b.setParent(it) }
+            name?.let { b.setName(it) }
+        }.build()
+
+internal fun channelRemove(id: Int): Mumble.ChannelRemove =
+    Mumble.ChannelRemove
+        .newBuilder()
+        .setChannelId(id)
+        .build()
+
+internal fun user(
+    session: Int,
+    name: String? = null,
+    channel: Int? = null,
+    actor: Int? = null,
+): Mumble.UserState =
+    Mumble.UserState
+        .newBuilder()
+        .also { b ->
+            b.setSession(session)
+            name?.let { b.setName(it) }
+            channel?.let { b.setChannelId(it) }
+            actor?.let { b.setActor(it) }
+        }.build()
+
+internal fun userRemove(
+    session: Int,
+    reason: String? = null,
+): Mumble.UserRemove =
+    Mumble.UserRemove
+        .newBuilder()
+        .also { b ->
+            b.setSession(session)
+            reason?.let { b.setReason(it) }
+        }.build()
+
+internal fun sync(
+    session: Int,
+    maxBandwidth: Int? = null,
+): Mumble.ServerSync =
+    Mumble.ServerSync
+        .newBuilder()
+        .also { b ->
+            b.setSession(session)
+            maxBandwidth?.let { b.setMaxBandwidth(it) }
+        }.build()
+
+internal fun permissions(
+    channel: Int,
+    bits: Int,
+): Mumble.PermissionQuery =
+    Mumble.PermissionQuery
+        .newBuilder()
+        .setChannelId(channel)
+        .setPermissions(bits)
+        .build()
+
+internal fun flush(): Mumble.PermissionQuery =
+    Mumble.PermissionQuery
+        .newBuilder()
+        .setFlush(true)
+        .build()
+
+internal fun denied(
+    type: Mumble.PermissionDenied.DenyType,
+    channel: Int? = null,
+): Mumble.PermissionDenied =
+    Mumble.PermissionDenied
+        .newBuilder()
+        .also { b ->
+            b.setType(type)
+            channel?.let { b.setChannelId(it) }
+        }.build()
+
+internal fun reject(
+    type: Mumble.Reject.RejectType,
+    reason: String? = null,
+): Mumble.Reject =
+    Mumble.Reject
+        .newBuilder()
+        .also { b ->
+            b.setType(type)
+            reason?.let { b.setReason(it) }
+        }.build()
+
+/** Mumble permission bits (PV enforce.py at 841f2da). */
+internal const val ENTER = 0x04
+internal const val SPEAK = 0x08
+internal const val WHISPER = 0x100
+internal const val LISTEN = 0x800
+
+/** A server-to-client Opus voice packet; values below 0x4000. */
+internal fun voicePacket(
+    session: Int,
+    sequence: Int,
+    opus: ByteArray,
+    terminator: Boolean = false,
+): ByteArray {
+    val out = ByteArrayOutputStream()
+
+    fun varint(v: Int) {
+        require(v in 0 until 0x4000)
+        if (v < 0x80) {
+            out.write(v)
+        } else {
+            out.write((v shr 8) or 0x80)
+            out.write(v and 0xFF)
+        }
+    }
+    out.write(0x80) // Opus, normal talk
+    varint(session)
+    varint(sequence)
+    varint(opus.size or (if (terminator) 0x2000 else 0))
+    out.write(opus)
+    return out.toByteArray()
+}
+
+/** Records what the ODVoice logger writes, from any thread, while [block] runs. */
+internal fun logged(block: () -> Unit): List<LogRecord> {
+    val records = Collections.synchronizedList(mutableListOf<LogRecord>())
+    val handler =
+        object : Handler() {
+            override fun publish(record: LogRecord) {
+                records += record
+            }
+
+            override fun flush() = Unit
+
+            override fun close() = Unit
+        }
+    log.addHandler(handler)
+    try {
+        block()
+    } finally {
+        log.removeHandler(handler)
+    }
+    return synchronized(records) { records.toList() }
+}
+
+/** The messages of the AUDIT lines in [records]. */
+internal fun audits(records: List<LogRecord>): List<String> = records.filter { it.level == Audit }.map { it.message }
+
+/** The messages of the WARNING lines in [records]. */
+internal fun warnings(records: List<LogRecord>): List<String> = records.filter { it.level == Level.WARNING }.map { it.message }

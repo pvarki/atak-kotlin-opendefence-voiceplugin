@@ -8,9 +8,6 @@ import java.net.Socket
 import java.security.cert.CertPathBuilderException
 import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
-import java.util.logging.Handler
-import java.util.logging.LogRecord
-import java.util.logging.Logger
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.test.assertTrue
@@ -65,27 +62,4 @@ internal fun assertHostRefused(e: Throwable) {
     val chain = causes(e)
     assertTrue(chain.any { it is CertificateException }, "not a certificate refusal: $chain")
     assertTrue(chain.none { it is CertPathValidatorException || it is CertPathBuilderException }, "a chain refusal: $chain")
-}
-
-/** Runs [block] with a handler on the ODVoice logger and returns what it recorded. */
-internal fun recordingLog(block: () -> Unit): List<LogRecord> {
-    val records = mutableListOf<LogRecord>()
-    val handler =
-        object : Handler() {
-            override fun publish(record: LogRecord) {
-                records += record
-            }
-
-            override fun flush() = Unit
-
-            override fun close() = Unit
-        }
-    val logger = Logger.getLogger("ODVoice")
-    logger.addHandler(handler)
-    try {
-        block()
-    } finally {
-        logger.removeHandler(handler)
-    }
-    return records
 }
