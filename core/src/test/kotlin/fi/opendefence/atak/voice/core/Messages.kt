@@ -96,12 +96,14 @@ internal fun flush(
 internal fun denied(
     type: Mumble.PermissionDenied.DenyType,
     channel: Int? = null,
+    permission: Int? = null,
 ): Mumble.PermissionDenied =
     Mumble.PermissionDenied
         .newBuilder()
         .also { b ->
             b.setType(type)
             channel?.let { b.setChannelId(it) }
+            permission?.let { b.setPermission(it) }
         }.build()
 
 internal fun reject(

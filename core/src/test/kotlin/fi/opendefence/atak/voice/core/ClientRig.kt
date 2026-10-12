@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.core
+
+import fi.opendefence.atak.voice.core.fixtures.FakeMurmur
+import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
+import fi.opendefence.atak.voice.core.fixtures.ManualScheduler
+import fi.opendefence.atak.voice.core.fixtures.TestCa
+import fi.opendefence.atak.voice.core.session.Event
+import fi.opendefence.atak.voice.core.tls.Dial
+import fi.opendefence.atak.voice.core.wire.Mumble
+import fi.opendefence.atak.voice.core.wire.MumbleMessageType
+import java.io.Closeable
+import kotlin.concurrent.thread
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The address every client test dials; the fake Murmur's certificate names it in an IP SAN. */
+internal const val CLIENT_HOST = "127.0.0.1"
+
+/** Our username, and the session Murmur gives us in these tests. */
+internal const val USERNAME = "Alpha---a3f8b2VS1"
+internal const val SELF = 7
+
+/**
+ * A [VoiceClient] on a [ManualScheduler] (plan §11.8). Events reach it through [event], the `onEvent` seam, so
+ * each test decides exactly what the server says. The client still dials for real: to a [FakeMurmur] when a
+ * test reads what the client sends, otherwise to a server that accepts TCP and never answers, so the session
+ * thread posts nothing on its own while the test runs.
+ */
+internal class ClientRig(
+    murmur: Boolean = false,
+) : Closeable {
+    val ca = TestCa.root("Platform CA")
+    val scheduler = ManualScheduler()
+    var dial: () -> Dial = { Dial(ca.client("Alpha"), setOf(ca.cert), USERNAME) }
+    var dials = 0
+        private set
+    private val fake = if (murmur) FakeMurmur.start(ca.server(CLIENT_HOST), setOf(ca.cert)) else null
+    private val silent = if (murmur) null else LoopbackServer.silent()
+    val states = mutableListOf<VoiceState>()
+    val voices = mutableListOf<Triple<Int, List<Byte>, Boolean>>()
+    val client =
+        VoiceClient(
+            {
+                dials++
+                dial()
+            },
+            CLIENT_HOST,
+            fake?.port ?: silent!!.port,
+            scheduler,
+        ).apply {
+            onState = { states += it }
+            onVoice = { session, opus, last -> voices += Triple(session, opus.toList(), last) }
+        }
+
+    val state: VoiceState get() = states.lastOrNull() ?: VoiceState()
+    val murmur: FakeMurmur get() = fake!!
+
+    fun pump() = scheduler.runUntilIdle()
+
+    /** Posts [e] with the current generation, and runs it. */
+    fun event(e: Event) {
+        client.onEvent(client.generation, e)
+        pump()
+    }
+
+    fun message(
+        type: Int,
+        body: com.google.protobuf.MessageLite,
+    ) = event(Event.Message(type, body))
+
+    fun connect() {
+        client.connect()
+        pump()
+    }
+
+    /** Disconnects from a helper thread while this thread pumps, as root A's main thread would. */
+    fun disconnect() {
+        val t = thread(name = "test-disconnect") { client.disconnect() }
+        while (t.isAlive) {
+            pump()
+            t.join(2)
+        }
+        pump()
+    }
+
+    /** Connects to the fake Murmur, waits for the real handshake, and checks Version and Authenticate. */
+    fun secured(): FakeMurmur.Peer {
+        connect()
+        val peer = murmur.accept()
+        awaitTask()
+        pump()
+        val version = Mumble.Version.parseFrom(peer.expect(MumbleMessageType.VERSION).body)
+        assertEquals(0x10400, version.version)
+        val auth = Mumble.Authenticate.parseFrom(peer.expect(MumbleMessageType.AUTHENTICATE).body)
+        assertEquals(USERNAME, auth.username)
+        return peer
+    }
+
+    /** Waits until another thread queued a task on the scheduler. */
+    fun awaitTask(ms: Long = 5_000) {
+        val end = System.nanoTime() + ms * 1_000_000
+        while (scheduler.pending == 0) {
+            assertTrue(System.nanoTime() < end, "nothing was posted within $ms ms")
+            Thread.sleep(2)
+        }
+    }
+
+    /**
+     * The standard tree (PV channels.py at 841f2da), our session in the root, then ServerSync. Nets 11
+     * `Units/A/Red`, 12 `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`. [without] leaves one channel out.
+     */
+    fun sync(without: Int? = null) {
+        message(MumbleMessageType.CHANNEL_STATE, channel(0, name = "Root"))
+        listOf(
+            Triple(1, 0, "Units"),
+            Triple(2, 0, "Missions"),
+            Triple(3, 0, "Teams"),
+            Triple(4, 0, "Roles"),
+            Triple(10, 1, "A"),
+            Triple(11, 10, "Red"),
+            Triple(12, 3, "Red"),
+            Triple(13, 2, "Red"),
+            Triple(14, 2, "Guard"),
+        ).filter { it.first != without }
+            .forEach { (id, parent, name) -> message(MumbleMessageType.CHANNEL_STATE, channel(id, parent, name)) }
+        message(MumbleMessageType.USER_STATE, user(SELF, USERNAME, channel = 0))
+        event(Event.Synced(SELF))
+    }
+
+    /** Synced, in `Teams/Red` with Enter and Speak there: canSpeak. */
+    fun speaking() {
+        sync()
+        message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        assertTrue(state.canSpeak, "$state")
+    }
+
+    override fun close() {
+        if (!scheduler.isShutdown) disconnect()
+        scheduler.shutdownNow()
+        fake?.close()
+        silent?.close()
+    }
+}
