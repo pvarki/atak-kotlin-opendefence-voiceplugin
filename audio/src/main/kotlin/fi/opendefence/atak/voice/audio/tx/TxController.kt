@@ -1,0 +1,665 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from TAK-XVoice app/src/main/java/com/atakmap/android/xv/audio/TxController.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
+package fi.opendefence.atak.voice.audio.tx
+
+import android.util.Log
+import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.codec.FRAME_MS
+import fi.opendefence.atak.voice.audio.codec.OpusEncoder
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.focus.AudioController
+import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
+import fi.opendefence.atak.voice.audio.route.ScoLink
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
+
+// The PTT states onPtt reports. S8's IVoiceListener defines them; these carry the same values until then.
+internal const val PTT_IDLE = 0
+internal const val PTT_PERMIT = 1
+internal const val PTT_TALKING = 2
+internal const val PTT_DENIED = 3
+internal const val PTT_TIMEOUT_WARNING = 4
+
+/** The PCM held back while talking: the release click lands in it, and it is dropped at the release. */
+internal const val TAIL_MS = 60L
+
+/** A press this soon after the last stop is ignored while SCO is up (warm), and [REFRACTORY_COLD_MS] otherwise. */
+internal const val REFRACTORY_WARM_MS = 50L
+
+/** Rapid cold presses thrash a Bluetooth chipset: each acquire and abandon leaves it worse. */
+internal const val REFRACTORY_COLD_MS = 200L
+
+/**
+ * The longest wait for a live microphone before the permit tone, from the capture's start; [PRIME_COLD_MS] after a
+ * cold SCO set-up.
+ */
+internal const val PRIME_MS = 500L
+internal const val PRIME_COLD_MS = 1_500L
+
+/** After a cold SCO set-up the uplink modem underruns for a while: the permit tone waits this long more. */
+internal const val COLD_SCO_HOLD_MS = 700L
+
+/** Priming completes after this much audio has been read (any level), or one frame at [PRIME_RMS_FLOOR]. */
+internal const val PRIME_ALIVE_MS = 50L
+
+/** A cold SCO chipset ramps up with noise-floor hiss: this much non-silent audio, or one frame at speech level. */
+internal const val PRIME_ALIVE_COLD_MS = 300L
+
+/** Above literal zeros (a not-yet-live input) and below a quiet room's noise floor. */
+internal const val PRIME_RMS_FLOOR = 5
+
+/** Above a cold SCO chipset's warm-up noise, below the onset of speech. */
+internal const val PRIME_RMS_FLOOR_COLD = 200
+
+/**
+ * How long after a tone has left the track its tail may still be heard and reach the microphone: the output's own
+ * pipeline, which needed 100 ms of trailing margin on a built-in speaker in XV's field tuning (TptPlayer
+ * SILENCE_POSTROLL_MS). The completion comes when the mixer wrote the tone's last sample (AudioPlayback.tone), so
+ * the audio the track still held then, which [TxController.onToneDone] is given, comes on top. No captured audio
+ * from inside that window is ever delivered.
+ */
+internal const val TONE_TAIL_MS = 100L
+
+/**
+ * XV's SCO_TAIL_GUARD_MS: over Bluetooth SCO, XV waited this long more for the headset's buffers before it opened
+ * the microphone, counted from the end of the 100 ms post-roll that [TONE_TAIL_MS] stands for.
+ */
+private const val SCO_TAIL_GUARD_MS = 350L
+
+/** As [TONE_TAIL_MS] over Bluetooth SCO: XV's 100 ms post-roll before its marker, then its 350 ms guard. */
+internal const val TONE_TAIL_SCO_MS = TONE_TAIL_MS + SCO_TAIL_GUARD_MS
+
+/**
+ * A tone whose completion has not come within twice its length and this much never will: AudioPlayback drops a
+ * replaced or cleared tone without calling done. XV's TptPlayer watchdog, which kept transmit from sticking.
+ */
+internal const val TONE_DONE_SLACK_MS = 500L
+
+/** Encoder failures that end a burst: a broken codec is replaced, but never once per frame. */
+internal const val ENCODE_FAILURES_MAX = 3
+
+private val EMPTY = ByteArray(0)
+private val NO_PCM = ShortArray(0)
+
+/** [TAIL_MS] of samples. */
+private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
+
+/**
+ * The transmit state machine (plan §11.4, "Audio PTT and TX"), on the audio thread (odvoice-audio), which
+ * [scheduler] is. Only [PttDispatcher] calls [start], [stop] and [warn]; root B sets [canTalk] and [foreground]
+ * and calls [abort], and posts capture frames to [onPcm], the capture's silencing to [onCaptureSilenced] and tone
+ * completions to [onToneDone].
+ *
+ * A press runs IDLE, then ACQUIRING_SCO while a cold Bluetooth SCO link comes up ([needsSco]), then PRIMING until
+ * the microphone delivers live audio, then PERMIT while the permit tone plays, then TALKING; WARNING is the last
+ * [WARN_LEAD_MS] before the cap. Captured audio is discarded until TALKING, and leaves only through [deliver] (plan
+ * §2.6 rule 2), encoded and handed to [emit]. A refused press, and transmit ended by the plugin, play one deny tone
+ * (DENYING) and then return to IDLE. Only this class reports PTT states, through [onPtt].
+ *
+ * Hand-offs (plan §11.3): every press increments the burst; [capture] tags its frames with it and [onPcm] drops
+ * frames of any other burst, so a stopped burst's frames still in flight never reach a new one. Every tone request
+ * has its own id; its completion is posted with that id and acts only while that tone is the pending one. A
+ * completion that never comes ends the tone after twice its length and [TONE_DONE_SLACK_MS]. Audio captured while
+ * a tone may still be heard, up to the audio the track still held at its completion and [TONE_TAIL_MS]
+ * ([TONE_TAIL_SCO_MS] while the burst holds SCO or the link is up) after it, is discarded: the frame task that opens
+ * the gate is queued behind every frame read before it.
+ *
+ * Audio focus: [AudioController.enterTx] at the press and exitTx once the burst and its deny tone have ended. SCO:
+ * held from the press, released [SCO_COOLDOWN_MS] after the burst unless another press comes, and at once by
+ * abort(false) or by a press on a route that does not need it. So transmit holds SCO during a burst only when that
+ * burst uses the link. A press whose SCO does not come up is denied: capture would still prefer the headset's SCO
+ * input, which carries no audio without the link. A repeated CONNECTED, or CONNECTING during a re-selection,
+ * changes nothing; DISCONNECTED or SUSPENDED ends a burst that used the link.
+ */
+internal class TxController(
+    private val scoLink: ScoLink,
+    private val scheduler: ScheduledExecutorService,
+    private val audio: AudioController,
+    private val needsSco: () -> Boolean,
+    private val capture: (burst: Int?) -> Unit,
+    private val tone: (TptTone, id: Int) -> () -> Unit,
+    private val newEncoder: () -> OpusEncoder,
+    private val emit: (opus: ByteArray, last: Boolean) -> Unit,
+    private val onPtt: (state: Int) -> Unit,
+    private val ensureForeground: () -> Unit,
+) {
+    internal enum class State { IDLE, ACQUIRING_SCO, PRIMING, PERMIT, TALKING, WARNING, DENYING }
+
+    var state = State.IDLE
+        private set
+
+    /** True only while the link is up, a net is joined and Speak is granted there. False ends a burst. */
+    var canTalk = false
+        set(value) {
+            field = value
+            if (!value) abort(withTone = true)
+        }
+
+    /** True while the service runs in the foreground with the microphone type. False is treated like !canTalk. */
+    var foreground = false
+        set(value) {
+            field = value
+            if (!value) abort(withTone = true)
+        }
+
+    private var burst = 0
+    private var holdsSco = false
+    private var coldSco = false // this burst waited for SCO to come up
+    private var txEntered = false // enterTx granted, exitTx not yet called
+    private var timer: ScheduledFuture<*>? = null // the current state's one timer
+    private var coolDown: ScheduledFuture<*>? = null
+    private var refractoryWarm: ScheduledFuture<*>? = null
+    private var refractoryCold: ScheduledFuture<*>? = null
+    private var toneSeq = 0
+    private var pendingToneId = 0 // the request whose completion is awaited; 0 for none
+    private var pendingTone: TptTone? = null
+    private var cancelTone: (() -> Unit)? = null
+    private var denyWaitsForSco = false
+    private var encoder: OpusEncoder? = null
+    private var encodeFailures = 0
+    private var sent = false // a voice frame went out in this burst
+    private var gateOpen = false // the last tone can no longer be heard
+    private val held = ArrayDeque<ShortArray>()
+    private var heldSamples = 0
+    private var primeFrames = 0
+    private var primeLiveFrames = 0
+
+    private val scoListener = ScoLink.StateListener { onSco(it) }
+
+    init {
+        scoLink.addStateListener(scoListener)
+    }
+
+    /** A press. True when it began a burst; false when it was denied or ignored, or a burst is still ending. */
+    fun start(): Boolean {
+        if (state != State.IDLE) {
+            Log.i(TAG, "press while $state: ignored")
+            return false
+        }
+        val warm = scoLink.state == ScoLink.State.CONNECTED
+        if (refractoryWarm != null || (refractoryCold != null && !warm)) {
+            Log.i(TAG, "press within the refractory after the last stop: ignored")
+            return false
+        }
+        burst++
+        if (!foreground) ensureForeground()
+        if (!canTalk || !foreground) {
+            Log.i(TAG, "press denied (canTalk=$canTalk, foreground=$foreground)")
+            beginDeny(waitForSco = true)
+            return false
+        }
+        if (!audio.enterTx()) {
+            Log.w(TAG, "press denied: audio focus refused")
+            beginDeny(waitForSco = false)
+            return false
+        }
+        txEntered = true
+        if (!needsSco()) {
+            releaseSco() // a hold left by an earlier burst's cool-down: this burst does not use the link
+            coldSco = false
+            prime()
+            return true
+        }
+        cancel(coolDown)
+        coolDown = null
+        if (!holdsSco) {
+            holdsSco = true
+            scoLink.acquire(this) // a selection that fails at once reports DISCONNECTED in here
+        }
+        when {
+            scoLink.state == ScoLink.State.CONNECTED -> {
+                coldSco = false
+                prime()
+            }
+
+            holdsSco -> {
+                coldSco = true // a link coming up after the acquire, a re-selected one too, is cold
+                state = State.ACQUIRING_SCO
+                timer =
+                    schedule(SCO_ACQUIRE_MS) {
+                        if (state == State.ACQUIRING_SCO) denyWithoutSco("not up after $SCO_ACQUIRE_MS ms")
+                    }
+            }
+
+            else -> {
+                denyWithoutSco("selection failed")
+                return false
+            }
+        }
+        return true
+    }
+
+    /** The last input was released. A deny tone that plays is never cancelled by it (REV 7). */
+    fun stop() {
+        when (state) {
+            State.ACQUIRING_SCO, State.PRIMING, State.PERMIT -> {
+                capture(null)
+                cancelPendingTone()
+                toIdle()
+            }
+
+            State.TALKING, State.WARNING -> {
+                capture(null)
+                dropHeld() // the release click
+                deliver(NO_PCM, last = true)
+                toIdle()
+            }
+
+            State.IDLE, State.DENYING -> {
+                return
+            }
+        }
+    }
+
+    /** The dispatcher's warning timer: the warning tone; frames captured under it are dropped. */
+    fun warn() {
+        if (state != State.TALKING) return
+        state = State.WARNING
+        cancelTimer()
+        gateOpen = false
+        playTone(TptTone.WARNING)
+        onPtt(PTT_TIMEOUT_WARNING)
+    }
+
+    /**
+     * Ends a burst from outside the dispatcher's release. With the tone (the cap, can-talk or foreground lost, a
+     * capture fault): the terminator if anything was sent, then one deny tone, and exitTx and the SCO cool-down once
+     * it ends; nothing happens while a deny tone already plays. Without it (unbind, binder death, teardown): IDLE at
+     * once, with SCO released at once; a deny tone already playing is left to play out.
+     */
+    fun abort(withTone: Boolean) {
+        val busy = state != State.IDLE && state != State.DENYING
+        if (withTone) {
+            if (!busy) return
+            windDown()
+            beginDeny(waitForSco = true)
+            return
+        }
+        if (busy) windDown()
+        if (state != State.IDLE) toIdle()
+        releaseSco()
+    }
+
+    /** A captured frame. Frames of any other burst than the current one are dropped. */
+    fun onPcm(
+        burst: Int,
+        pcm: ShortArray,
+    ) {
+        if (burst != this.burst) return
+        when (state) {
+            State.PRIMING -> primeFrame(pcm)
+            State.TALKING, State.WARNING -> talkFrame(pcm)
+            else -> Unit
+        }
+    }
+
+    /**
+     * The platform silences the capture of [burst] (the microphone privacy toggle, the concurrent-capture policy):
+     * its frames keep coming, every sample zero, which the priming gates cannot tell from a microphone warming up.
+     * The burst ends with the deny tone, never the permit tone, and with the terminator if voice went out.
+     */
+    fun onCaptureSilenced(
+        burst: Int,
+        silenced: Boolean,
+    ) {
+        if (!silenced || burst != this.burst || state == State.IDLE || state == State.DENYING) return
+        Log.w(TAG, "capture silenced by the platform: ending the burst")
+        abort(withTone = true)
+    }
+
+    /**
+     * The mixer wrote the last sample of the tone requested as [id], while the track still held [queuedMs] of audio
+     * not yet played, that tone's tail among it. [played] says that last frame went into a playing track; when it
+     * did not (the sink dropped or still buffers it), a permit tone counts as never heard. Acts only for the pending
+     * tone.
+     */
+    fun onToneDone(
+        id: Int,
+        queuedMs: Long,
+        played: Boolean,
+    ) {
+        if (pendingToneId == 0 || id != pendingToneId) return
+        if (!played && pendingTone == TptTone.PERMIT) {
+            Log.w(TAG, "the permit tone reached no playing track")
+            abort(withTone = true) // never on the air without a permit tone that was played
+            return
+        }
+        val t = pendingTone
+        clearPendingTone()
+        cancelTimer() // the tone's deadline
+        when {
+            t == TptTone.PERMIT && state == State.PERMIT -> talk(queuedMs)
+            t == TptTone.WARNING && state == State.WARNING -> openGateAfterTone(queuedMs)
+            t == TptTone.DENY && state == State.DENYING -> toIdle()
+        }
+    }
+
+    /** The tone requested as [id] never completed: it was replaced or dropped. */
+    private fun onToneLost(id: Int) {
+        timer = null
+        if (id != pendingToneId) return
+        Log.w(TAG, "no completion for the $pendingTone tone")
+        onToneDone(id, queuedMs = 0, played = false)
+    }
+
+    /**
+     * SCO did not come up for the press, so it is denied. Capture prefers the headset's SCO input whenever it is
+     * listed, and without the link that input carries no audio: a permit tone would put the operator on the air
+     * with silence.
+     */
+    private fun denyWithoutSco(why: String) {
+        Log.w(TAG, "SCO $why: press denied")
+        releaseSco()
+        beginDeny(waitForSco = false)
+    }
+
+    private fun prime() {
+        cancelTimer()
+        state = State.PRIMING
+        primeFrames = 0
+        primeLiveFrames = 0
+        capture(burst)
+        // Only now: a cold record with the platform's voice effects can take most of the timeout just to start.
+        timer = schedule(primeTimeoutMs(coldSco)) { onPrimeTimeout() }
+    }
+
+    private fun primeFrame(pcm: ShortArray) {
+        primeFrames++
+        val level = rms(pcm)
+        if (level > 0) primeLiveFrames++
+        val alive = if (coldSco) primeLiveFrames else primeFrames
+        if (level >= primeRmsFloor(coldSco) || alive >= primeAliveFrames(coldSco)) permit()
+    }
+
+    private fun onPrimeTimeout() {
+        timer = null
+        if (state != State.PRIMING) return
+        if (primeFrames > 0) {
+            Log.w(TAG, "priming timed out on $primeFrames silent frame(s): the permit tone plays anyway")
+            permit()
+            return
+        }
+        // A permit tone now would tell the operator "you are on the air" with no audio path at all.
+        Log.w(TAG, "priming timed out with no frame: the microphone is dead")
+        abort(withTone = true)
+    }
+
+    private fun permit() {
+        cancelTimer()
+        state = State.PERMIT
+        val hold = primeHoldMs(coldSco)
+        if (hold == 0L) {
+            playPermit()
+        } else {
+            timer = schedule(hold) { if (state == State.PERMIT) playPermit() }
+        }
+    }
+
+    private fun playPermit() {
+        timer = null
+        playTone(TptTone.PERMIT)
+        onPtt(PTT_PERMIT)
+    }
+
+    private fun talk(queuedMs: Long) {
+        encodeFailures = 0
+        encoder =
+            try {
+                newEncoder()
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "no opus encoder for transmit", e)
+                abort(withTone = true)
+                return
+            }
+        state = State.TALKING
+        sent = false
+        openGateAfterTone(queuedMs)
+        onPtt(PTT_TALKING)
+    }
+
+    /** The gate opens once the [queuedMs] the track held ahead of the tone's end, and the tone's tail, have played. */
+    private fun openGateAfterTone(queuedMs: Long) {
+        cancelTimer()
+        gateOpen = false
+        // The burst's route: a link it holds plays the tone over SCO also while it is re-selected (CONNECTING).
+        val tail = if (holdsSco || scoLink.state == ScoLink.State.CONNECTED) TONE_TAIL_SCO_MS else TONE_TAIL_MS
+        // One frame more: a frame read just before the gate opens still holds audio from a frame's time earlier.
+        timer =
+            schedule(queuedMs.coerceAtLeast(0) + tail + FRAME_MS) {
+                timer = null
+                gateOpen = true
+            }
+    }
+
+    private fun talkFrame(pcm: ShortArray) {
+        if (!gateOpen) return // a tone may still be heard
+        held.addLast(pcm)
+        heldSamples += pcm.size
+        while (heldSamples > TAIL_SAMPLES) {
+            val oldest = held.removeFirst()
+            heldSamples -= oldest.size
+            deliver(oldest, last = false)
+        }
+    }
+
+    /** The one place captured audio leaves transmit (plan §2.6 rule 2, §11.9). An empty frame is the terminator. */
+    private fun deliver(
+        pcm: ShortArray,
+        last: Boolean,
+    ) {
+        val opus = if (pcm.isEmpty()) EMPTY else encode(pcm) ?: return
+        if (pcm.isNotEmpty()) sent = true
+        emit(opus, last)
+    }
+
+    /**
+     * A codec that throws is replaced, so the next frame encodes on fresh state. The [ENCODE_FAILURES_MAX]th failure
+     * in a burst, or a codec that cannot be replaced, ends the burst instead.
+     */
+    private fun encode(pcm: ShortArray): ByteArray? {
+        val enc = encoder ?: return null
+        return try {
+            enc.encode(pcm)
+        } catch (e: RuntimeException) {
+            enc.close()
+            encoder = null
+            if (++encodeFailures >= ENCODE_FAILURES_MAX) {
+                Log.e(TAG, "opus encode failed $encodeFailures times: ending the burst", e)
+                abortLater()
+                return null
+            }
+            Log.w(TAG, "opus encode failed: a fresh encoder takes the next frame", e)
+            encoder =
+                try {
+                    newEncoder()
+                } catch (e2: RuntimeException) {
+                    Log.e(TAG, "no opus encoder for transmit", e2)
+                    abortLater()
+                    null
+                }
+            null
+        }
+    }
+
+    /** Ends this burst with the deny tone once the frame being handled is done with. */
+    private fun abortLater() {
+        val b = burst
+        scheduler.execute { if (b == burst) abort(withTone = true) }
+    }
+
+    /** Stops what a burst runs, for an abort: the terminator goes out only if voice did. */
+    private fun windDown() {
+        cancelTimer()
+        cancelPendingTone()
+        capture(null)
+        dropHeld()
+        if (sent) deliver(NO_PCM, last = true)
+        closeEncoder()
+    }
+
+    /** DENIED, then one deny tone; on a cold SCO route only once SCO is up (or failed), so the headset hears it. */
+    private fun beginDeny(waitForSco: Boolean) {
+        state = State.DENYING
+        onPtt(PTT_DENIED)
+        if (!waitForSco || !needsSco() || scoLink.state == ScoLink.State.CONNECTED) {
+            playDeny()
+            return
+        }
+        denyWaitsForSco = true
+        if (!holdsSco) {
+            holdsSco = true
+            scoLink.acquire(this) // a selection that fails at once plays the tone from in here
+        }
+        if (!denyWaitsForSco) return
+        timer = schedule(SCO_ACQUIRE_MS) { if (state == State.DENYING && denyWaitsForSco) playDeny() }
+    }
+
+    private fun playDeny() {
+        denyWaitsForSco = false
+        playTone(TptTone.DENY)
+    }
+
+    /** Requests [t] under a fresh id; the state's one timer becomes the tone's deadline. */
+    private fun playTone(t: TptTone) {
+        cancelTimer()
+        val id = ++toneSeq
+        pendingToneId = id
+        pendingTone = t
+        cancelTone = tone(t, id)
+        timer = schedule(TptToneGenerator.durationMs(t) * 2 + TONE_DONE_SLACK_MS) { onToneLost(id) }
+    }
+
+    private fun cancelPendingTone() {
+        cancelTone?.invoke()
+        clearPendingTone()
+    }
+
+    /** Forgets the pending tone without cancelling it: a deny tone always plays out (REV 7). */
+    private fun clearPendingTone() {
+        pendingToneId = 0
+        pendingTone = null
+        cancelTone = null
+    }
+
+    private fun toIdle() {
+        cancelTimer()
+        clearPendingTone()
+        closeEncoder()
+        dropHeld()
+        gateOpen = false
+        sent = false
+        denyWaitsForSco = false
+        state = State.IDLE
+        if (txEntered) {
+            txEntered = false
+            audio.exitTx()
+        }
+        if (holdsSco) {
+            cancel(coolDown)
+            coolDown =
+                schedule(SCO_COOLDOWN_MS) {
+                    coolDown = null
+                    if (state == State.IDLE) releaseSco()
+                }
+        }
+        cancel(refractoryWarm)
+        cancel(refractoryCold)
+        refractoryWarm = schedule(REFRACTORY_WARM_MS) { refractoryWarm = null }
+        refractoryCold = schedule(REFRACTORY_COLD_MS) { refractoryCold = null }
+        onPtt(PTT_IDLE)
+    }
+
+    /** Only while transmit holds the link, which during a burst means the burst uses it. */
+    private fun onSco(s: ScoLink.State) {
+        if (!holdsSco || s == ScoLink.State.CONNECTING) return // CONNECTING: a re-selection, not routed yet
+        if (s == ScoLink.State.CONNECTED) {
+            // A link that is up again after a re-selection changes nothing.
+            if (state == State.ACQUIRING_SCO) {
+                prime()
+            } else if (state == State.DENYING && denyWaitsForSco) {
+                playDeny()
+            }
+            return
+        }
+        releaseSco() // DISCONNECTED or SUSPENDED: only a fresh acquire can bring the link back
+        when (state) {
+            State.ACQUIRING_SCO -> {
+                denyWithoutSco(s.name)
+            }
+
+            State.DENYING -> {
+                if (denyWaitsForSco) playDeny()
+            }
+
+            State.PRIMING, State.PERMIT, State.TALKING, State.WARNING -> {
+                Log.w(TAG, "SCO $s during transmit: ending the burst")
+                windDown()
+                beginDeny(waitForSco = false)
+            }
+
+            State.IDLE -> {
+                return
+            }
+        }
+    }
+
+    private fun releaseSco() {
+        cancel(coolDown)
+        coolDown = null
+        if (!holdsSco) return
+        holdsSco = false
+        scoLink.release(this)
+    }
+
+    private fun dropHeld() {
+        held.clear()
+        heldSamples = 0
+    }
+
+    private fun closeEncoder() {
+        encoder?.close()
+        encoder = null
+    }
+
+    private fun cancelTimer() {
+        cancel(timer)
+        timer = null
+    }
+
+    private fun cancel(f: ScheduledFuture<*>?) {
+        f?.cancel(false)
+    }
+
+    private fun schedule(
+        ms: Long,
+        task: () -> Unit,
+    ): ScheduledFuture<*> = scheduler.schedule(Runnable { task() }, ms, TimeUnit.MILLISECONDS)
+
+    companion object {
+        /** The priming timeout: longer after a cold SCO set-up, whose first frame can take most of a second. */
+        fun primeTimeoutMs(cold: Boolean): Long = if (cold) PRIME_COLD_MS else PRIME_MS
+
+        /** The level at which one frame alone proves a live microphone. */
+        fun primeRmsFloor(cold: Boolean): Int = if (cold) PRIME_RMS_FLOOR_COLD else PRIME_RMS_FLOOR
+
+        /** Frames that prove a live microphone by count: any frames when warm, non-silent ones when cold. */
+        fun primeAliveFrames(cold: Boolean): Int {
+            val ms = if (cold) PRIME_ALIVE_COLD_MS else PRIME_ALIVE_MS
+            return ((ms + FRAME_MS - 1) / FRAME_MS).toInt()
+        }
+
+        /** The extra wait before the permit tone: only after a cold SCO set-up. */
+        fun primeHoldMs(coldSco: Boolean): Long = if (coldSco) COLD_SCO_HOLD_MS else 0L
+
+        /** The root mean square of a frame's samples; 0 for an empty frame. */
+        fun rms(pcm: ShortArray): Int {
+            if (pcm.isEmpty()) return 0
+            var sum = 0.0
+            for (v in pcm) sum += v.toDouble() * v
+            return sqrt(sum / pcm.size).toInt()
+        }
+    }
+}

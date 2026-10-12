@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.tx
+
+import fi.opendefence.atak.voice.audio.ManualScheduler
+import fi.opendefence.atak.voice.audio.codec.FRAME_MS
+import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.codec.OpusEncoder
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.focus.AudioController
+import fi.opendefence.atak.voice.audio.playback.PREROLL_SAMPLES
+import fi.opendefence.atak.voice.audio.route.ScoLink
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The AudioController seam: records transmit's focus, as AudioControllerImpl's TX direction would hold it. */
+internal class FakeAudioController : AudioController {
+    var grantFocus = true
+    var txOn = false
+        private set
+    var enters = 0
+        private set
+    var exits = 0
+        private set
+
+    override fun enterRx(): Boolean = true
+
+    override fun enterTx(): Boolean {
+        enters++
+        if (grantFocus) txOn = true
+        return grantFocus
+    }
+
+    override fun exitTx() {
+        exits++
+        txOn = false
+    }
+
+    override fun exitRx() = Unit
+
+    override fun returnToIdle() {
+        txOn = false
+    }
+
+    override fun shutdown() = returnToIdle()
+}
+
+/** The OpusEncoder seam: one byte per frame, the frames it took kept by identity; it throws when told to. */
+internal class FakeEncoder(
+    private val throwAlways: Boolean = false,
+) : OpusEncoder {
+    val inputs = mutableListOf<ShortArray>()
+    var throwNext = false
+    var closed = false
+        private set
+
+    override fun encode(pcm: ShortArray): ByteArray {
+        check(!closed) { "encode after close" }
+        if (throwAlways || throwNext) {
+            throwNext = false
+            throw IllegalStateException("simulated codec error")
+        }
+        inputs += pcm
+        return byteArrayOf(inputs.size.toByte())
+    }
+
+    override fun close() {
+        closed = true
+    }
+}
+
+/** One tone request: what, under which id, and whether its cancel handle ran. */
+internal class ToneCall(
+    val tone: TptTone,
+    val id: Int,
+    val at: Long,
+) {
+    var cancelled = false
+}
+
+/**
+ * A TxController on fakes and a manual clock: a real ScoLink over a recording platform, the AudioController fake,
+ * capture, tones, the encoder and the binder's emit as recorders. Frames are posted to the audio thread as root B
+ * posts them, and their read time is remembered.
+ */
+internal class TxRig(
+    sco: Boolean = false,
+) {
+    val scheduler = ManualScheduler()
+    val audio = FakeAudioController()
+    var scoNeeded = sco
+    var pinWorks = true
+    var routedToSco = false
+    val link =
+        ScoLink(
+            scheduler = scheduler,
+            pin = { pinWorks },
+            pinned = { routedToSco },
+            unpin = { routedToSco = false },
+            watch = {
+                val stop: () -> Unit = {}
+                stop
+            },
+        )
+    val captures = mutableListOf<Int?>()
+    var captureStartMs = 0L // how long the audio thread waits on a capture's start
+    val capturing: Int?
+        get() = captures.lastOrNull()
+    val tones = mutableListOf<ToneCall>()
+    val encoders = mutableListOf<FakeEncoder>()
+    var encoderFails = false
+    var encodersThrow = false
+    val emitted = mutableListOf<Pair<ByteArray, Boolean>>()
+    val ptt = mutableListOf<Int>()
+    var onEnsureForeground: () -> Unit = {}
+    var ensureForegroundCalls = 0
+    val readAt = HashMap<ShortArray, Long>()
+    private var nextLevel = 1_000
+
+    val tx =
+        TxController(
+            scoLink = link,
+            scheduler = scheduler,
+            audio = audio,
+            needsSco = { scoNeeded },
+            capture = {
+                captures += it
+                if (it != null) scheduler.block(captureStartMs)
+            },
+            tone = { t, id ->
+                val call = ToneCall(t, id, scheduler.now)
+                tones += call
+                val cancel: () -> Unit = { call.cancelled = true }
+                cancel
+            },
+            newEncoder = {
+                check(!encoderFails) { "simulated codec creation failure" }
+                FakeEncoder(encodersThrow).also { encoders += it }
+            },
+            emit = { opus, last -> emitted += opus to last },
+            onPtt = { ptt += it },
+            ensureForeground = {
+                ensureForegroundCalls++
+                onEnsureForeground()
+            },
+        ).also {
+            it.canTalk = true
+            it.foreground = true
+        }
+
+    /** The frames every encoder took, in order. */
+    val delivered: List<ShortArray>
+        get() = encoders.flatMap { it.inputs }
+
+    /** Voice frames emitted, terminators excluded. */
+    val voiceFrames: Int
+        get() = emitted.count { it.first.isNotEmpty() }
+
+    val terminators: Int
+        get() = emitted.count { it.first.isEmpty() && it.second }
+
+    fun frame(level: Int = nextLevel++): ShortArray = ShortArray(FRAME_SAMPLES) { if (it % 2 == 0) level.toShort() else (-level).toShort() }
+
+    /**
+     * One frame period passes, then capture reads a frame for [burst] (by default the burst capture runs for) and
+     * posts it to the audio thread, which runs it.
+     */
+    fun feed(
+        level: Int = nextLevel++,
+        burst: Int? = capturing,
+    ): ShortArray {
+        scheduler.advance(FRAME_MS.toLong())
+        val f = frame(level)
+        readAt[f] = scheduler.now
+        val b = burst ?: -1
+        scheduler.execute { tx.onPcm(b, f) }
+        scheduler.runUntilIdle()
+        return f
+    }
+
+    /** [count] frames, one per frame period. */
+    fun feedMany(count: Int): List<ShortArray> = List(count) { feed() }
+
+    /**
+     * The mixer wrote the last sample of the newest tone, with [queuedMs] still in the track ahead of it (by default
+     * a fresh track's pre-roll), into a playing track unless [played] is false: root B posts the completion to the
+     * audio thread.
+     */
+    fun toneDone(
+        call: ToneCall = tones.last(),
+        queuedMs: Long = FRESH_TRACK_MS,
+        played: Boolean = true,
+    ) {
+        scheduler.execute { tx.onToneDone(call.id, queuedMs, played) }
+        scheduler.runUntilIdle()
+    }
+
+    /** SCO comes up: the platform routes to the selected device and the link's readiness poll sees it. */
+    fun scoUp() {
+        routedToSco = true
+        scheduler.advance(READINESS_MS)
+    }
+
+    /** A press on a ready route through to TALKING with the tone's tail behind it: frames are delivered from here. */
+    fun talk() {
+        assertTrue(tx.start())
+        feed(level = 1_000) // speech level: priming completes on the first frame
+        assertEquals(TxController.State.PERMIT, tx.state)
+        scheduler.advance(TptToneGenerator.durationMs(TptTone.PERMIT))
+        toneDone()
+        assertEquals(TxController.State.TALKING, tx.state)
+        scheduler.advance(gateMs())
+    }
+
+    fun gateMs(queuedMs: Long = FRESH_TRACK_MS): Long =
+        queuedMs + (if (scoNeeded || link.state == ScoLink.State.CONNECTED) TONE_TAIL_SCO_MS else TONE_TAIL_MS) + FRAME_MS
+
+    /** What every path to IDLE leaves behind: no focus, no capture, no open encoder, and SCO released in time. */
+    fun assertIdleAndReleased() {
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertTrue(!audio.txOn, "transmit's focus is given back")
+        assertNull(capturing, "capture is off")
+        assertTrue(encoders.all { it.closed }, "every encoder is closed")
+        assertEquals(PTT_IDLE, ptt.last(), "the last state reported is IDLE")
+        scheduler.advance(fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS)
+        assertEquals(0, link.holdersCount(), "SCO is released after the cool-down at the latest")
+    }
+
+    companion object {
+        /** Longer than ScoLink's readiness poll. */
+        const val READINESS_MS = 25L
+
+        /** What a freshly opened track holds ahead of a tone's end: TrackSink's pre-roll. */
+        const val FRESH_TRACK_MS = PREROLL_SAMPLES * 1000L / SAMPLE_RATE_HZ
+
+        /** When a tone whose completion never came is given up. */
+        fun toneLostMs(t: TptTone): Long = TptToneGenerator.durationMs(t) * 2 + TONE_DONE_SLACK_MS
+    }
+}

@@ -72,6 +72,11 @@ class ManualScheduler :
         return Task(now + delayMs, sequence++, body).also { tasks += it }
     }
 
+    /** The thread is busy in a call for [ms]: the clock moves on and nothing runs; overdue tasks run next. */
+    fun block(ms: Long) {
+        now += ms
+    }
+
     /** Runs every task due now, including those they schedule for now. */
     fun runUntilIdle() = advance(0)
 
