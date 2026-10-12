@@ -80,3 +80,9 @@ val jacocoUnitTestCoverageVerification by tasks.registering(JacocoCoverageVerifi
     }
 }
 tasks.named("check") { dependsOn(jacocoUnitTestCoverageVerification) }
+
+// The APK process's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
+// nothing exported, no permission and no foreground service until the voice service arrives.
+extra["surfaceExported"] = emptySet<String>()
+extra["surfacePermissions"] = emptySet<String>()
+extra["surfaceServiceTypes"] = emptySet<String>()

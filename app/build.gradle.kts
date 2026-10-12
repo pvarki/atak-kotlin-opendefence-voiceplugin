@@ -1,22 +1,10 @@
-import com.android.build.api.artifact.SingleArtifact
-import org.w3c.dom.Element
-import java.util.Properties
-import javax.xml.parsers.DocumentBuilderFactory
+import com.android.build.api.dsl.ApkSigningConfig
 
 buildscript {
     // This block compiles on its own, without the imports or the script's other declarations.
-    // Settings come from -P or the gitignored local.properties only, never the committed gradle.properties.
-    val local =
-        java.util.Properties().apply {
-            rootDir
-                .resolve("local.properties")
-                .takeIf { it.isFile }
-                ?.reader()
-                ?.use(::load)
-        }
-    project.extensions.extraProperties["localProperties"] = local
-
-    fun prop(key: String): String? = project.gradle.startParameter.projectProperties[key] ?: local.getProperty(key)
+    // Settings come from -P or the gitignored local.properties only, read by the root build script.
+    @Suppress("UNCHECKED_CAST")
+    val prop = project.rootProject.extensions.extraProperties["prop"] as (String) -> String?
     // takdev would otherwise add the Maven local repository, whose artifacts nobody can verify.
     // It reads both keys, from any property source.
     check(listOf("takrepo.requireMavenLocal", "requireMavenLocal").all { prop(it) == null && project.findProperty(it) == null }) {
@@ -68,10 +56,12 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// Read once, in the buildscript block above.
-val local = extra["localProperties"] as Properties
+// The root build script reads the settings and holds the SDK development key's signing.
+@Suppress("UNCHECKED_CAST")
+val prop = rootProject.extra["prop"] as (String) -> String?
 
-fun prop(key: String): String? = gradle.startParameter.projectProperties[key] ?: local.getProperty(key)
+@Suppress("UNCHECKED_CAST")
+val takDebugKey = rootProject.extra["takDebugKey"] as (ApkSigningConfig) -> Boolean
 
 val atakVersion = providers.gradleProperty("atakVersion").get()
 val pluginVersion = providers.gradleProperty("pluginVersion").get()
@@ -127,17 +117,7 @@ android {
         }
     }
     // The SDK development key, trusted only by developer ATAK; nothing secret in the repo.
-    // Set only when all four settings exist, so a missing one never nulls AGP's debug config.
-    val (keyFile, storePass, alias, keyPass) =
-        listOf("takDebugKeyFile", "takDebugKeyFilePassword", "takDebugKeyAlias", "takDebugKeyPassword").map(::prop)
-    if (keyFile != null && storePass != null && alias != null && keyPass != null) {
-        signingConfigs.getByName("debug") {
-            storeFile = rootProject.file(keyFile) // absolute stays absolute; relative means the repo root
-            storePassword = storePass
-            keyAlias = alias
-            keyPassword = keyPass
-        }
-    } else {
+    if (!takDebugKey(signingConfigs.getByName("debug"))) {
         logger.warn("No takDebugKey* settings in local.properties: debug APKs get the Android debug key, which developer ATAK refuses")
     }
     buildTypes {
@@ -161,44 +141,11 @@ android {
     }
 }
 
-// The merged manifest exports exactly the discovery stub and requests no permission. Anything but an absent
-// attribute or a literal false counts as exported, so a resource reference cannot hide one.
-androidComponents.onVariants { variant ->
-    val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
-    val checkSurface =
-        tasks.register("check${variant.name.replaceFirstChar { it.uppercase() }}ManifestSurface") {
-            group = LifecycleBasePlugin.VERIFICATION_GROUP
-            inputs.file(manifest)
-            doLast {
-                val ns = "http://schemas.android.com/apk/res/android"
-                val doc =
-                    DocumentBuilderFactory
-                        .newInstance()
-                        .apply {
-                            isNamespaceAware = true
-                            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                        }.newDocumentBuilder()
-                        .parse(manifest.get().asFile)
-
-                fun names(
-                    vararg tags: String,
-                    keep: (Element) -> Boolean = { true },
-                ) = tags
-                    .flatMap { tag -> doc.getElementsByTagName(tag).let { l -> List(l.length) { l.item(it) as Element } } }
-                    .filter(keep)
-                    .map { it.getAttributeNS(ns, "name") }
-                    .toSet()
-                val exported =
-                    names("activity", "activity-alias", "service", "receiver", "provider") {
-                        it.getAttributeNS(ns, "exported") !in setOf("", "false")
-                    }
-                val permissions = names("uses-permission", "uses-permission-sdk-23")
-                check(exported == setOf("com.atakmap.app.component")) { "Exported components: $exported" }
-                check(permissions.isEmpty()) { "Requested permissions: $permissions" }
-            }
-        }
-    tasks.named("check") { dependsOn(checkSurface) }
-}
+// The merged manifest exports exactly the discovery stub, requests no permission and runs no foreground service:
+// the root build script's check<Variant>ManifestSurface.
+extra["surfaceExported"] = setOf("com.atakmap.app.component")
+extra["surfacePermissions"] = emptySet<String>()
+extra["surfaceServiceTypes"] = emptySet<String>()
 
 dependencies {
     implementation(project(":core"))

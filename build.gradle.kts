@@ -1,6 +1,12 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.dsl.ApkSigningConfig
+import com.android.build.api.variant.AndroidComponentsExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+import org.w3c.dom.Element
+import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     base
@@ -8,6 +14,84 @@ plugins {
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.jvm) apply false
+}
+
+// Settings come from -P or the gitignored local.properties only, never the committed gradle.properties. Read once
+// here; the modules take extra["prop"] (the root project is configured before them).
+val localProperties =
+    Properties().apply {
+        rootDir
+            .resolve("local.properties")
+            .takeIf { it.isFile }
+            ?.reader()
+            ?.use(::load)
+    }
+val prop: (String) -> String? = { key -> gradle.startParameter.projectProperties[key] ?: localProperties.getProperty(key) }
+extra["prop"] = prop
+
+// The SDK development key from the four takDebugKey settings, for :app's debug APK and :audio's instrumented test
+// APK (extra["takDebugKey"]). It changes [config] only when all four exist, so a missing one never nulls AGP's
+// debug config, and says whether it did.
+val takDebugKey: (ApkSigningConfig) -> Boolean = { config ->
+    val (keyFile, storePass, alias, keyPass) =
+        listOf("takDebugKeyFile", "takDebugKeyFilePassword", "takDebugKeyAlias", "takDebugKeyPassword").map(prop)
+    if (keyFile != null && storePass != null && alias != null && keyPass != null) {
+        config.storeFile = rootProject.file(keyFile) // absolute stays absolute; relative means the repo root
+        config.storePassword = storePass
+        config.keyAlias = alias
+        config.keyPassword = keyPass
+        true
+    } else {
+        false
+    }
+}
+extra["takDebugKey"] = takDebugKey
+
+/**
+ * Fails unless the merged [manifest] exports exactly [exported] (extra["surfaceExported"] of its module), requests
+ * exactly [permissions] (extra["surfacePermissions"]) and declares exactly the foreground-service types
+ * [serviceTypes] (extra["surfaceServiceTypes"]). Anything but an absent attribute or a literal false counts as
+ * exported, so a resource reference cannot hide one.
+ */
+fun checkManifestSurface(
+    manifest: File,
+    exported: Set<String>,
+    permissions: Set<String>,
+    serviceTypes: Set<String>,
+) {
+    val ns = "http://schemas.android.com/apk/res/android"
+    val doc =
+        DocumentBuilderFactory
+            .newInstance()
+            .apply {
+                isNamespaceAware = true
+                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            }.newDocumentBuilder()
+            .parse(manifest)
+
+    fun elements(vararg tags: String) =
+        tags.flatMap { tag ->
+            doc.getElementsByTagName(tag).let { l ->
+                List(l.length) {
+                    l.item(it) as Element
+                }
+            }
+        }
+    val exportedFound =
+        elements("activity", "activity-alias", "service", "receiver", "provider")
+            .filter { it.getAttributeNS(ns, "exported") !in setOf("", "false") }
+            .map { it.getAttributeNS(ns, "name") }
+            .toSet()
+    val permissionsFound = elements("uses-permission", "uses-permission-sdk-23").map { it.getAttributeNS(ns, "name") }.toSet()
+    val serviceTypesFound =
+        elements("service")
+            .map { it.getAttributeNS(ns, "foregroundServiceType") }
+            .filter { it.isNotEmpty() }
+            .flatMap { it.split('|') }
+            .toSet()
+    check(exportedFound == exported) { "Exported components: $exportedFound" }
+    check(permissionsFound == permissions) { "Requested permissions: $permissionsFound" }
+    check(serviceTypesFound == serviceTypes) { "Foreground-service types: $serviceTypesFound" }
 }
 
 // Plugin code runs on ATAK's kotlin-stdlib: compile every module for exactly that level.
@@ -65,6 +149,26 @@ subprojects {
                 }
             }
         }
+
+    // Each APK module's whole surface (plan §4.5), one check for all, against the module's own expected sets. A
+    // module that sets none fails to configure.
+    listOf("com.android.application", "com.android.library").forEach { id ->
+        plugins.withId(id) {
+            extensions.getByType(AndroidComponentsExtension::class.java).onVariants { variant ->
+                @Suppress("UNCHECKED_CAST")
+                val expected = listOf("surfaceExported", "surfacePermissions", "surfaceServiceTypes").map { extra[it] as Set<String> }
+                val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+                val checkSurface =
+                    tasks.register("check${variant.name.replaceFirstChar { it.uppercase() }}ManifestSurface") {
+                        group = LifecycleBasePlugin.VERIFICATION_GROUP
+                        description = "Checks the merged manifest's exported components, permissions and service types."
+                        inputs.file(manifest)
+                        doLast { checkManifestSurface(manifest.get().asFile, expected[0], expected[1], expected[2]) }
+                    }
+                tasks.named("check") { dependsOn(checkSurface) }
+            }
+        }
+    }
 }
 
 val ktlint by configurations.creating
