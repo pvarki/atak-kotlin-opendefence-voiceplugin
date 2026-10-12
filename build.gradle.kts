@@ -1,6 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.dsl.ApkSigningConfig
 import com.android.build.api.variant.AndroidComponentsExtension
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
@@ -47,17 +48,23 @@ val takDebugKey: (ApkSigningConfig) -> Boolean = { config ->
 }
 extra["takDebugKey"] = takDebugKey
 
+// The SHA-256 digest of that key's certificate (apksigner verify --print-certs on a debug APK): public, so a debug
+// build's one pin on either side of the binder, :app's for the service and :audio's for ATAK (extra["sdkKeySha256"]).
+extra["sdkKeySha256"] = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
+
 /**
  * Fails unless the merged [manifest] exports exactly [exported] (extra["surfaceExported"] of its module), requests
- * exactly [permissions] (extra["surfacePermissions"]) and declares exactly the foreground-service types
- * [serviceTypes] (extra["surfaceServiceTypes"]). Anything but an absent attribute or a literal false counts as
- * exported, so a resource reference cannot hide one.
+ * exactly [permissions] (extra["surfacePermissions"]), declares exactly the foreground-service types
+ * [serviceTypes] (extra["surfaceServiceTypes"]) and runs each component in its process from [processes]
+ * (extra["surfaceProcesses"]), or in the default process when it has no entry. Anything but an absent attribute or
+ * a literal false counts as exported, so a resource reference cannot hide one.
  */
 fun checkManifestSurface(
     manifest: File,
     exported: Set<String>,
     permissions: Set<String>,
     serviceTypes: Set<String>,
+    processes: Map<String, String>,
 ) {
     val ns = "http://schemas.android.com/apk/res/android"
     val doc =
@@ -89,9 +96,14 @@ fun checkManifestSurface(
             .filter { it.isNotEmpty() }
             .flatMap { it.split('|') }
             .toSet()
+    val processesFound =
+        elements("activity", "activity-alias", "service", "receiver", "provider")
+            .filter { it.getAttributeNS(ns, "process").isNotEmpty() }
+            .associate { it.getAttributeNS(ns, "name") to it.getAttributeNS(ns, "process") }
     check(exportedFound == exported) { "Exported components: $exportedFound" }
     check(permissionsFound == permissions) { "Requested permissions: $permissionsFound" }
     check(serviceTypesFound == serviceTypes) { "Foreground-service types: $serviceTypesFound" }
+    check(processesFound == processes) { "Component processes: $processesFound" }
 }
 
 // Plugin code runs on ATAK's kotlin-stdlib: compile every module for exactly that level.
@@ -119,12 +131,16 @@ val atakShips =
         ).joinToString("|"),
     )
 
-// The one exception, for :audio only: it runs in the plugin APK's own process, which has no ATAK copies, and
-// bundles exactly ATAK's stdlib (plan N13) plus the dependencies its own POM declares. :core and :app never pass.
+// The one exception: :audio runs in the plugin APK's own process, which has no ATAK copies, and bundles exactly
+// ATAK's stdlib (plan N13) plus the dependencies its own POM declares. :app ships :audio in the APK, so the stdlib
+// reaches its runtime classpaths through the dependency on :audio, which excludes the annotations (no runtime
+// use). :app's own code still compiles against the stdlib compileOnly, and the release keep rules leave kotlin.*
+// where ATAK's copy wins. :core never passes.
+val kotlinStdlib = "org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlinStdlib.get()}"
 val bundledStdlib =
-    setOf(
-        "org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlinStdlib.get()}",
-        "org.jetbrains:annotations:13.0",
+    mapOf(
+        ":audio" to setOf(kotlinStdlib, "org.jetbrains:annotations:13.0"),
+        ":app" to setOf(kotlinStdlib),
     )
 
 subprojects {
@@ -138,17 +154,35 @@ subprojects {
             freeCompilerArgs.addAll("-Xlambdas=class", "-Xsam-conversions=class")
         }
     }
-    val bundlesStdlib = project.path == ":audio"
-    configurations
-        .matching { it.name.endsWith("RuntimeClasspath", ignoreCase = true) && !it.name.contains("test", ignoreCase = true) }
-        .configureEach {
-            resolutionStrategy.eachDependency {
-                val coordinates = "${requested.group}:${requested.name}:${requested.version}"
-                check(!atakShips.matches(requested.group) || (bundlesStdlib && coordinates in bundledStdlib)) {
-                    "ATAK ships $coordinates; declare it compileOnly"
+    val bundled = bundledStdlib[project.path].orEmpty()
+    val runtimeClasspaths =
+        configurations.matching {
+            it.name.endsWith("RuntimeClasspath", ignoreCase = true) && !it.name.contains("test", ignoreCase = true)
+        }
+    runtimeClasspaths.configureEach {
+        resolutionStrategy.eachDependency {
+            val coordinates = "${requested.group}:${requested.name}:${requested.version}"
+            check(!atakShips.matches(requested.group) || coordinates in bundled) {
+                "ATAK ships $coordinates; declare it compileOnly"
+            }
+        }
+    }
+    // No task of :core resolves its own runtime classpath, and :app's exception now lets the stdlib through, so
+    // check resolves every guarded classpath itself: the guard sees each module's own dependencies.
+    val checkAtakShips =
+        tasks.register("checkAtakShips") {
+            group = LifecycleBasePlugin.VERIFICATION_GROUP
+            description = "Resolves every runtime classpath through the ATAK-ships guard."
+            doLast {
+                runtimeClasspaths.forEach { classpath ->
+                    classpath.incoming.resolutionResult.allDependencies
+                        .filterIsInstance<UnresolvedDependencyResult>()
+                        .firstOrNull()
+                        ?.let { throw GradleException("${classpath.name}: ${it.failure.message}", it.failure) }
                 }
             }
         }
+    plugins.withType<LifecycleBasePlugin> { tasks.named("check") { dependsOn(checkAtakShips) } }
 
     // Each APK module's whole surface (plan §4.5), one check for all, against the module's own expected sets. A
     // module that sets none fails to configure.
@@ -157,13 +191,16 @@ subprojects {
             extensions.getByType(AndroidComponentsExtension::class.java).onVariants { variant ->
                 @Suppress("UNCHECKED_CAST")
                 val expected = listOf("surfaceExported", "surfacePermissions", "surfaceServiceTypes").map { extra[it] as Set<String> }
+
+                @Suppress("UNCHECKED_CAST")
+                val processes = extra["surfaceProcesses"] as Map<String, String>
                 val manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
                 val checkSurface =
                     tasks.register("check${variant.name.replaceFirstChar { it.uppercase() }}ManifestSurface") {
                         group = LifecycleBasePlugin.VERIFICATION_GROUP
-                        description = "Checks the merged manifest's exported components, permissions and service types."
+                        description = "Checks the merged manifest's exported components, permissions, service types and processes."
                         inputs.file(manifest)
-                        doLast { checkManifestSurface(manifest.get().asFile, expected[0], expected[1], expected[2]) }
+                        doLast { checkManifestSurface(manifest.get().asFile, expected[0], expected[1], expected[2], processes) }
                     }
                 tasks.named("check") { dependsOn(checkSurface) }
             }

@@ -8,7 +8,8 @@ is `VOICE-PLUGIN-PLAN.md` in the planning repo.
   but not the ATAK SDK, so public CI builds and tests it too.
 - `:app` is the ATAK edge. It needs the ATAK SDK, which may not be redistributed.
 - Every module compiles at ATAK's Kotlin level (2.2) and bundles nothing ATAK ships. The one exception is
-  `:audio`'s kotlin-stdlib 2.2.0, for the APK's own process, where ATAK's copy does not exist.
+  `:audio`'s kotlin-stdlib 2.2.0, for the APK's own process, where ATAK's copy does not exist. It ships in the
+  APK at its own package, `kotlin`, where ATAK's copy wins inside ATAK's process.
 
 ## Prerequisites
 
@@ -67,9 +68,11 @@ Before the merge, the owner runs the [device tests](#device-tests), all four run
    already released, stop: the tag was not made by CI.
 2. Archive the tag, never the working tree, and only a tag on reviewed `main`:
    `git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=<repo>/ -o <scratch>/<repo>-<version>.zip v<version>`
-3. Unpack it, add `local.properties`, and build `./gradlew assembleCivRelease`. Check the APK: one exported
-   component and no permissions (`apkanalyzer manifest print`), no `kotlin` package
-   (`apkanalyzer dex packages --defined-only`).
+3. Unpack it, add `local.properties`, and build `./gradlew assembleCivRelease`. Check the APK
+   (`apkanalyzer manifest print`): exactly three exported components (the discovery stub, the voice service and
+   the permission activity), `:audio`'s six permissions and no `INTERNET`. Check that the bundled stdlib stays at `kotlin`:
+   `grep -E '^(kotlin|org\.jetbrains|org\.intellij)\.[^ ]+ -> atakplugin' app/build/outputs/mapping/civRelease/mapping.txt | grep -v '\$\$ExternalSynthetic'`
+   prints nothing. R8 generates the `$$ExternalSynthetic*` helpers it may move into `atakplugin`.
 4. Add the point-of-contact address to the zip only. The named TAK.gov account holder submits it to the
    Third-Party Pipeline, which builds and signs the release.
 
@@ -80,7 +83,7 @@ device.
 
 | ATAK        | minSdk | Verified | By         |
 | ----------- | ------ | -------- | ---------- |
-| 5.6.0 (CIV) | 21     | not yet  | maintainer |
+| 5.6.0 (CIV) | 31     | not yet  | maintainer |
 
 Origin: template v1.0.0+261011 (25b9598).
 

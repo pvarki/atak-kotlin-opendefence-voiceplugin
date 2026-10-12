@@ -6,16 +6,16 @@ plugins {
     jacoco
 }
 
-// Developer ATAK, the SDK's atak.apk (apksigner verify --print-certs), is signed with the SDK's public development
-// key: trusted in debug builds only (P9).
-val developerAtak = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
-
 // The root build script reads the settings (-P or local.properties) and holds the SDK development key's signing.
 @Suppress("UNCHECKED_CAST")
 val prop = rootProject.extra["prop"] as (String) -> String?
 
 @Suppress("UNCHECKED_CAST")
 val takDebugKey = rootProject.extra["takDebugKey"] as (ApkSigningConfig) -> Boolean
+
+// Developer ATAK, the SDK's atak.apk, is signed with the SDK's public development key: trusted in debug builds
+// only (P9). The root build script holds its digest.
+val developerAtak = rootProject.extra["sdkKeySha256"] as String
 
 // Android audio, Bluetooth and the voice service, in the plugin APK's own process (plan §2.2).
 android {
@@ -138,3 +138,4 @@ extra["surfacePermissions"] =
     ).map { "android.permission.$it" }
         .toSet()
 extra["surfaceServiceTypes"] = setOf("microphone")
+extra["surfaceProcesses"] = emptyMap<String, String>() // every component in the APK's default process

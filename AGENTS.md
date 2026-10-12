@@ -83,12 +83,16 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 ## Gotchas
 
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
-- One build per ATAK major.minor. `atakVersion`, the catalog's `kotlinStdlib`, the ATAK-ships list in the root
-  `build.gradle.kts` and takdev's version and sha256 pin in `app/build.gradle.kts` move together, from the new
-  SDK's `docs/dependencies.txt` and its `atak-gradle-takdev.jar`. Re-check the first part of
-  `proguard-rules.pro`, `minSdk` and the README support table against the new SDK.
+- One build per ATAK major.minor. `atakVersion`, the catalog's `kotlinStdlib`, the ATAK-ships list and the SDK
+  development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, and takdev's version and sha256 pin
+  in `app/build.gradle.kts` move together, from the new SDK's `docs/dependencies.txt`, its debug key and its
+  `atak-gradle-takdev.jar`. Re-check the first part of `proguard-rules.pro`, `minSdk` and the README support
+  table against the new SDK.
 - Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
-  bundled stdlib is the one owner-approved exception (plan N13).
+  bundled stdlib is the one owner-approved exception (plan N13). It reaches `:app`'s runtime classpaths through
+  the dependency on `:audio`, by exact coordinates only; `:app` excludes the JetBrains annotations it pulls in.
+  `-keep class kotlin.**` keeps the stdlib at `kotlin`; only R8's own `$$ExternalSynthetic*` helpers land in
+  `atakplugin`.
 - takdev 3.5.3 blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x patches, which run
   on JDK 17 to 24 only.
 - No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,

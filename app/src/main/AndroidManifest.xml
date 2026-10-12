@@ -8,15 +8,16 @@
         android:fullBackupContent="false"
         android:description="@string/app_desc"
         android:icon="@drawable/ic_plugin"
-        android:label="@string/app_name"
-        tools:targetApi="31">
+        android:label="@string/app_name">
         <meta-data android:name="plugin-api" android:value="${atakApiVersion}" />
         <meta-data android:name="app_desc" android:value="@string/app_desc" />
 
-        <!-- ATAK finds plugins through this intent filter. The class does not exist. -->
+        <!-- ATAK finds plugins through this intent filter. The class does not exist, so a launch crashes:
+             its own process keeps that crash away from the voice service (plan P5). -->
         <activity
             android:name="com.atakmap.app.component"
             android:exported="true"
+            android:process=":atakstub"
             tools:ignore="MissingClass">
             <intent-filter android:label="@string/app_name">
                 <action android:name="com.atakmap.app.component" />

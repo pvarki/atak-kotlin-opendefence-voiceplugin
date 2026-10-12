@@ -20,3 +20,16 @@ The plugin bundles protobuf-javalite 4.36.2
 BSD 3-Clause licence. Its text, LICENSE at that tag, is core/LICENSE-protobuf.txt:
 
   Copyright 2008 Google Inc.
+
+The plugin bundles kotlin-stdlib 2.2.0 (https://github.com/JetBrains/kotlin),
+licensed under the Apache License, Version 2.0. Its NOTICE, license/NOTICE.txt
+at tag v2.2.0, carries this attribution:
+
+  Kotlin Compiler
+  Copyright 2010-2024 JetBrains s.r.o and respective authors and developers
+
+kotlin-stdlib's kotlin.time code is derived from ThreeTenBP, licensed under the
+BSD 3-Clause licence. Its text, license/third_party/threetenbp_license.txt at
+tag v2.2.0, is app/LICENSE-threetenbp.txt:
+
+  Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos

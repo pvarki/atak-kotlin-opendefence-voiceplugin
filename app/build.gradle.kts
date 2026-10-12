@@ -63,6 +63,8 @@ val prop = rootProject.extra["prop"] as (String) -> String?
 @Suppress("UNCHECKED_CAST")
 val takDebugKey = rootProject.extra["takDebugKey"] as (ApkSigningConfig) -> Boolean
 
+val sdkKeySha256 = rootProject.extra["sdkKeySha256"] as String
+
 val atakVersion = providers.gradleProperty("atakVersion").get()
 val pluginVersion = providers.gradleProperty("pluginVersion").get()
 val devKit = prop("takrepo.url") != null
@@ -103,7 +105,7 @@ android {
     namespace = "fi.opendefence.atak.voice"
     compileSdk = 36
     defaultConfig {
-        minSdk = 21
+        minSdk = 31 // B9: :audio ships in this APK and needs API 31
         targetSdk =
             libs.versions.targetSdk
                 .get()
@@ -123,10 +125,20 @@ android {
     if (!takDebugKey(signingConfigs.getByName("debug"))) {
         logger.warn("No takDebugKey* settings in local.properties: debug APKs get the Android debug key, which developer ATAK refuses")
     }
+    buildFeatures { buildConfig = true }
+    // The certificates that may sign this APK's voice service, as SHA-256 digests of the signing certificate:
+    // the plugin binds the service only after checking its signer against these (plan §2.4, §11.7).
+    val serviceSigners = "SERVICE_SIGNERS_SHA256"
     buildTypes {
-        debug { matchingFallbacks += "sdk" } // takdev's devkit variants; which mode TPP builds in is unproven (D7)
+        debug {
+            matchingFallbacks += "sdk" // takdev's devkit variants; which mode TPP builds in is unproven (D7)
+            // The ATAK SDK's development key, from the root build script: public, so trusted in debug builds only.
+            buildConfigField("String[]", serviceSigners, "{\"$sdkKeySha256\"}")
+        }
         release {
-            // Unsigned: TAK.gov's TPP signs it.
+            // Unsigned: TAK.gov's TPP signs it. Its signer is not known yet (Q10, N5): with no pin, a release
+            // build binds no service.
+            buildConfigField("String[]", serviceSigners, "{}")
             isMinifyEnabled = true
             proguardFiles("proguard-rules.pro") // never proguard-android-optimize.txt
             matchingFallbacks += "odk"
@@ -144,13 +156,35 @@ android {
     }
 }
 
-// The merged manifest exports exactly the discovery stub, requests no permission and runs no foreground service:
-// the root build script's check<Variant>ManifestSurface.
-extra["surfaceExported"] = setOf("com.atakmap.app.component")
-extra["surfacePermissions"] = emptySet<String>()
-extra["surfaceServiceTypes"] = emptySet<String>()
+// The shipped APK's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
+// the discovery stub plus exactly what :audio merges in, the voice service and the permission activity, its six
+// permissions (never INTERNET) and the microphone foreground-service type. Any other addition fails the check.
+extra["surfaceExported"] =
+    setOf(
+        "com.atakmap.app.component",
+        "fi.opendefence.atak.voice.audio.service.VoiceService",
+        "fi.opendefence.atak.voice.audio.service.PermissionRequestActivity",
+    )
+extra["surfacePermissions"] =
+    listOf(
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MICROPHONE",
+        "BLUETOOTH_CONNECT",
+        "POST_NOTIFICATIONS",
+    ).map { "android.permission.$it" }
+        .toSet()
+extra["surfaceServiceTypes"] = setOf("microphone")
+
+// The discovery stub runs in its own process (P5): a launch of the missing class crashes there, never where the
+// service and the permission activity run. Every other component stays in the default process.
+extra["surfaceProcesses"] = mapOf("com.atakmap.app.component" to ":atakstub")
 
 dependencies {
     implementation(project(":core"))
+    // The voice service ships in this APK. app/ reaches it only through <pkg>.audio.ipc (single-audio-owner).
+    // Its kotlin-stdlib ships with it; the JetBrains annotations have no runtime use and stay out.
+    implementation(project(":audio")) { exclude(group = "org.jetbrains", module = "annotations") }
     compileOnly(libs.kotlin.stdlib) // ATAK provides it; takdev adds ATAK's main.jar compileOnly
 }
