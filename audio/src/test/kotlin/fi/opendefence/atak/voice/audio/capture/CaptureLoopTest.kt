@@ -7,11 +7,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The capture read loop without AudioRecord: frames, burst tags, in-place restarts and faults. */
+/** The capture read loop without AudioRecord: frames, burst tags, in-place restarts, faults and silencing. */
 class CaptureLoopTest {
     private val frames = mutableListOf<Pair<Int, ShortArray>>()
     private val faults = mutableListOf<Int>()
-    private val loop = CaptureLoop({ burst, pcm -> frames += burst to pcm }, { faults += it })
+    private val silencing = mutableListOf<Pair<Int, Boolean>>()
+    private val loop =
+        CaptureLoop({ burst, pcm -> frames += burst to pcm }, { faults += it }, { burst, s -> silencing += burst to s })
 
     @Test
     fun `a read that throws reaches onFault once the restarts are spent`() {
@@ -92,6 +94,27 @@ class CaptureLoopTest {
         assertEquals(1, reopens)
         assertEquals(2, frames.size) // the read that raced the restart is dropped, and so is the one after stop
         assertTrue(faults.isEmpty())
+    }
+
+    @Test
+    fun `each change of the platform's silencing is reported once, for the burst frames carry`() {
+        loop.running = true
+        loop.burst = 3
+        loop.reportSilenced(false)
+        assertTrue(silencing.isEmpty(), "not silenced is where a capture starts")
+        loop.reportSilenced(true)
+        loop.reportSilenced(true)
+        loop.burst = 4 // a re-tag repeats nothing: only the platform's callback, on the main thread, reports
+        loop.reportSilenced(false)
+        assertEquals(listOf(3 to true, 4 to false), silencing)
+    }
+
+    @Test
+    fun `a stopped loop reports no silencing`() {
+        loop.burst = 2
+        loop.reportSilenced(true)
+        assertTrue(silencing.isEmpty())
+        assertFalse(loop.silenced)
     }
 
     @Test

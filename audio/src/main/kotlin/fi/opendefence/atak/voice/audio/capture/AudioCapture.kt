@@ -10,6 +10,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.AudioRouting
 import android.media.MediaRecorder
 import android.os.Handler
@@ -40,15 +41,33 @@ private const val NO_DEVICE = -1
 
 /**
  * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on
- * the capture thread; [burst] and [running] are written by the audio thread.
+ * the capture thread; [burst] and [running] are written by the audio thread, and [reportSilenced] is called on the
+ * main thread.
  */
 internal class CaptureLoop(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
+    private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
 ) {
     @Volatile var burst = 0
 
     @Volatile var running = false
+
+    /** The platform's last word on whether it silences this capture. */
+    @Volatile var silenced = false
+        private set
+
+    /**
+     * The platform says whether it silences the record (the microphone privacy toggle, the concurrent-capture
+     * policy). AudioFlinger then keeps delivering frames at the normal rate with every sample zero, which nothing
+     * in the samples tells apart from an input still warming up. A change is reported for the current burst, only
+     * while the loop runs.
+     */
+    fun reportSilenced(s: Boolean) {
+        if (!running || s == silenced) return
+        silenced = s
+        onSilenced(burst, s)
+    }
 
     /** Frames delivered since the capture started, for the stall check. */
     @Volatile var frames = 0L
@@ -106,7 +125,8 @@ internal class CaptureLoop(
 
 /**
  * Microphone capture for one press at a time: [FRAME_SAMPLES] frames of 48 kHz mono PCM from AudioRecord on its
- * own thread, each tagged with the press's burst. Faults go to [onFault]. Called from the audio thread.
+ * own thread, each tagged with the press's burst. Faults go to [onFault]; whether the platform silences the record
+ * goes to [onSilenced], from the main thread. Called from the audio thread.
  *
  * VOICE_COMMUNICATION brings the platform's voice processing (echo cancelling, noise suppression, gain); nothing is
  * layered on top. The platform can invalidate a running record when the input route changes (SCO up or down, a
@@ -117,6 +137,7 @@ internal class AudioCapture(
     private val context: Context,
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
+    private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -125,7 +146,7 @@ internal class AudioCapture(
      * finishing a read, and it never touches the next run's record.
      */
     private inner class Run {
-        val loop = CaptureLoop(onFrame, onFault)
+        val loop = CaptureLoop(onFrame, onFault, onSilenced)
 
         @Volatile var record: AudioRecord? = null
 
@@ -148,6 +169,14 @@ internal class AudioCapture(
                     if (firstSettle || id == NO_DEVICE) return
                     Log.w(TAG, "capture input route changed: reopening the record")
                     restart()
+                }
+            }
+
+        /** The record's own monitor: the configurations it passes are this record's (its port) only. */
+        val recording =
+            object : AudioManager.AudioRecordingCallback() {
+                override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                    configs.lastOrNull()?.let { loop.reportSilenced(it.isClientSilenced) }
                 }
             }
 
@@ -199,7 +228,10 @@ internal class AudioCapture(
     val sessionId: Int
         get() = run?.record?.audioSessionId ?: 0
 
-    /** Starts capture tagged with [burst]; while already running, later frames carry the new burst. */
+    /**
+     * Starts capture tagged with [burst]. While already running, later frames carry the new burst, and a silencing
+     * already reported is not reported again for it: transmit stops capture at the end of every burst.
+     */
     fun start(burst: Int) {
         run?.loop?.let {
             if (it.running) {
@@ -235,7 +267,24 @@ internal class AudioCapture(
         r.record = null
         main.removeCallbacks(r.stallCheck)
         record.removeOnRoutingChangedListener(r.routing)
+        unregisterRecording(r, record)
         release(record)
+    }
+
+    /**
+     * Ends the record's monitor: its thread and its AudioService registration, which release() leaves behind. A
+     * reopen's fresh record that a stop() took before begin() registered on it has none yet, and begin() removes it
+     * then; when both get there, the second finds it gone.
+     */
+    private fun unregisterRecording(
+        r: Run,
+        record: AudioRecord,
+    ) {
+        try {
+            record.unregisterAudioRecordingCallback(r.recording)
+        } catch (_: IllegalArgumentException) {
+            // Not registered, or already unregistered by the other side of that race.
+        }
     }
 
     /**
@@ -287,6 +336,13 @@ internal class AudioCapture(
         r: Run,
         record: AudioRecord,
     ): Boolean {
+        // Registered before the start: the start's own configuration change reports a capture silenced at once.
+        record.registerAudioRecordingCallback(context.mainExecutor, r.recording)
+        if (r.record !== record) {
+            // A stop() took the reopen's fresh record since the swap: its teardown may have run before the register.
+            unregisterRecording(r, record)
+            return false
+        }
         try {
             record.startRecording()
         } catch (e: IllegalStateException) {
@@ -295,7 +351,12 @@ internal class AudioCapture(
             return false
         }
         record.addOnRoutingChangedListener(r.routing, main)
-        main.post { r.resetWatch(record) }
+        main.post {
+            r.resetWatch(record)
+            if (r.record === record) {
+                record.activeRecordingConfiguration?.let { r.loop.reportSilenced(it.isClientSilenced) }
+            }
+        }
         Log.i(TAG, "capture started, input type ${record.routedDevice?.type}")
         return true
     }
