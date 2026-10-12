@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from TAK-XVoice app/src/main/java/com/atakmap/android/xv/audio/OpusEncoder.kt and app/src/main/java/com/atakmap/android/xv/audio/OpusDecoder.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
+package fi.opendefence.atak.voice.audio.codec
+
+/** Opus runs at 48 kHz mono, as Mumble's legacy voice packets and the browser client carry it. */
+internal const val SAMPLE_RATE_HZ = 48_000
+
+/** One transmitted frame, also the browser's frame (plan §5.3). */
+internal const val FRAME_MS = 20
+
+/** 960 samples. */
+internal const val FRAME_SAMPLES = SAMPLE_RATE_HZ / 1000 * FRAME_MS
+
+/** Fixed (N14): the binder has no tuning knob, so the server's max_bandwidth is only logged, never obeyed. */
+internal const val OPUS_BITRATE = 32_000
+
+/**
+ * PCM to raw Opus packets, the form Mumble's legacy voice packet carries. Stateful: one instance per outgoing
+ * stream, used from one thread. The one implementation is [MediaCodecOpusEncoder]; the interface is the test seam
+ * the transmit tests use (plan §11.8).
+ */
+internal interface OpusEncoder {
+    /** Encodes one [FRAME_SAMPLES] frame. Returns the next packet, or null while the codec still holds its output. */
+    fun encode(pcm: ShortArray): ByteArray?
+
+    /** Releases the codec. The encoder is unusable afterwards. */
+    fun close()
+}
+
+/**
+ * Raw Opus packets to mono PCM. Stateful: one instance per speaker, used from one thread. The one
+ * implementation is [MediaCodecOpusDecoder]; the interface is the test seam the playback tests use.
+ */
+internal interface OpusDecoder {
+    /**
+     * Decodes one packet of any frame duration. The result may be empty while the codec holds its output; the
+     * codec's configuration output is never returned. Throws on a packet the codec cannot take.
+     */
+    fun decode(opus: ByteArray): ShortArray
+
+    /** Releases the codec. The decoder is unusable afterwards. */
+    fun close()
+}
