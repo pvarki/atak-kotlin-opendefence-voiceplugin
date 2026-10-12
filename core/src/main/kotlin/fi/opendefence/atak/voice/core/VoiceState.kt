@@ -56,7 +56,9 @@ enum class Refusal(
 
 /**
  * A net the user may see (plan §5.4): a channel addressed by its full path, such as `Teams/Red`. Never the root
- * or one of the four containers. [enter] and [listen] are false while the path is blocked (plan §11.6).
+ * or one of the four containers. [enter] is false while joining the path is blocked (a refused join, a ChannelFull
+ * or a server move), and [listen] while listening there is (a Listen denial, a listener limit or a listener someone
+ * else removed), each until the next flush (plan §11.6).
  */
 data class Net(
     val path: String,
@@ -64,6 +66,10 @@ data class Net(
     val listen: Boolean,
     val speak: Boolean,
     val whisper: Boolean,
+    /** A PermissionQuery answer for the net arrived this session; until then every permission above reads false. */
+    val answered: Boolean = true,
+    /** Listening here is blocked until the next flush, so [listen] is false whatever the answer (plan §11.6). */
+    val listenBlocked: Boolean = false,
 )
 
 /** One immutable snapshot of the voice link (plan §2.5, §11.2). */
@@ -75,6 +81,7 @@ data class VoiceState(
     val serverText: String? = null,
     /** The joined net; null means the root, which means "no net". */
     val currentPath: String? = null,
+    /** The nets we listen to, by full path, as Murmur reports them: not the ones we asked for. */
     val listening: Set<String> = emptySet(),
     /** Sorted by full path. */
     val nets: List<Net> = emptyList(),

@@ -26,10 +26,11 @@ import java.util.concurrent.TimeUnit
  * re-enrolled key or a changed truststore applies on the next dial, and no field keeps the key.
  *
  * The link follows plan §11.4. Every transition out of SYNCED publishes `canSpeak = false` before anything
- * else. The wanted net survives drops: after every sync, permission answer and flush, the client joins it once
- * it may. Murmur drops some joins without a word (its rate limit, a vanished channel), so an unanswered join
- * is sent again after [JOIN_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to
- * stay inside Murmur's default bucket. After [disconnect] returns, no callback runs.
+ * else. The wanted net and the wanted listens survive drops: after every sync, permission answer and flush, the
+ * client joins the net and adds each listener once it may, one at a time, and removes every listener nobody wants.
+ * Murmur drops some requests without a word (its rate limit, a vanished channel), so an unanswered one is sent
+ * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
+ * inside Murmur's default bucket. After [disconnect] returns, no callback runs.
  */
 class VoiceClient(
     private val dial: () -> Dial,
@@ -69,8 +70,11 @@ class VoiceClient(
     private var self = 0
     private var nets = Nets()
     private var wanted: String? = null
+    private val wantedListens = HashSet<String>()
     private var requested: String? = null
-    private var joinTimer: Future<*>? = null // forgets an unanswered join
+    private var adding: String? = null // the one listener asked for and not yet answered
+    private val removing = HashSet<Int>() // channels whose listener we asked to remove, not yet answered
+    private var answerTimer: Future<*>? = null // forgets unanswered requests
     private var pacing: Future<*>? = null // set for SELF_STATE_GAP_MS after each of our UserStates
     private var sequence = 0L
     private val talking = HashMap<Int, Future<*>>()
@@ -113,6 +117,23 @@ class VoiceClient(
     fun join(path: String) {
         post {
             wanted = path
+            sendWanted()
+        }
+    }
+
+    /**
+     * Adds [path] to the wanted listens, or takes it out. A listener is added once [path] allows Listen, one add at
+     * a time. One nobody wants, on any channel (the root and the containers too), is removed without waiting for a
+     * permission, in our next UserState that carries no join (a due join goes first, alone): at most one per
+     * [SELF_STATE_GAP_MS], and only while SYNCED. A path the server refused, or whose listener the server's agent
+     * removed, waits for the next flush.
+     */
+    fun listen(
+        path: String,
+        on: Boolean,
+    ) {
+        post {
+            if (on) wantedListens += path else wantedListens -= path
             sendWanted()
         }
     }
@@ -205,16 +226,18 @@ class VoiceClient(
     private fun endSession() {
         session?.close()
         session = null
-        listOfNotNull(timer, ping, joinTimer, pacing).forEach { it.cancel(false) }
+        listOfNotNull(timer, ping, answerTimer, pacing).forEach { it.cancel(false) }
         timer = null
         ping = null
-        joinTimer = null
+        answerTimer = null
         pacing = null
         talking.values.forEach { it.cancel(false) }
         talking.clear()
         self = 0
         nets = Nets()
         requested = null
+        adding = null
+        removing.clear()
         sequence = 0
     }
 
@@ -260,20 +283,34 @@ class VoiceClient(
         val toQuery = nets.apply(type, body, self)
         if (link != Link.SYNCED) return // the tree before ServerSync is queried and published with it
         toQuery.forEach(::query)
-        if (nets.currentPath(self) != before) forgetJoin()
+        if (nets.currentPath(self) != before) requested = null // answered
+        if (adding in nets.listening(self)) adding = null
+        removing.retainAll(nets.listeningIds(self))
         sendWanted()
         publishNow()
     }
 
-    // A refused join, listen or full net blocks its path until a flush; the request itself is kept.
+    // A refused join or a full net blocks joining its path until a flush, and a refused listen or a listener
+    // limit blocks listening there; the request itself is kept. A denial without a channel names the request in
+    // flight: one join, or one add.
     private fun denied(d: Mumble.PermissionDenied) {
         val type = d.type
-        val blocks =
-            type == Mumble.PermissionDenied.DenyType.ChannelFull ||
-                (type == Mumble.PermissionDenied.DenyType.Permission && d.permission and (Nets.ENTER or Nets.LISTEN) != 0)
-        if (!blocks) return
-        (if (d.hasChannelId()) nets.pathOf(d.channelId) else requested)?.let(nets::block)
-        forgetJoin()
+        val permission = type == Mumble.PermissionDenied.DenyType.Permission
+        val join = type == Mumble.PermissionDenied.DenyType.ChannelFull || (permission && d.permission and Nets.ENTER != 0)
+        val listen =
+            type == Mumble.PermissionDenied.DenyType.ChannelListenerLimit ||
+                type == Mumble.PermissionDenied.DenyType.UserListenerLimit ||
+                (permission && d.permission and Nets.LISTEN != 0)
+        val named = if (d.hasChannelId()) nets.pathOf(d.channelId) else null
+        if (join) {
+            (if (d.hasChannelId()) named else requested)?.let(nets::blockJoin)
+            requested = null
+        }
+        if (listen) {
+            val path = if (d.hasChannelId()) named else adding
+            path?.let(nets::blockListen)
+            if (path == adding) adding = null
+        }
     }
 
     private fun voice(packet: MumbleVoicePacket.Parsed) {
@@ -312,41 +349,62 @@ class VoiceClient(
         sequence = if (last) 0 else sequence + SEQUENCE_STEP
     }
 
-    // Sends the wanted join once Nets allows it, unless it is out already or a UserState went out within
-    // SELF_STATE_GAP_MS; the end of that gap and an unanswered join each call this again.
+    // Sends one UserState with what is due and not out already: the wanted join once Nets allows it, or else the
+    // wanted listeners once Nets allows them and the removal of every listener nobody wants, by channel id, so on
+    // the root and the containers too. A join always goes alone: Murmur checks it first and drops the rest of a
+    // refused one unseen, and on a move it flushes us between a refused add's PermissionDenied and the echo that
+    // still names that add, which would lift the block that hides it. Nothing goes out within SELF_STATE_GAP_MS of
+    // the last one; the end of that gap and the answer timer each call this again.
     private fun sendWanted() {
-        val path = wanted ?: return
-        if (link != Link.SYNCED || pacing != null || path == requested || path == nets.currentPath(self)) return
-        if (!nets.canJoin(path)) return
-        val id = nets.idOf(path) ?: return
-        send(
-            MumbleMessageType.USER_STATE,
-            Mumble.UserState
-                .newBuilder()
-                .setSession(self)
-                .setChannelId(id)
-                .build(),
-        )
-        requested = path
+        if (link != Link.SYNCED || pacing != null) return
+        val state = Mumble.UserState.newBuilder().setSession(self)
+        val join =
+            wanted?.takeIf { it != requested && it != nets.currentPath(self) && nets.canJoin(it) }?.let { path ->
+                nets.idOf(path)?.let { path to it }
+            }
+        if (join != null) {
+            state.setChannelId(join.second)
+            requested = join.first
+        } else if (!listenerChanges(state)) {
+            return
+        }
+        send(MumbleMessageType.USER_STATE, state.build())
         pacing =
             later(SELF_STATE_GAP_MS) {
                 pacing = null
                 sendWanted()
             }
-        joinTimer?.cancel(false)
-        joinTimer =
-            later(JOIN_TIMEOUT_MS) {
-                joinTimer = null
+        answerTimer?.cancel(false)
+        answerTimer =
+            later(ANSWER_TIMEOUT_MS) {
+                answerTimer = null
                 requested = null
+                adding = null
+                removing.clear()
                 sendWanted()
             }
     }
 
-    // The join is answered (a move or a denial), or moot.
-    private fun forgetJoin() {
-        requested = null
-        joinTimer?.cancel(false)
-        joinTimer = null
+    // Puts the due listener changes into [state]; false if none is due. One add at most is in flight, so a listener
+    // limit, which names no channel, names exactly that add, and Murmur made no other one to hide.
+    private fun listenerChanges(state: Mumble.UserState.Builder): Boolean {
+        val listening = nets.listening(self)
+        val add =
+            if (adding != null) {
+                null
+            } else {
+                wantedListens.filter { it !in listening && nets.canListen(it) }.sorted().firstNotNullOfOrNull { path ->
+                    nets.idOf(path)?.let { path to it }
+                }
+            }
+        val remove = nets.listeningIds(self).filter { nets.netOf(it) !in wantedListens && it !in removing }.sorted()
+        add?.let { (path, id) ->
+            state.addListeningChannelAdd(id)
+            adding = path
+        }
+        state.addAllListeningChannelRemove(remove)
+        removing += remove
+        return add != null || remove.isNotEmpty()
     }
 
     private fun query(channel: Int) =
@@ -454,8 +512,8 @@ class VoiceClient(
         /** A speaker leaves the talker list this long after their last frame. */
         const val TALKER_TTL_MS = 600L
 
-        /** A join with no move or denial by then is forgotten and sent again. */
-        const val JOIN_TIMEOUT_MS = 3_000L
+        /** A join or listener change with no answer by then is forgotten and sent again. */
+        const val ANSWER_TIMEOUT_MS = 3_000L
 
         /** The least time between two of our UserStates: Murmur's default messagelimit is 1 per second. */
         const val SELF_STATE_GAP_MS = 1_000L

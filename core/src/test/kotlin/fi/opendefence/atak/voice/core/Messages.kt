@@ -36,6 +36,8 @@ internal fun user(
     actor: Int? = null,
     mute: Boolean? = null,
     deaf: Boolean? = null,
+    listenAdd: List<Int> = emptyList(),
+    listenRemove: List<Int> = emptyList(),
 ): Mumble.UserState =
     Mumble.UserState
         .newBuilder()
@@ -46,6 +48,8 @@ internal fun user(
             actor?.let { b.setActor(it) }
             mute?.let { b.setMute(it) }
             deaf?.let { b.setDeaf(it) }
+            b.addAllListeningChannelAdd(listenAdd)
+            b.addAllListeningChannelRemove(listenRemove)
         }.build()
 
 internal fun userRemove(

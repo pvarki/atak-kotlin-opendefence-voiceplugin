@@ -15,8 +15,10 @@ import fi.opendefence.atak.voice.core.wire.MumbleMessageType
  *
  * - A net is addressed by its full path, such as `Teams/Red`, so the same name in two branches is two nets.
  * - The root and its direct children, the containers, are never nets: the root means "no net".
- * - Membership comes only from PermissionQuery replies. A path the server refused or moved us out of is
- *   blocked until the next flush, so the client never fights the agent (PV `agent.py`, `enforce.py`).
+ * - Membership comes only from PermissionQuery replies. A join the server refused, or a net it moved us out of,
+ *   blocks joining that path until the next flush; a listener it refused or stopped blocks listening there. So
+ *   the client never fights the agent (PV `agent.py`, `enforce.py`), which only ever removes a listener, never
+ *   adds one, and a refused join never costs a listener.
  * - A flush makes every answer stale rather than forgetting it. Murmur flushes this client on every ACL change
  *   anywhere on the server and on each of our own moves, so a stale answer still lists the net and keeps Speak,
  *   and only a fresh answer allows a join or a listen.
@@ -34,19 +36,22 @@ internal class Nets {
         var channel: Int? = null,
         var mute: Boolean = false,
         var deaf: Boolean = false,
+        val listening: MutableSet<Int> = HashSet(),
     )
 
     private val channels = HashMap<Int, Channel>()
     private val users = HashMap<Int, User>()
     private val permissions = HashMap<Int, Int>()
     private val fresh = HashSet<Int>() // channels answered since the last flush
-    private val blocked = HashSet<String>()
+    private val joinBlocked = HashSet<String>()
+    private val listenBlocked = HashSet<String>()
 
     /**
      * Applies one server message and returns the channels to query: every channel after a flush, the id of a
      * channel a ChannelState names for the first time, and none otherwise. [self] is our session, or 0 before
-     * ServerSync. A move of [self] that someone else made (the agent, an admin) blocks the net it left. A flush
-     * runs [flush] first, so the answer the flush itself carries counts as fresh.
+     * ServerSync. A move of [self] that someone else made (the agent, an admin) blocks joining the net it left,
+     * and a listener of [self] that someone else removed blocks listening there. A flush runs [flush] first, so
+     * the answer the flush itself carries counts as fresh.
      */
     fun apply(
         type: Int,
@@ -76,6 +81,7 @@ internal class Nets {
         permissions.remove(r.channelId)
         fresh.remove(r.channelId)
         channels.remove(r.channelId)
+        users.values.forEach { it.listening.remove(r.channelId) }
     }
 
     private fun userState(
@@ -88,13 +94,22 @@ internal class Nets {
         // Server mute and deaf: Murmur drops the voice of a muted user whatever the ACL says.
         if (u.hasMute()) user.mute = u.mute
         if (u.hasDeaf()) user.deaf = u.deaf
+        // Murmur names no actor when it acts on the agent's behalf, and our own session when it carries out our
+        // request; before ServerSync, [self] is still unknown.
+        val mine = self != 0 && u.session == self
+        val byUs = mine && u.hasActor() && u.actor == self
+        val byOther = mine && !byUs
         if (u.hasChannelId()) {
             val left = user.channel
             user.channel = u.channelId
-            val movedByOther = !u.hasActor() || u.actor != self
-            if (self != 0 && u.session == self && left != null && left != u.channelId && movedByOther) {
-                pathOf(left)?.let { blocked += it }
-            }
+            if (byOther && left != null && left != u.channelId) pathOf(left)?.let { joinBlocked += it }
+        }
+        // Murmur echoes our request whole, so an add it refused with a PermissionDenied just before is still in
+        // it. We never ask to listen where listening is blocked, nor with a join, whose flush would lift the block
+        // before the echo, so such an add in our own echo is a refused one.
+        u.listeningChannelAddList.filterTo(user.listening) { id -> id in channels && !(byUs && pathOf(id) in listenBlocked) }
+        for (id in u.listeningChannelRemoveList) {
+            if (user.listening.remove(id) && byOther) pathOf(id)?.let { listenBlocked += it }
         }
     }
 
@@ -113,7 +128,8 @@ internal class Nets {
      */
     fun flush(): List<Int> {
         fresh.clear()
-        blocked.clear()
+        joinBlocked.clear()
+        listenBlocked.clear()
         return channels.keys.sorted()
     }
 
@@ -134,56 +150,78 @@ internal class Nets {
         return names.joinToString("/").ifEmpty { null }
     }
 
-    /** Enter there in a fresh answer, and not blocked. */
-    fun canJoin(path: String): Boolean = granted(path, ENTER)
+    /** The full path of channel [id] if it is a net; null for the root, a container or an unknown channel. */
+    fun netOf(id: Int): String? = pathOf(id)?.takeIf(::isNet)
 
-    /** Listen there in a fresh answer, and not blocked. */
-    fun canListen(path: String): Boolean = granted(path, LISTEN)
+    /** Enter there in a fresh answer, and joining there not blocked. */
+    fun canJoin(path: String): Boolean = path !in joinBlocked && granted(path, ENTER)
+
+    /** Listen there in a fresh answer, and listening there not blocked. */
+    fun canListen(path: String): Boolean = path !in listenBlocked && granted(path, LISTEN)
 
     private fun granted(
         path: String,
         bit: Int,
-    ): Boolean = path !in blocked && idOf(path)?.let { it in fresh && has(it, bit) } == true
+    ): Boolean = idOf(path)?.let { it in fresh && has(it, bit) } == true
 
     private fun has(
         id: Int,
         bit: Int,
     ): Boolean = (permissions[id] ?: 0) and bit != 0
 
-    /** Blocks [path] until the next flush: after a server move, a PermissionDenied or a ChannelFull. */
-    fun block(path: String) {
-        blocked += path
+    /** Blocks joining [path] until the next flush: after an Enter PermissionDenied or a ChannelFull. */
+    fun blockJoin(path: String) {
+        joinBlocked += path
+    }
+
+    /** Blocks listening to [path] until the next flush: after a Listen PermissionDenied or a listener limit. */
+    fun blockListen(path: String) {
+        listenBlocked += path
     }
 
     /** Murmur's name for [session], if a UserState gave one. */
     fun nameOf(session: Int): String? = users[session]?.name
 
     /** The net [self] is in; null in the root, a container or an unknown channel. */
-    fun currentPath(self: Int): String? = users[self]?.channel?.let(::pathOf)?.takeIf(::isNet)
+    fun currentPath(self: Int): String? = users[self]?.channel?.let(::netOf)
+
+    /** The nets [self] listens to, as the server reports them in UserState; never the root or a container. */
+    fun listening(self: Int): Set<String> = users[self]?.listening.orEmpty().mapNotNullTo(HashSet(), ::netOf)
+
+    /** Every channel [self] listens to, as the server reports them in UserState: the root and containers too. */
+    fun listeningIds(self: Int): Set<Int> = users[self]?.listening?.toSet().orEmpty()
 
     /**
-     * [s] with the tree filled in: our net, the nets sorted by path, and `canSpeak` (SYNCED, in a net, Speak
-     * there, and not server-muted or deafened). A `Units/` net is listed only if it, or a net below it, has the
-     * Enter permission, so ancestors stay for context, as in the browser (PV `mumble/ui/src/voice/nets.ts`). A
-     * blocked net stays listed, with `enter` and `listen` false.
+     * [s] with the tree filled in: our net, the nets we listen to, the nets sorted by path, and `canSpeak`
+     * (SYNCED, in a net, Speak there, and not server-muted or deafened). A `Units/` net is listed only if it, or
+     * a net below it, has the Enter permission, so ancestors stay for context, as in the browser (PV
+     * `mumble/ui/src/voice/nets.ts`). A blocked net stays listed, with `enter` false while joining there is
+     * blocked and `listen` false and `listenBlocked` true while listening there is. A net with no answer yet this
+     * session, as every net is right after ServerSync, has `answered` false.
      */
     fun into(
         s: VoiceState,
         self: Int,
     ): VoiceState {
-        val all = channels.keys.mapNotNull { id -> pathOf(id)?.takeIf(::isNet)?.let { id to it } }
+        val all = channels.keys.mapNotNull { id -> netOf(id)?.let { id to it } }
         val enterable = all.filter { (id, _) -> has(id, ENTER) }.map { (_, path) -> path }
         val nets =
             all
                 .filter { (_, path) -> !path.startsWith(UNITS) || enterable.any { it == path || it.startsWith("$path/") } }
                 .map { (id, path) ->
-                    val open = path !in blocked
-                    Net(path, open && has(id, ENTER), open && has(id, LISTEN), has(id, SPEAK), has(id, WHISPER))
+                    val enter = path !in joinBlocked && has(id, ENTER)
+                    val blocked = path in listenBlocked
+                    Net(path, enter, !blocked && has(id, LISTEN), has(id, SPEAK), has(id, WHISPER), id in permissions, blocked)
                 }.sortedBy { it.path }
         val current = currentPath(self)
         val me = users[self]
         val speak = current != null && idOf(current)?.let { has(it, SPEAK) } == true && me?.mute != true && me?.deaf != true
-        return s.copy(currentPath = current, nets = nets, canSpeak = s.link == Link.SYNCED && speak)
+        return s.copy(
+            currentPath = current,
+            listening = listening(self),
+            nets = nets,
+            canSpeak = s.link == Link.SYNCED && speak,
+        )
     }
 
     private fun isNet(path: String): Boolean = '/' in path // depth 2 or more: not the root or a container

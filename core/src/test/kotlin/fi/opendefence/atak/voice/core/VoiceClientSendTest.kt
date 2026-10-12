@@ -29,24 +29,6 @@ class VoiceClientSendTest {
         peer = rig.secured()
     }
 
-    /** The channels the client asked permissions for, in order, until [count] queries arrived. */
-    private fun queries(count: Int): List<Int> =
-        List(count) { Mumble.PermissionQuery.parseFrom(peer.expect(MumbleMessageType.PERMISSION_QUERY).body).channelId }
-
-    private fun expectJoin(): Int {
-        val u = Mumble.UserState.parseFrom(peer.expect(MumbleMessageType.USER_STATE).body)
-        assertEquals(SELF, u.session)
-        return u.channelId
-    }
-
-    /** No frame but pings arrives within a short wait. */
-    private fun assertNothingSent() {
-        while (true) {
-            val frame = peer.next(150) ?: return
-            assertEquals(MumbleMessageType.PING, frame.type, "sent a frame of type ${frame.type}")
-        }
-    }
-
     // A client-to-server voice packet: header, sequence, Opus header, payload; values below 0x4000.
     private class Outbound(
         val sequence: Int,
@@ -113,7 +95,7 @@ class VoiceClientSendTest {
     fun `connect while synced closes the old link before the new one is accepted`() {
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         val old = peer
         rig.connect()
         assertTrue(old.awaitGone(GONE_MS), "the old link stayed open")
@@ -128,15 +110,15 @@ class VoiceClientSendTest {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.event(Event.Ended(Refusal.LINK_LOST, null)) // before the move arrives
         peer = rig.secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
     }
 
     @Test
@@ -144,34 +126,34 @@ class VoiceClientSendTest {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin()) // at t = 0
+        assertEquals(12, peer.expectJoin()) // at t = 0
         rig.scheduler.advance(DROP_AT_MS)
         rig.event(Event.Ended(Refusal.LINK_LOST, null))
         peer = rig.secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin()) // at DROP_AT_MS
-        rig.scheduler.advance(VoiceClient.JOIN_TIMEOUT_MS - DROP_AT_MS)
-        assertNothingSent() // the first session's timer would fire here
+        assertEquals(12, peer.expectJoin()) // at DROP_AT_MS
+        rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS - DROP_AT_MS)
+        peer.assertNothingSent() // the first session's timer would fire here
         rig.scheduler.advance(DROP_AT_MS - 1)
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.scheduler.advance(1)
-        assertEquals(12, expectJoin()) // the new session's own timer, once
-        assertNothingSent()
+        assertEquals(12, peer.expectJoin()) // the new session's own timer, once
+        peer.assertNothingSent()
     }
 
     @Test
     fun `sync queries every channel, and a new channel is queried when it appears`() {
         secured()
         rig.sync()
-        assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14), queries(10))
+        assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14), peer.expectQueries())
         rig.message(MumbleMessageType.CHANNEL_STATE, channel(20, 3, "Blue"))
-        assertEquals(listOf(20), queries(1))
+        assertEquals(listOf(20), peer.expectQueries(1))
         rig.message(MumbleMessageType.CHANNEL_STATE, channel(20, 3, "Teal")) // known: no query
-        assertNothingSent()
+        peer.assertNothingSent()
     }
 
     @Test
@@ -179,19 +161,19 @@ class VoiceClientSendTest {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
-        assertNothingSent()
+        peer.expectQueries()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, LISTEN))
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
-        assertNothingSent() // the request is out; no second join before the server answers
+        peer.assertNothingSent() // the request is out; no second join before the server answers
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
         assertEquals("Teams/Red", rig.state.currentPath)
         assertTrue(rig.state.canSpeak)
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK or LISTEN))
-        assertNothingSent() // already there
+        peer.assertNothingSent() // already there
     }
 
     @Test
@@ -201,22 +183,22 @@ class VoiceClientSendTest {
         rig.message(MumbleMessageType.CHANNEL_STATE, channel(2, 0, "Missions"))
         rig.client.join("Missions/Red")
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
-        assertEquals(13, expectJoin())
+        assertEquals(13, peer.expectJoin())
     }
 
     @Test
     fun `a join while synced goes out at once when allowed`() {
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(14, ENTER or SPEAK))
         rig.client.join("Missions/Guard")
         rig.pump()
-        assertEquals(14, expectJoin())
+        assertEquals(14, peer.expectJoin())
     }
 
     @Test
@@ -224,20 +206,20 @@ class VoiceClientSendTest {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over: only the block holds a join back
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 0)) // the agent moves us out, with no actor
         assertNull(rig.state.currentPath)
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, flush())
-        assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14), queries(10))
-        assertNothingSent() // the answers are stale: still nothing before the new one
+        assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14), peer.expectQueries())
+        peer.assertNothingSent() // the answers are stale: still nothing before the new one
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
     }
 
     @Test
@@ -245,66 +227,66 @@ class VoiceClientSendTest {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over: only the block holds a join back
         rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.Permission, 12, permission = ENTER))
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, flush())
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin()) // the flush lifted the block, and the request was kept
+        assertEquals(12, peer.expectJoin()) // the flush lifted the block, and the request was kept
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS)
         // No channel id: the full net is the one last requested.
         rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.ChannelFull))
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or LISTEN))
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, flush())
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS)
         rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.Permission, 13, permission = SPEAK))
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
         rig.client.join("Missions/Red")
         rig.pump()
-        assertEquals(13, expectJoin()) // a Speak denial blocks nothing
+        assertEquals(13, peer.expectJoin()) // a Speak denial blocks nothing
     }
 
     @Test
-    fun `a join Murmur drops without a word is sent again after JOIN_TIMEOUT_MS`() {
+    fun `a join Murmur drops without a word is sent again after ANSWER_TIMEOUT_MS`() {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        assertEquals(12, expectJoin())
-        rig.scheduler.advance(VoiceClient.JOIN_TIMEOUT_MS - 1) // the server stays silent
-        assertNothingSent()
+        assertEquals(12, peer.expectJoin())
+        rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS - 1) // the server stays silent
+        peer.assertNothingSent()
         rig.scheduler.advance(1)
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
-        rig.scheduler.advance(VoiceClient.JOIN_TIMEOUT_MS)
-        assertNothingSent() // there now: no more joins
+        rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS)
+        peer.assertNothingSent() // there now: no more joins
     }
 
     @Test
     fun `our UserStates go out at most one per SELF_STATE_GAP_MS`() {
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
         rig.client.join("Teams/Red")
         rig.pump()
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.client.join("Missions/Red")
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS - 1)
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.scheduler.advance(1)
-        assertEquals(13, expectJoin())
+        assertEquals(13, peer.expectJoin())
     }
 
     @Test
@@ -312,30 +294,30 @@ class VoiceClientSendTest {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        assertEquals(12, expectJoin())
+        assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over, so only the request holds a resend
         // Murmur's userEnterChannel: flush with the last channel queried, the new channel, its parent, the move.
         rig.message(MumbleMessageType.PERMISSION_QUERY, flush(14, ENTER or LISTEN))
-        queries(10)
+        peer.expectQueries()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(3, 0))
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
         assertEquals("Teams/Red", rig.state.currentPath)
-        rig.scheduler.advance(VoiceClient.JOIN_TIMEOUT_MS)
-        assertNothingSent()
+        rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS)
+        peer.assertNothingSent()
     }
 
     @Test
     fun `a server-wide flush keeps canSpeak and the voice until the fresh answer`() {
         secured()
         rig.speaking()
-        queries(10)
+        peer.expectQueries()
         val before = rig.states.size
         rig.message(MumbleMessageType.PERMISSION_QUERY, flush(14, ENTER or LISTEN)) // an ACL changed elsewhere
-        queries(10)
+        peer.expectQueries()
         rig.client.sendVoice(byteArrayOf(1), false)
         rig.pump()
         assertContentEquals(byteArrayOf(1), nextVoice().opus)
@@ -348,7 +330,7 @@ class VoiceClientSendTest {
     fun `sendVoice advances the sequence by 2 per 20 ms packet and restarts it after a terminator`() {
         secured()
         rig.speaking()
-        queries(10)
+        peer.expectQueries()
         repeat(3) { rig.client.sendVoice(byteArrayOf(it.toByte(), 9), false) }
         rig.client.sendVoice(byteArrayOf(), true)
         rig.client.sendVoice(byteArrayOf(7), false)
@@ -365,10 +347,10 @@ class VoiceClientSendTest {
     fun `voice is dropped unless canSpeak, and a drop restarts the sequence`() {
         secured()
         rig.sync()
-        queries(10)
+        peer.expectQueries()
         rig.client.sendVoice(byteArrayOf(1), false) // in the root
         rig.pump()
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
         rig.client.sendVoice(byteArrayOf(1), false)
@@ -378,7 +360,7 @@ class VoiceClientSendTest {
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 0)) // moved out mid-burst
         rig.client.sendVoice(byteArrayOf(3), false)
         rig.pump()
-        assertNothingSent()
+        peer.assertNothingSent()
         rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
         rig.client.sendVoice(byteArrayOf(4), false)
         rig.pump()
@@ -389,7 +371,7 @@ class VoiceClientSendTest {
     fun `a frame the wire cannot carry is dropped with a warning`() {
         secured()
         rig.speaking()
-        queries(10)
+        peer.expectQueries()
         val records =
             logged {
                 rig.client.sendVoice(ByteArray(2_000), false)
@@ -397,14 +379,14 @@ class VoiceClientSendTest {
                 rig.pump()
             }
         assertEquals(2, warnings(records).count { "dropped a voice frame" in it })
-        assertNothingSent()
+        peer.assertNothingSent()
     }
 
     @Test
     fun `sendVoice copies the frame before it returns`() {
         secured()
         rig.speaking()
-        queries(10)
+        peer.expectQueries()
         val buffer = byteArrayOf(5, 6)
         rig.client.sendVoice(buffer, false)
         buffer.fill(0)
@@ -415,7 +397,7 @@ class VoiceClientSendTest {
     private companion object {
         const val GONE_MS = 1_000L
 
-        /** When the link drops: before the first join's JOIN_TIMEOUT_MS, which then falls inside the new session. */
+        /** When the link drops: before the first join's ANSWER_TIMEOUT_MS, which then falls inside the new session. */
         const val DROP_AT_MS = 1_500L
     }
 }

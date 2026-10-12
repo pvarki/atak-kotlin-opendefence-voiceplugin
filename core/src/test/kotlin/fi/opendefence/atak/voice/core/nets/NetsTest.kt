@@ -93,7 +93,7 @@ class NetsTest {
         tree()
         apply(permissions(11, ENTER))
         val listed = synced().nets.associateBy { it.path }
-        assertEquals(Net("Units/A", enter = false, listen = false, speak = false, whisper = false), listed["Units/A"])
+        assertEquals(Net("Units/A", enter = false, listen = false, speak = false, whisper = false, answered = false), listed["Units/A"])
         assertTrue(listed.getValue("Units/A/Red").enter)
         assertNull(listed["Units/B"], "a closed Units branch is not listed")
         assertTrue("Missions/Red" in listed, "only Units is filtered")
@@ -105,8 +105,8 @@ class NetsTest {
         tree()
         apply(permissions(11, ENTER))
         apply(permissions(12, ENTER))
-        nets.block("Units/A/Red") // a ChannelFull, say
-        nets.block("Teams/Red")
+        nets.blockJoin("Units/A/Red") // a ChannelFull, say
+        nets.blockJoin("Teams/Red")
         val listed = synced().nets.associateBy { it.path }
         assertEquals(Net("Units/A/Red", enter = false, listen = false, speak = false, whisper = false), listed["Units/A/Red"])
         assertTrue("Units/A" in listed, "its ancestor")
@@ -169,8 +169,9 @@ class NetsTest {
         assertTrue(nets.canJoin("Teams/Red"))
         apply(user(SELF, channel = 0)) // the agent parks us in the root
         assertFalse(nets.canJoin("Teams/Red"))
-        assertFalse(nets.canListen("Teams/Red"))
-        assertFalse(synced().nets.single { it.path == "Teams/Red" }.enter)
+        assertTrue(nets.canListen("Teams/Red"), "a move blocks joining only")
+        val red = synced().nets.single { it.path == "Teams/Red" }
+        assertEquals(Net("Teams/Red", enter = false, listen = true, speak = true, whisper = false), red)
         apply(permissions(12, ENTER or LISTEN or SPEAK))
         assertFalse(nets.canJoin("Teams/Red"), "no retry before a flush")
         assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15), nets.flush())
@@ -215,15 +216,101 @@ class NetsTest {
     }
 
     @Test
-    fun `block holds until a flush`() {
+    fun `our listeners come from UserState by path, from before sync on, and a channel removal ends one`() {
+        tree()
+        apply(user(SELF, listenAdd = listOf(14, 0, 2)), self = 0) // Murmur's sync burst, before ServerSync
+        assertEquals(setOf("Missions/Guard"), nets.listening(SELF), "never the root or a container")
+        assertEquals(setOf(14, 0, 2), nets.listeningIds(SELF), "by id, the root and containers too")
+        apply(user(SELF, listenAdd = listOf(12, 13), actor = SELF))
+        apply(user(OTHER, listenAdd = listOf(11)))
+        assertEquals(setOf("Missions/Guard", "Teams/Red", "Missions/Red"), synced().listening)
+        apply(user(SELF, listenRemove = listOf(13), actor = SELF))
+        apply(channelRemove(12))
+        assertEquals(setOf("Missions/Guard"), synced().listening)
+        assertEquals(emptySet(), nets.listening(OTHER + 1), "an unknown session")
+    }
+
+    @Test
+    fun `a listener the agent removes blocks its net until a flush, our own removal does not`() {
         tree()
         apply(permissions(13, ENTER or LISTEN))
-        nets.block("Missions/Red")
-        assertFalse(nets.canJoin("Missions/Red"))
+        apply(permissions(14, LISTEN))
+        apply(user(SELF, listenAdd = listOf(13, 14), actor = SELF))
+        apply(user(SELF, listenRemove = listOf(14), actor = SELF))
+        assertTrue(nets.canListen("Missions/Guard"), "our own removal")
+        apply(user(SELF, listenRemove = listOf(13))) // the agent: Murmur names no actor
+        assertEquals(emptySet(), nets.listening(SELF))
+        assertFalse(nets.canListen("Missions/Red"))
+        assertTrue(nets.canJoin("Missions/Red"), "a listener removal blocks listening only")
+        val red = synced().nets.single { it.path == "Missions/Red" }
+        assertEquals(Net("Missions/Red", enter = true, listen = false, speak = false, whisper = false, listenBlocked = true), red)
+        apply(permissions(13, ENTER or LISTEN))
+        assertFalse(nets.canListen("Missions/Red"), "no retry before a flush")
+        apply(user(SELF, listenRemove = listOf(12))) // not a listener of ours: nothing to block
+        apply(permissions(12, LISTEN))
+        assertTrue(nets.canListen("Teams/Red"))
         nets.flush()
         apply(permissions(13, ENTER or LISTEN))
-        assertTrue(nets.canJoin("Missions/Red"))
         assertTrue(nets.canListen("Missions/Red"))
+    }
+
+    @Test
+    fun `an admin's listener removal blocks too, one before sync does not`() {
+        tree()
+        apply(permissions(13, LISTEN))
+        apply(user(SELF, listenAdd = listOf(13)), self = 0)
+        apply(user(SELF, listenRemove = listOf(13)), self = 0)
+        assertTrue(nets.canListen("Missions/Red"), "before ServerSync, self is not known")
+        apply(user(SELF, listenAdd = listOf(13), actor = SELF))
+        apply(user(SELF, listenRemove = listOf(13), actor = 99))
+        assertFalse(nets.canListen("Missions/Red"), "removed by an admin")
+    }
+
+    @Test
+    fun `a join block and a listen block each hold until a flush, and neither touches the other`() {
+        tree()
+        apply(permissions(12, ENTER or LISTEN))
+        apply(permissions(13, ENTER or LISTEN))
+        nets.blockJoin("Missions/Red")
+        nets.blockListen("Teams/Red")
+        assertFalse(nets.canJoin("Missions/Red"))
+        assertTrue(nets.canListen("Missions/Red"), "a refused join keeps the listener")
+        assertFalse(nets.canListen("Teams/Red"))
+        assertTrue(nets.canJoin("Teams/Red"), "a refused listener keeps the join")
+        nets.flush()
+        apply(permissions(12, ENTER or LISTEN))
+        apply(permissions(13, ENTER or LISTEN))
+        assertTrue(nets.canJoin("Missions/Red"))
+        assertTrue(nets.canListen("Teams/Red"))
+    }
+
+    @Test
+    fun `a net shows whether it is answered and whether listening there is blocked, and a flush clears the block`() {
+        tree()
+        val unanswered = synced().nets.single { it.path == "Missions/Guard" }
+        assertEquals(Net("Missions/Guard", enter = false, listen = false, speak = false, whisper = false, answered = false), unanswered)
+        apply(permissions(14, LISTEN))
+        apply(permissions(12, 0)) // answered: no permission at all, which is not a block
+        nets.blockListen("Missions/Guard") // a Listen PermissionDenied
+        val listed = synced().nets.associateBy { it.path }
+        val blocked = Net("Missions/Guard", enter = false, listen = false, speak = false, whisper = false, listenBlocked = true)
+        assertEquals(blocked, listed["Missions/Guard"])
+        assertEquals(Net("Teams/Red", enter = false, listen = false, speak = false, whisper = false), listed["Teams/Red"])
+        nets.flush()
+        val stale = Net("Missions/Guard", enter = false, listen = true, speak = false, whisper = false)
+        assertEquals(stale, synced().nets.single { it.path == "Missions/Guard" }, "stale, still answered, no longer blocked")
+    }
+
+    @Test
+    fun `an add Murmur refused is not a listener, though our own echo carries it`() {
+        tree()
+        apply(permissions(13, LISTEN))
+        apply(permissions(14, LISTEN))
+        nets.blockListen("Missions/Guard") // the PermissionDenied before the echo
+        apply(user(SELF, channel = 12, actor = SELF, listenAdd = listOf(13, 14, 99)))
+        assertEquals(setOf(13), nets.listeningIds(SELF), "neither the refused add nor an unknown channel")
+        apply(user(SELF, listenAdd = listOf(14), actor = 99))
+        assertEquals(setOf("Missions/Red", "Missions/Guard"), nets.listening(SELF), "an admin's add is real")
     }
 
     @Test
@@ -283,10 +370,11 @@ class NetsTest {
         tree()
         apply(permissions(12, ENTER))
         apply(permissions(13, ENTER))
-        nets.block("Teams/Red")
+        nets.blockJoin("Teams/Red")
+        nets.blockListen("Missions/Guard")
         assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15), apply(flush(14, LISTEN)))
         assertFalse(nets.canJoin("Missions/Red"), "a stale answer allows no join")
-        assertTrue(nets.canListen("Missions/Guard"), "the flush's own answer is fresh")
+        assertTrue(nets.canListen("Missions/Guard"), "the flush's own answer is fresh, and its block is gone")
         apply(permissions(12, ENTER))
         assertTrue(nets.canJoin("Teams/Red"), "the block is gone")
         assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15), apply(flush()), "a bare flush too")

@@ -22,6 +22,51 @@ internal const val USERNAME = "Alpha---a3f8b2VS1"
 internal const val SELF = 7
 
 /**
+ * The standard tree below the root (PV channels.py at 841f2da), as (id, parent, name). Nets 11 `Units/A/Red`, 12
+ * `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`.
+ */
+private val TREE =
+    listOf(
+        Triple(1, 0, "Units"),
+        Triple(2, 0, "Missions"),
+        Triple(3, 0, "Teams"),
+        Triple(4, 0, "Roles"),
+        Triple(10, 1, "A"),
+        Triple(11, 10, "Red"),
+        Triple(12, 3, "Red"),
+        Triple(13, 2, "Red"),
+        Triple(14, 2, "Guard"),
+    )
+
+/** The channels of the standard tree with the root: the permission queries after a sync or a flush. */
+internal val TREE_SIZE = TREE.size + 1
+
+/** The channels the client asked permissions for, in order, until [count] queries arrived. */
+internal fun FakeMurmur.Peer.expectQueries(count: Int = TREE_SIZE): List<Int> =
+    List(count) { Mumble.PermissionQuery.parseFrom(expect(MumbleMessageType.PERMISSION_QUERY).body).channelId }
+
+/** The next UserState the client sent, which is always about our own session. */
+internal fun FakeMurmur.Peer.expectUserState(): Mumble.UserState =
+    Mumble.UserState.parseFrom(expect(MumbleMessageType.USER_STATE).body).also { assertEquals(SELF, it.session) }
+
+/** The channel of the next UserState, a join, which always goes alone: no listener change rides along. */
+internal fun FakeMurmur.Peer.expectJoin(): Int {
+    val u = expectUserState()
+    assertTrue(u.hasChannelId(), "not a join")
+    assertEquals(emptyList(), u.listeningChannelAddList, "added with the join")
+    assertEquals(emptyList(), u.listeningChannelRemoveList, "removed with the join")
+    return u.channelId
+}
+
+/** No frame but pings arrives within a short wait. */
+internal fun FakeMurmur.Peer.assertNothingSent() {
+    while (true) {
+        val frame = next(150) ?: return
+        assertEquals(MumbleMessageType.PING, frame.type, "sent a frame of type ${frame.type}")
+    }
+}
+
+/**
  * A [VoiceClient] on a [ManualScheduler] (plan §11.8). Events reach it through [event], the `onEvent` seam, so
  * each test decides exactly what the server says. The client still dials for real: to a [FakeMurmur] when a
  * test reads what the client sends, otherwise to a server that accepts TCP and never answers, so the session
@@ -106,23 +151,11 @@ internal class ClientRig(
         }
     }
 
-    /**
-     * The standard tree (PV channels.py at 841f2da), our session in the root, then ServerSync. Nets 11
-     * `Units/A/Red`, 12 `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`. [without] leaves one channel out.
-     */
+    /** The root and the standard [TREE], our session in the root, then ServerSync. [without] leaves one channel out. */
     fun sync(without: Int? = null) {
         message(MumbleMessageType.CHANNEL_STATE, channel(0, name = "Root"))
-        listOf(
-            Triple(1, 0, "Units"),
-            Triple(2, 0, "Missions"),
-            Triple(3, 0, "Teams"),
-            Triple(4, 0, "Roles"),
-            Triple(10, 1, "A"),
-            Triple(11, 10, "Red"),
-            Triple(12, 3, "Red"),
-            Triple(13, 2, "Red"),
-            Triple(14, 2, "Guard"),
-        ).filter { it.first != without }
+        TREE
+            .filter { it.first != without }
             .forEach { (id, parent, name) -> message(MumbleMessageType.CHANNEL_STATE, channel(id, parent, name)) }
         message(MumbleMessageType.USER_STATE, user(SELF, USERNAME, channel = 0))
         event(Event.Synced(SELF))
