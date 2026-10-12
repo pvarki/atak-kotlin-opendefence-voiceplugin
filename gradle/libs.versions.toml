@@ -8,8 +8,11 @@ ktlint = "1.8.0"
 # protobuf-javalite (bundled in :core, so in ATAK's process) and protoc move together. 4.36.2: 2026-09-17.
 protobuf = "4.36.2"
 protobufPlugin = "0.10.0" # 2026-04-20; Maven Central has no plugin marker, see settings.gradle.kts
+# Test fixtures only (owner-approved, B5): generates the test PKI. Never on a main or app runtime classpath.
+bouncycastle = "1.86" # 2026-09-11
 
 [libraries]
+bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinStdlib" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlinStdlib" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }

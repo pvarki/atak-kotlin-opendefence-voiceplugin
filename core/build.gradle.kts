@@ -1,6 +1,9 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.protobuf)
+    `java-test-fixtures` // test-only fixtures (CA generator, loopback servers)
     jacoco
 }
 
@@ -9,11 +12,9 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-tasks.compileKotlin {
-    // Link against JDK 17's API, whatever newer JDK runs the build.
-    compilerOptions.freeCompilerArgs.add("-Xjdk-release=17")
-}
-tasks.compileJava { options.release = 17 } // the protoc output
+// Link against JDK 17's API, whatever newer JDK runs the build: main, test fixtures and tests alike.
+tasks.withType<KotlinJvmCompile>().configureEach { compilerOptions.freeCompilerArgs.add("-Xjdk-release=17") }
+tasks.withType<JavaCompile>().configureEach { options.release = 17 } // the protoc output
 
 // The Mumble schema becomes protobuf-lite classes. protoc is a hash-verified Maven artifact.
 protobuf {
@@ -31,10 +32,13 @@ protobuf {
 dependencies {
     compileOnly(libs.kotlin.stdlib) // ATAK provides it at runtime
     implementation(libs.protobuf.javalite) // ATAK ships no protobuf; owner-approved (B5)
+    testFixturesImplementation(libs.kotlin.stdlib)
+    testFixturesImplementation(libs.bcpkix) // test only (B5); never on a main or app runtime classpath
     testImplementation(libs.kotlin.test.junit)
 }
 
-// The floor and the report measure our Kotlin. Sources are .kt only (no-java-sources), so every Java class is protoc's.
+// The floor and the report measure our main Kotlin only: not the test fixtures, and not protoc's Java (sources
+// are .kt only, no-java-sources).
 tasks.withType<JacocoReportBase>().configureEach {
     classDirectories.setFrom(tasks.compileKotlin.flatMap { it.destinationDirectory })
 }
