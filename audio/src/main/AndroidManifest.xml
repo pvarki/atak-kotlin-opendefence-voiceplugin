@@ -21,5 +21,15 @@
             android:exported="true"
             android:foregroundServiceType="microphone"
             tools:ignore="ExportedService" />
+
+        <!--
+            Exported because ATAK starts it. It reads no extras and takes no input: it only asks for the fixed set of
+            runtime permissions above, through the platform's own dialog.
+        -->
+        <activity
+            android:name="fi.opendefence.atak.voice.audio.service.PermissionRequestActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

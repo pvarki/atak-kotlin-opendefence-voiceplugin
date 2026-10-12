@@ -76,10 +76,10 @@ dependencies {
 
 // Coverage floors in whole percent, fail-closed: plan §8.4 aims at 65%, and N16 measures :audio first. They hold
 // what the JVM tests measure. The Android shells run only on a device and count against them: VoiceService,
-// GatedStub, MediaCodecOpus, the AudioRecord and AudioTrack wrappers and each class's platform bindings (create).
-// Open for the owner (N16).
+// PermissionRequestActivity, GatedStub, MediaCodecOpus, the AudioRecord and AudioTrack wrappers and each class's
+// platform bindings (create). Open for the owner (N16).
 val instructionFloor = 62
-val branchFloor = 69
+val branchFloor = 67
 
 // The floors measure the Kotlin compiler's output, which is all of our code and nothing else: AGP's generated R
 // and BuildConfig classes live elsewhere. No file is excluded.
@@ -108,9 +108,13 @@ val jacocoUnitTestCoverageVerification by tasks.registering(JacocoCoverageVerifi
 tasks.named("check") { dependsOn(jacocoUnitTestCoverageVerification) }
 
 // The APK process's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
-// the merged manifest exports exactly the voice service, requests exactly these permissions (never INTERNET), and
-// declares no foreground-service type but microphone (never phoneCall).
-extra["surfaceExported"] = setOf("fi.opendefence.atak.voice.audio.service.VoiceService")
+// the merged manifest exports exactly the voice service and the permission activity, requests exactly these
+// permissions (never INTERNET), and declares no foreground-service type but microphone (never phoneCall).
+extra["surfaceExported"] =
+    setOf(
+        "fi.opendefence.atak.voice.audio.service.VoiceService",
+        "fi.opendefence.atak.voice.audio.service.PermissionRequestActivity",
+    )
 extra["surfacePermissions"] =
     listOf(
         "RECORD_AUDIO",
