@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.codec
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -21,9 +22,6 @@ internal const val PRE_SKIP_SAMPLES = 312
 
 /** RFC 7845 §4.6: the recommended seek pre-roll. */
 internal const val SEEK_PRE_ROLL_NS = 80_000_000L
-
-/** The largest packet decode accepts, the binder's bound on incoming voice (plan §2.4). */
-private const val MAX_PACKET_BYTES = 1000
 
 /** Packets the encoder may hold for later calls; more means the codec emits faster than it is fed. */
 private const val READY_MAX = 8
@@ -72,7 +70,7 @@ internal class MediaCodecOpusEncoder(
 /**
  * Raw Opus packets of any frame duration to 48 kHz mono PCM. The codec gets the stream header that MediaCodec
  * requires: csd-0 is an RFC 7845 OpusHead, csd-1 the pre-skip and csd-2 the seek pre-roll, both in nanoseconds.
- * An empty packet, or one over [MAX_PACKET_BYTES], throws IllegalArgumentException and leaves the codec as it was.
+ * An empty packet, or one over the binder's MAX_OPUS_BYTES, throws IllegalArgumentException and leaves the codec as it was.
  */
 internal class MediaCodecOpusDecoder : OpusDecoder {
     private val codec: MediaCodec =
@@ -82,7 +80,7 @@ internal class MediaCodecOpusDecoder : OpusDecoder {
                     setByteBuffer("csd-0", opusHead())
                     setByteBuffer("csd-1", nanos(PRE_SKIP_SAMPLES * 1_000_000_000L / SAMPLE_RATE_HZ))
                     setByteBuffer("csd-2", nanos(SEEK_PRE_ROLL_NS))
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_PACKET_BYTES) // every accepted packet fits
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_OPUS_BYTES) // every accepted packet fits
                 }
             startOrRelease(format, 0)
         }
@@ -91,7 +89,7 @@ internal class MediaCodecOpusDecoder : OpusDecoder {
 
     override fun decode(opus: ByteArray): ShortArray {
         // Checked before an input buffer is taken: a buffer dequeued and never queued is lost to the codec for good.
-        require(opus.size in 1..MAX_PACKET_BYTES) { "Opus packet of ${opus.size} bytes" }
+        require(opus.size in 1..MAX_OPUS_BYTES) { "Opus packet of ${opus.size} bytes" }
         val index = codec.dequeueInputBuffer(CODEC_WAIT_US)
         check(index >= 0) { "the decoder took no input" }
         val input = checkNotNull(codec.getInputBuffer(index))

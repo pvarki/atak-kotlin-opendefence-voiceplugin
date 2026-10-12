@@ -2,6 +2,9 @@
 // Derived from TAK-XVoice app/src/test/java/com/atakmap/android/xv/audio/TxControllerSmokeTest.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
 package fi.opendefence.atak.voice.audio.tx
 
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

@@ -7,6 +7,7 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusEncoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.focus.AudioController
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.playback.PREROLL_SAMPLES
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import kotlin.test.assertEquals

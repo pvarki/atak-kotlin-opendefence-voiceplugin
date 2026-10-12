@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.ipc;
+
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener;
+
+// The voice service's binder (plan §2.4), complete for v1. The plugin and the service ship in one APK, so it is
+// never versioned. Every call passes CallerGate in GatedStub.onTransact first: the signer at attach, then the
+// attached UID. No device-specific methods, no tuning knobs and no credential-typed parameters.
+interface IVoicePlant {
+    // Keeps the whole tunnelled packet under Murmur's 1024-byte limit; play drops a larger one.
+    const int MAX_OPUS_BYTES = 1000;
+    // The only input ids pttDown and pttUp accept; the service drops any other.
+    const String INPUT_SCREEN = "screen";
+    const String INPUT_KEY = "key";
+
+    // Signer check, death link, one listener only. The microphone foreground service starts here.
+    void attach(IVoiceListener l);
+    // False on every drop, refusal, the root and no Speak (REV 7). False mid-transmit ends it with the deny tone.
+    void setCanTalk(boolean canTalk);
+    // INPUT_SCREEN or INPUT_KEY; releasing one input never releases another.
+    void pttDown(String inputId);
+    void pttUp(String inputId);
+    // Incoming voice of one speaker session; dropped over MAX_OPUS_BYTES or while the playback queue is full.
+    oneway void play(int session, in byte[] opus, boolean last);
+    // PTT devices: no-ops until S11.
+    void scanPtt(boolean on);
+    // null clears.
+    void selectPtt(String address);
+}

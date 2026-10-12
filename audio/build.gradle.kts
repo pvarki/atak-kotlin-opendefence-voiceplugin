@@ -20,7 +20,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        aidl = true // the binder contract, IVoicePlant and IVoiceListener (plan §2.4)
+        buildConfig = true
+    }
     buildTypes {
         // ATAK_SIGNERS: the SHA-256 digests of the ATAK signing certificates whose UID may attach (plan §4.2, J2).
         debug {

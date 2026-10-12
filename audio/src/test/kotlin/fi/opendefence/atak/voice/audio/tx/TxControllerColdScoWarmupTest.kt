@@ -3,6 +3,7 @@
 package fi.opendefence.atak.voice.audio.tx
 
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

@@ -3,6 +3,11 @@
 package fi.opendefence.atak.voice.audio.tx
 
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
 import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink

@@ -20,10 +20,8 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
-
-// The fault codes of IVoiceListener (plan §2.4). S8's AIDL defines them; these carry the same values until then.
-internal const val FAULT_MIC_PERMISSION = 1
-internal const val FAULT_CAPTURE = 2
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 
 private const val THREAD = "odvoice-capture"
 

@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.audio.capture
 
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

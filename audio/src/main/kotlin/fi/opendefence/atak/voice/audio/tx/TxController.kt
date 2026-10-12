@@ -8,6 +8,11 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.OpusEncoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.focus.AudioController
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
 import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
@@ -15,13 +20,6 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
-
-// The PTT states onPtt reports. S8's IVoiceListener defines them; these carry the same values until then.
-internal const val PTT_IDLE = 0
-internal const val PTT_PERMIT = 1
-internal const val PTT_TALKING = 2
-internal const val PTT_DENIED = 3
-internal const val PTT_TIMEOUT_WARNING = 4
 
 /** The PCM held back while talking: the release click lands in it, and it is dropped at the release. */
 internal const val TAIL_MS = 60L
