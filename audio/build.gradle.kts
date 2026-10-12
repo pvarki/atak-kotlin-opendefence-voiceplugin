@@ -38,8 +38,8 @@ dependencies {
 
 // Coverage floors in whole percent, fail-closed: plan §8.4 aims at 65%, and N16 measures :audio first. They hold
 // what the JVM tests measure: MediaCodecOpus, the AudioRecord and AudioTrack shells run only on a device.
-val instructionFloor = 60
-val branchFloor = 59
+val instructionFloor = 59
+val branchFloor = 60
 
 // The floors measure the Kotlin compiler's output, which is all of our code and nothing else: AGP's generated R
 // and BuildConfig classes live elsewhere. No file is excluded.
