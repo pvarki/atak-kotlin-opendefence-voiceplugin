@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.service
+
+import android.os.DeadObjectException
+import android.os.IBinder
+import android.os.RemoteException
+import android.util.Log
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
+import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.tx.PttDispatcher
+import fi.opendefence.atak.voice.audio.tx.TX_CAP_MS
+import fi.opendefence.atak.voice.audio.tx.TxController
+import fi.opendefence.atak.voice.audio.tx.TxRig
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private const val ATAK_UID = 10_123
+
+/** The plugin's side of the binder: what the service hands back to it. Every call throws [fail] while it is set. */
+internal class FakeListener : IVoiceListener {
+    val ptt = mutableListOf<Int>()
+    val faults = mutableListOf<Int>()
+    val tx = mutableListOf<Pair<List<Byte>, Boolean>>()
+    var fail: RemoteException? = null
+
+    override fun onTx(
+        opus: ByteArray?,
+        last: Boolean,
+    ) {
+        fail?.let { throw it }
+        tx += (opus ?: ByteArray(0)).toList() to last
+    }
+
+    override fun onPtt(state: Int) {
+        fail?.let { throw it }
+        ptt += state
+    }
+
+    override fun onPttDevice(
+        name: String?,
+        address: String?,
+        connected: Boolean,
+    ) = Unit
+
+    override fun onFault(code: Int) {
+        fail?.let { throw it }
+        faults += code
+    }
+
+    override fun asBinder(): IBinder? = null
+}
+
+/**
+ * Root B's binder side (plan §2.4, §11.3, §11.5 a and f, §11.8 S8) on the transmit rig: a real TxController and
+ * PttDispatcher on the manual clock, the gate on a fake signer check, and the platform calls recorded.
+ */
+class PlantTest {
+    private val rig = TxRig()
+    private val scheduler = rig.scheduler
+    private val tx = rig.tx
+    private var micGranted = true
+    private var foregroundAllowed = true
+    private var revokeAtStart = false
+    private var foregroundStarts = 0
+    private var foregroundStops = 0
+    private var releases = 0
+    private var linkWorks = true
+    private var listenerAlive = true
+    private val deaths = mutableListOf<() -> Unit>()
+    private var unlinks = 0
+    private val played = mutableListOf<Triple<Int, Int, Boolean>>()
+    private val gate = CallerGate({ uid, _ -> uid == ATAK_UID }, listOf(ByteArray(PIN_BYTES)), RejectionLog { scheduler.now })
+    private val dispatcher = PttDispatcher(scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+    private val plant =
+        Plant(
+            audio = scheduler,
+            tx = tx,
+            dispatcher = dispatcher,
+            playback = { session, opus, last -> played += Triple(session, opus.size, last) },
+            gate = gate,
+            hasMicPermission = { micGranted },
+            startForeground = {
+                foregroundStarts++
+                if (revokeAtStart) micGranted = false
+                foregroundAllowed
+            },
+            stopForeground = { foregroundStops++ },
+            linkToDeath = { _, onDeath ->
+                if (linkWorks) {
+                    deaths += onDeath
+                    val unlink: () -> Unit = { unlinks++ }
+                    unlink
+                } else {
+                    null
+                }
+            },
+            alive = { listenerAlive },
+            releaseAudio = { releases++ },
+            now = { scheduler.now },
+        )
+
+    init {
+        rig.onEnsureForeground = { plant.ensureForeground() }
+        tx.canTalk = false
+        tx.foreground = false // a fresh service: not in the foreground until an attach puts it there
+    }
+
+    @BeforeTest
+    fun clearLog() = Log.lines.clear()
+
+    /** What GatedStub does for an attach: the gate commits, then the call carries its generation. */
+    private fun attach(l: IVoiceListener = FakeListener()): IVoiceListener {
+        plant.attach(l, admit())
+        scheduler.runUntilIdle()
+        return l
+    }
+
+    private fun admit(): Int = assertNotNull(gate.attach(ATAK_UID))
+
+    private fun attachAndTalk(): FakeListener {
+        val l = attach() as FakeListener
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.PRIMING, tx.state)
+        assertEquals(1, rig.capturing, "capture runs for the press")
+        return l
+    }
+
+    private fun warnings(text: String) = Log.lines.count { it.startsWith("W/") && text in it }
+
+    /** What every teardown leaves behind. */
+    private fun assertTornDown() {
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertNull(rig.capturing, "capture stopped")
+        assertFalse(tx.canTalk)
+        assertFalse(tx.foreground)
+        assertEquals(1, releases, "the audio is given back")
+        assertEquals(1, foregroundStops, "the service leaves the foreground")
+        assertFalse(gate.check(ATAK_UID), "the gate is detached")
+    }
+
+    @Test
+    fun `attach starts the microphone foreground service and links the caller's death`() {
+        val l = attach() as FakeListener
+        assertEquals(1, foregroundStarts)
+        assertTrue(tx.foreground)
+        assertEquals(1, deaths.size)
+        assertEquals(emptyList(), l.faults)
+    }
+
+    @Test
+    fun `binder calls only post, and the audio thread runs them`() {
+        attach()
+        plant.setCanTalk(true)
+        assertFalse(tx.canTalk, "ran on the binder thread")
+        scheduler.runUntilIdle()
+        assertTrue(tx.canTalk)
+    }
+
+    @Test
+    fun `attach without RECORD_AUDIO reports FAULT_MIC_PERMISSION and starts nothing, nor does a press`() {
+        micGranted = false
+        val l = attach() as FakeListener
+        assertEquals(listOf(FAULT_MIC_PERMISSION), l.faults)
+        assertEquals(0, foregroundStarts)
+        assertFalse(tx.foreground)
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(FAULT_MIC_PERMISSION, FAULT_MIC_PERMISSION), l.faults, "the press tried again")
+        assertEquals(PTT_DENIED, rig.ptt.last())
+        assertEquals(emptyList(), rig.captures, "capture never started")
+    }
+
+    @Test
+    fun `a refused foreground start with the grant reports FAULT_NOT_FOREGROUND, and the next press tries again`() {
+        foregroundAllowed = false // the platform's background-start or while-in-use rules said no
+        val l = attach() as FakeListener
+        assertEquals(listOf(FAULT_NOT_FOREGROUND), l.faults, "not FAULT_MIC_PERMISSION: nothing to ask for")
+        assertFalse(tx.foreground)
+        foregroundAllowed = true // the APK may start it again
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertTrue(tx.foreground)
+        assertEquals(1, rig.capturing)
+    }
+
+    @Test
+    fun `a refused foreground start after the grant went reports FAULT_MIC_PERMISSION`() {
+        foregroundAllowed = false
+        revokeAtStart = true
+        val l = attach() as FakeListener
+        assertEquals(listOf(FAULT_MIC_PERMISSION), l.faults)
+        assertFalse(tx.foreground)
+    }
+
+    @Test
+    fun `only the screen and key ids reach the dispatcher, with a rate-limited warning`() {
+        attach()
+        plant.setCanTalk(true)
+        listOf("gatt", "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
+            plant.pttDown(it)
+            plant.pttUp(it)
+        }
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertEquals(emptyList(), rig.captures)
+        assertEquals(emptyList(), rig.ptt)
+        assertEquals(1, warnings("PTT input id refused"))
+        assertTrue(Log.lines.none { "gatt" in it }, "the caller's string is never logged")
+        scheduler.advance(REFUSED_WARN_EVERY_MS)
+        plant.pttDown("gatt")
+        assertEquals(2, warnings("PTT input id refused"))
+
+        plant.pttDown(INPUT_SCREEN)
+        plant.pttDown(INPUT_KEY)
+        plant.pttUp(INPUT_KEY)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing, "releasing the key never releases the screen")
+        plant.pttUp(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertNull(rig.capturing)
+    }
+
+    @Test
+    fun `play drops a packet over MAX_OPUS_BYTES before the playback queue, with a rate-limited warning`() {
+        attach()
+        plant.play(1, ByteArray(MAX_OPUS_BYTES + 1), false)
+        plant.play(1, null, false)
+        plant.play(1, ByteArray(64 * 1024), false)
+        plant.play(2, ByteArray(MAX_OPUS_BYTES), false)
+        plant.play(2, ByteArray(0), true) // the terminator
+        assertEquals(listOf(Triple(2, MAX_OPUS_BYTES, false), Triple(2, 0, true)), played)
+        assertEquals(1, warnings("voice packet over"))
+    }
+
+    @Test
+    fun `setCanTalk false mid-transmit ends it with the deny tone`() {
+        attachAndTalk()
+        plant.setCanTalk(false)
+        scheduler.runUntilIdle()
+        assertEquals(PTT_DENIED, rig.ptt.last())
+        assertNull(rig.capturing)
+    }
+
+    @Test
+    fun `the attached caller's death stops transmit, gives the audio back and leaves the foreground`() {
+        val l = attachAndTalk()
+        deaths.single()() // a binder thread
+        scheduler.runUntilIdle()
+        assertTornDown()
+        assertEquals(1, unlinks)
+        plant.onPtt(PTT_PERMIT)
+        assertEquals(emptyList(), l.ptt, "a dead listener hears nothing more")
+    }
+
+    @Test
+    fun `a death releases transmit's SCO at once, with no cool-down`() {
+        rig.scoNeeded = true // an HFP headset
+        attach()
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        rig.scoUp()
+        assertEquals(TxController.State.PRIMING, tx.state)
+        assertEquals(1, rig.link.holdersCount())
+        deaths.single()()
+        scheduler.runUntilIdle()
+        assertEquals(0, rig.link.holdersCount())
+        assertEquals(ScoLink.State.DISCONNECTED, rig.link.state)
+    }
+
+    @Test
+    fun `a death from an older attach changes nothing`() {
+        attach()
+        attach() // the plugin re-attached from the same UID
+        assertEquals(1, unlinks, "the first listener's link is dropped")
+        deaths[0]()
+        scheduler.runUntilIdle()
+        assertEquals(0, releases)
+        assertTrue(gate.check(ATAK_UID))
+        assertTrue(tx.foreground)
+        deaths[1]()
+        scheduler.runUntilIdle()
+        assertEquals(1, releases)
+    }
+
+    @Test
+    fun `the last unbind stops everything as a death does`() {
+        attachAndTalk()
+        val generation = gate.generation // read on the main thread in onUnbind
+        scheduler.execute { plant.unbound(generation) }
+        scheduler.runUntilIdle()
+        assertTornDown()
+        deaths.single()() // the death notice after the unbind finds nothing to do
+        scheduler.runUntilIdle()
+        assertEquals(1, releases)
+    }
+
+    /** After a teardown, a new attach and a press on [id]: transmit must start, with nothing left held. */
+    private fun assertNextAttachTalks(id: String = INPUT_SCREEN) {
+        scheduler.advance(1_000) // past every cool-down and refractory time
+        attach()
+        plant.setCanTalk(true)
+        plant.pttDown(id)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.PRIMING, tx.state, "the press was ignored: an input outlived the teardown")
+    }
+
+    @Test
+    fun `a press held at death does not survive into the next attach`() {
+        attachAndTalk()
+        deaths.single()()
+        scheduler.runUntilIdle()
+        assertNextAttachTalks()
+    }
+
+    @Test
+    fun `a press held at the last unbind does not survive into the next attach`() {
+        attachAndTalk()
+        val generation = gate.generation
+        scheduler.execute { plant.unbound(generation) }
+        scheduler.runUntilIdle()
+        assertNextAttachTalks()
+    }
+
+    @Test
+    fun `an input locked out by the cap does not stay locked out into the next attach`() {
+        attachAndTalk()
+        scheduler.advance(TX_CAP_MS) // the cap: the held screen id is locked out until its own up
+        assertEquals(TxController.State.IDLE, tx.state)
+        deaths.single()()
+        scheduler.runUntilIdle()
+        assertNextAttachTalks()
+    }
+
+    /** The same UID attaches again with no death or unbind before it, then presses: transmit must start. */
+    private fun assertReattachTalks() {
+        attach()
+        scheduler.advance(1_000) // past the refractory time of the abort that the re-attach ran
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.PRIMING, tx.state, "the press was ignored: an input outlived the re-attach")
+    }
+
+    @Test
+    fun `a press held at a re-attach does not survive into it`() {
+        attachAndTalk()
+        assertReattachTalks()
+    }
+
+    @Test
+    fun `an input locked out by the cap does not stay locked out across a re-attach`() {
+        attachAndTalk()
+        scheduler.advance(TX_CAP_MS)
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertReattachTalks()
+    }
+
+    @Test
+    fun `a listener that is dead at attach is torn down at once`() {
+        linkWorks = false
+        attach()
+        assertEquals(1, releases)
+        assertEquals(1, foregroundStops)
+        assertEquals(0, foregroundStarts)
+        assertFalse(gate.check(ATAK_UID))
+    }
+
+    @Test
+    fun `every attach starts with can-talk false until the plugin sends it`() {
+        attach()
+        plant.setCanTalk(true)
+        scheduler.runUntilIdle()
+        attach()
+        assertFalse(tx.canTalk)
+    }
+
+    @Test
+    fun `callbacks go to the attached listener only`() {
+        plant.onPtt(PTT_PERMIT) // nobody attached: dropped
+        val l = attach() as FakeListener
+        plant.onPtt(PTT_PERMIT)
+        plant.onTx(byteArrayOf(7), false)
+        plant.fault(FAULT_CAPTURE)
+        assertEquals(listOf(PTT_PERMIT), l.ptt)
+        assertEquals(listOf(listOf<Byte>(7) to false), l.tx)
+        assertEquals(listOf(FAULT_CAPTURE), l.faults)
+    }
+
+    @Test
+    fun `transmit's frames reach the plugin through the listener`() {
+        val l = attach() as FakeListener
+        plant.onTx(byteArrayOf(1, 2), false)
+        plant.onTx(ByteArray(0), true)
+        assertContentEquals(listOf(listOf<Byte>(1, 2) to false, emptyList<Byte>() to true), l.tx)
+    }
+
+    @Test
+    fun `scanPtt and selectPtt do nothing until S11`() {
+        attach()
+        plant.scanPtt(true)
+        plant.selectPtt("00:11:22:33:44:55")
+        plant.selectPtt(null)
+        assertEquals(0, scheduler.queued)
+    }
+
+    @Test
+    fun `an attach without a listener starts nothing and leaves the gate detached`() {
+        plant.attach(null, admit())
+        scheduler.runUntilIdle()
+        assertEquals(0, foregroundStarts)
+        assertEquals(0, deaths.size)
+        assertFalse(gate.check(ATAK_UID))
+        assertEquals(1, warnings("attach without a listener"))
+    }
+
+    @Test
+    fun `an attach without a listener ends the attach before it, whose death link is stale now`() {
+        attachAndTalk()
+        plant.attach(null, admit()) // the attached UID again: a new generation
+        scheduler.runUntilIdle()
+        assertTornDown()
+        assertEquals(1, unlinks)
+        deaths.single()() // ATAK dies later: nothing is left to tear down
+        scheduler.runUntilIdle()
+        assertEquals(1, releases)
+    }
+
+    @Test
+    fun `a DeadObjectException from a live listener drops that call only, with a rate-limited warning`() {
+        val l = attach() as FakeListener
+        l.fail = DeadObjectException() // a full binder buffer in a live ATAK
+        plant.onTx(byteArrayOf(1), false)
+        plant.onPtt(PTT_PERMIT)
+        assertTrue(gate.check(ATAK_UID), "the gate stays attached")
+        assertTrue(tx.foreground)
+        assertEquals(0, releases)
+        assertEquals(1, warnings("listener call dropped"))
+        scheduler.advance(REFUSED_WARN_EVERY_MS)
+        l.fail = RemoteException()
+        plant.onPtt(PTT_PERMIT)
+        assertEquals(1, warnings("listener call failed"))
+        l.fail = null
+        plant.onPtt(PTT_PERMIT)
+        assertEquals(listOf(PTT_PERMIT), l.ptt, "later calls still arrive")
+    }
+
+    @Test
+    fun `a DeadObjectException from a dead listener is its death`() {
+        val l = attachAndTalk()
+        listenerAlive = false
+        l.fail = DeadObjectException()
+        plant.onTx(byteArrayOf(1), false)
+        scheduler.runUntilIdle()
+        assertTornDown()
+    }
+
+    @Test
+    fun `an unbind of an older attach leaves the newer attach in place`() {
+        attachAndTalk()
+        val unboundAt = gate.generation // ATAK unbound; onUnbind read this on the main thread
+        val l = attach() // ATAK rebound and attached before the audio thread ran the unbind
+        scheduler.execute { plant.unbound(unboundAt) }
+        scheduler.runUntilIdle()
+        assertTrue(gate.check(ATAK_UID), "the new attach was detached by the older unbind")
+        assertTrue(tx.foreground)
+        assertEquals(0, releases)
+        plant.onPtt(PTT_PERMIT)
+        assertEquals(listOf(PTT_PERMIT), (l as FakeListener).ptt, "the new listener is attached")
+        scheduler.execute { plant.unbound(gate.generation) } // its own unbind
+        scheduler.runUntilIdle()
+        assertTornDown()
+    }
+
+    @Test
+    fun `an older unbind queued before the newer attach's task leaves that attach in place`() {
+        attachAndTalk()
+        val unboundAt = gate.generation
+        scheduler.execute { plant.unbound(unboundAt) } // queued first
+        plant.attach(FakeListener(), admit())
+        scheduler.runUntilIdle()
+        assertTrue(gate.check(ATAK_UID))
+        assertTrue(tx.foreground)
+        assertEquals(2, deaths.size, "the new listener is linked")
+        deaths[1]() // and its death still tears down
+        scheduler.runUntilIdle()
+        assertTornDown()
+    }
+
+    @Test
+    fun `an attach whose generation was unbound before its task ran starts nothing`() {
+        val generation = admit() // the rebind's attach passed the gate, then onUnbind read its generation
+        scheduler.execute { plant.unbound(generation) }
+        plant.attach(FakeListener(), generation)
+        scheduler.runUntilIdle()
+        assertEquals(0, foregroundStarts, "a microphone foreground service on a detached gate")
+        assertEquals(0, deaths.size)
+        assertFalse(gate.check(ATAK_UID))
+    }
+
+    @Test
+    fun `binder calls admitted just before a death do nothing after the teardown`() {
+        attach()
+        deaths.single()() // the death's task runs first
+        plant.setCanTalk(true) // each passed the gate before the death
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertFalse(tx.canTalk)
+        assertEquals(emptyList(), rig.ptt, "the press reached transmit")
+        assertEquals(1, foregroundStarts, "only the attach started the foreground service")
+        assertEquals(1, foregroundStops)
+    }
+
+    @Test
+    fun `a press with nobody attached starts no foreground service`() {
+        scheduler.execute { dispatcher.down(INPUT_KEY) } // an input of the APK's own
+        scheduler.runUntilIdle()
+        assertEquals(0, foregroundStarts)
+        assertEquals(PTT_DENIED, rig.ptt.single())
+        assertEquals(emptyList(), rig.captures)
+    }
+
+    @Test
+    fun `a dead listener found inside transmit is torn down after the transmit call returns`() {
+        rig.scoNeeded = true // an HFP headset: the deny waits for SCO
+        rig.onPttAlso = { plant.onPtt(it) } // as VoiceService wires TxController's onPtt
+        val l = attach() as FakeListener
+        listenerAlive = false
+        l.fail = DeadObjectException() // ATAK died; its death notice has not run yet
+        plant.pttDown(INPUT_SCREEN) // can-talk false: the deny reports PTT_DENIED to the dead listener
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertEquals(0, rig.link.holdersCount(), "SCO held after the teardown")
+        assertFalse(gate.check(ATAK_UID))
+        assertEquals(1, releases)
+    }
+}

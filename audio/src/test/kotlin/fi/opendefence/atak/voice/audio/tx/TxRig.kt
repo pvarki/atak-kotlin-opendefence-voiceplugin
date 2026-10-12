@@ -114,6 +114,7 @@ internal class TxRig(
     val emitted = mutableListOf<Pair<ByteArray, Boolean>>()
     val ptt = mutableListOf<Int>()
     var onEnsureForeground: () -> Unit = {}
+    var onPttAlso: (Int) -> Unit = {}
     var ensureForegroundCalls = 0
     val readAt = HashMap<ShortArray, Long>()
     private var nextLevel = 1_000
@@ -139,7 +140,10 @@ internal class TxRig(
                 FakeEncoder(encodersThrow).also { encoders += it }
             },
             emit = { opus, last -> emitted += opus to last },
-            onPtt = { ptt += it },
+            onPtt = {
+                ptt += it
+                onPttAlso(it)
+            },
             ensureForeground = {
                 ensureForegroundCalls++
                 onEnsureForeground()

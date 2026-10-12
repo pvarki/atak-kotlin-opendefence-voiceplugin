@@ -56,8 +56,8 @@ dependencies {
 // what the JVM tests measure. The Android shells run only on a device and count against them: GatedStub,
 // MediaCodecOpus, the AudioRecord and AudioTrack wrappers and each class's platform bindings (create). Open for the
 // owner (N16).
-val instructionFloor = 70
-val branchFloor = 70
+val instructionFloor = 71
+val branchFloor = 71
 
 // The floors measure the Kotlin compiler's output, which is all of our code and nothing else: AGP's generated R
 // and BuildConfig classes live elsewhere. No file is excluded.
