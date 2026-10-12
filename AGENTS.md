@@ -10,10 +10,12 @@ from the unreleased harness branch.
 
 - Setup: a JDK 17 to 24, and `local.properties` with `sdk.dir`, `sdk.path` and the four `takDebugKey*` settings
   (README). Settings come from `-P` or `local.properties` only, never the committed `gradle.properties`.
-- Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed: `:core` 75% and `:audio`
-  65%, instructions and branches).
+- Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed, instructions and branches:
+  `core/build.gradle.kts` and `audio/build.gradle.kts` hold the numbers).
 - Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then
   `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`.
+- Instrumented tests, run by the owner on a handset or emulator: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`.
+  Agents only compile them: `./gradlew -PsdkFree=true :audio:assembleDebugAndroidTest`.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):

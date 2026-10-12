@@ -26,6 +26,6 @@ check(gradle.startParameter.dependencyVerificationMode == org.gradle.api.artifac
 
 rootProject.name = "atak-kotlin-opendefence-voiceplugin"
 
-include(":core")
+include(":core", ":audio")
 // :app needs the ATAK SDK, which may not be redistributed; -PsdkFree=true checks everything else.
 if (providers.gradleProperty("sdkFree").orNull != "true") include(":app")

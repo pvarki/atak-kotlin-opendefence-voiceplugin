@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 plugins {
     base
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.jvm) apply false
 }
@@ -34,6 +35,14 @@ val atakShips =
         ).joinToString("|"),
     )
 
+// The one exception, for :audio only: it runs in the plugin APK's own process, which has no ATAK copies, and
+// bundles exactly ATAK's stdlib (plan N13) plus the dependencies its own POM declares. :core and :app never pass.
+val bundledStdlib =
+    setOf(
+        "org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlinStdlib.get()}",
+        "org.jetbrains:annotations:13.0",
+    )
+
 subprojects {
     tasks.withType<KotlinJvmCompile>().configureEach {
         compilerOptions {
@@ -45,12 +54,14 @@ subprojects {
             freeCompilerArgs.addAll("-Xlambdas=class", "-Xsam-conversions=class")
         }
     }
+    val bundlesStdlib = project.path == ":audio"
     configurations
         .matching { it.name.endsWith("RuntimeClasspath", ignoreCase = true) && !it.name.contains("test", ignoreCase = true) }
         .configureEach {
             resolutionStrategy.eachDependency {
-                check(!atakShips.matches(requested.group)) {
-                    "ATAK ships ${requested.group}:${requested.name}; declare it compileOnly"
+                val coordinates = "${requested.group}:${requested.name}:${requested.version}"
+                check(!atakShips.matches(requested.group) || (bundlesStdlib && coordinates in bundledStdlib)) {
+                    "ATAK ships $coordinates; declare it compileOnly"
                 }
             }
         }

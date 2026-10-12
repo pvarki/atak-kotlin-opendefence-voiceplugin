@@ -4,8 +4,11 @@ Push-to-talk voice for ATAK on the OpenDefence voice server (Murmur with the Dep
 is `VOICE-PLUGIN-PLAN.md` in the planning repo.
 
 - `:core` is plain Kotlin with no SDK: the Mumble protocol, TLS, identity and nets. Public CI builds and tests it.
+- `:audio` is the Android edge: audio, Bluetooth and PTT in the plugin APK's own process. It needs the Android SDK
+  but not the ATAK SDK, so public CI builds and tests it too.
 - `:app` is the ATAK edge. It needs the ATAK SDK, which may not be redistributed.
-- Every module compiles at ATAK's Kotlin level (2.2) and bundles nothing ATAK ships.
+- Every module compiles at ATAK's Kotlin level (2.2) and bundles nothing ATAK ships. The one exception is
+  `:audio`'s kotlin-stdlib 2.2.0, for the APK's own process, where ATAK's copy does not exist.
 
 ## Prerequisites
 
