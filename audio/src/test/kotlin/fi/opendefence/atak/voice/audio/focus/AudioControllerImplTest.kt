@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.focus
+
+import android.media.AudioManager
+import fi.opendefence.atak.voice.audio.ManualScheduler
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** AudioControllerImpl's orderly paths: one focus for both directions, full duplex, the speaker and the volume. */
+class AudioControllerImplTest {
+    private val scheduler = ManualScheduler()
+    private val audio = FakeAudio()
+    private var speakerRoute = false
+    private var suspends = 0
+    private val controller =
+        AudioControllerImpl(scheduler, audio.system, useSpeaker = { speakerRoute }, onSuspend = { suspends++ }, onFocusLost = {})
+
+    @Test
+    fun `denied focus leaves the controller idle and untouched`() {
+        audio.grant = false
+        assertFalse(controller.enterRx())
+        assertFalse(controller.enterTx())
+        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+    }
+
+    @Test
+    fun `a press within the cool-down finds focus still held and asks for nothing`() {
+        controller.enterRx()
+        controller.exitRx()
+        audio.grant = false // nothing may be asked for: focus was never given back
+        assertTrue(controller.enterTx())
+        assertEquals(1, audio.requests)
+        assertEquals(0, audio.abandons)
+        controller.exitTx()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertFalse(audio.holdsFocus)
+        assertEquals(1, audio.abandons)
+    }
+
+    @Test
+    fun `RX then TX is full duplex on one focus, and exitTx keeps playback's focus`() {
+        assertTrue(controller.enterRx())
+        assertTrue(controller.enterRx(), "idempotent")
+        assertTrue(controller.enterTx())
+        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        assertTrue(controller.enterTx(), "idempotent")
+        controller.exitTx()
+        assertEquals(AudioControllerImpl.State.RX, controller.state)
+        assertTrue(audio.holdsFocus, "playback still holds focus")
+        assertEquals(0, audio.abandons)
+        assertEquals(1, audio.requests, "one focus request for both directions")
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "playback still runs")
+        controller.exitTx() // nothing to drop in RX
+        assertEquals(AudioControllerImpl.State.RX, controller.state)
+    }
+
+    @Test
+    fun `TX then RX is full duplex too, and exitRx keeps transmit's focus, mode and SCO`() {
+        controller.enterTx()
+        assertTrue(controller.enterRx())
+        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        controller.exitRx()
+        assertEquals(AudioControllerImpl.State.TX, controller.state)
+        assertTrue(audio.holdsFocus)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        assertEquals(0, suspends, "SCO is untouched")
+        controller.exitRx() // nothing to drop in TX
+        controller.exitTx()
+        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertEquals(0, audio.abandons, "kept through the cool-down")
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertFalse(audio.holdsFocus, "given back once both directions ended and the cool-down passed")
+        assertEquals(1, audio.abandons)
+    }
+
+    @Test
+    fun `exitRx from RX gives focus back with the mode, after the cool-down`() {
+        controller.enterRx()
+        controller.exitRx()
+        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertTrue(audio.holdsFocus, "paused media must not resume into the voice-call route")
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        scheduler.advance(SCO_COOLDOWN_MS - 1)
+        assertEquals(0, audio.abandons)
+        scheduler.advance(1)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertFalse(audio.holdsFocus)
+        controller.exitRx() // already idle
+        assertEquals(1, audio.abandons)
+    }
+
+    @Test
+    fun `exitTx from TX restores after the cool-down`() {
+        controller.enterTx()
+        controller.exitTx()
+        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertEquals(0, suspends, "an orderly end never suspends SCO")
+    }
+
+    @Test
+    fun `returnToIdle from transmit suspends SCO and restores at once`() {
+        controller.enterRx()
+        controller.enterTx()
+        controller.returnToIdle()
+        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertEquals(1, suspends)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertEquals(1, audio.abandons)
+        controller.returnToIdle() // already idle
+        assertEquals(1, suspends)
+    }
+
+    @Test
+    fun `the speaker is selected for playback on the speaker route and given back only if still ours`() {
+        speakerRoute = true
+        controller.enterRx()
+        assertTrue(audio.speaker)
+        controller.returnToIdle()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertFalse(audio.speaker)
+
+        controller.enterRx()
+        audio.speaker = false // SCO took the communication device meanwhile
+        controller.returnToIdle()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(listOf(true, false, true), audio.speakerCalls, "SCO's selection is never cleared")
+    }
+
+    @Test
+    fun `no speaker selection off the speaker route or for transmit`() {
+        controller.enterTx()
+        controller.exitTx()
+        speakerRoute = false
+        controller.enterRx()
+        assertFalse(audio.speaker)
+    }
+
+    @Test
+    fun `a voice volume at its minimum is raised to the floor only, and restored`() {
+        controller.enterRx()
+        assertEquals(2, audio.volume, "20% of the maximum")
+        controller.exitRx()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(1, audio.volume)
+    }
+
+    @Test
+    fun `a volume the user raises after the floor survives the restore`() {
+        controller.enterRx()
+        assertEquals(2, audio.volume)
+        audio.volume = 5 // the user turns the quiet burst up
+        controller.exitRx()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(5, audio.volume)
+    }
+
+    @Test
+    fun `a volume the user set is left alone, during and after the burst`() {
+        audio.volume = 3
+        controller.enterRx()
+        assertEquals(3, audio.volume, "low, but the user's choice")
+        audio.volume = 4 // the user turns it up mid-burst
+        controller.enterTx()
+        controller.exitTx()
+        controller.exitRx()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(4, audio.volume, "the restore never overwrites it")
+    }
+
+    @Test
+    fun `shutdown restores at once`() {
+        controller.enterRx()
+        controller.shutdown()
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertEquals(0, scheduler.queued)
+    }
+}

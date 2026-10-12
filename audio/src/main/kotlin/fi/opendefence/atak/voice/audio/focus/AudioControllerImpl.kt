@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from TAK-XVoice app/src/main/java/com/atakmap/android/xv/audio/AudioControllerImpl.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
+package fi.opendefence.atak.voice.audio.focus
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.util.Log
+import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+/** A voice-call volume at its minimum is raised to this share of its maximum, and no further. */
+private const val VOICE_VOLUME_FLOOR_SHARE = 0.2
+
+/**
+ * The platform audio calls the controller makes, as functions: production binds them to AudioManager in
+ * [AudioControllerImpl.create], and the JVM tests record them. Focus is one request, asked for and given back as a
+ * whole.
+ */
+internal class SystemAudio(
+    val requestFocus: () -> Boolean,
+    val abandonFocus: () -> Unit,
+    val setMode: (Int) -> Unit,
+    val speakerOn: () -> Boolean,
+    val setSpeaker: (Boolean) -> Unit,
+    val voiceVolume: () -> Int,
+    val minVoiceVolume: () -> Int,
+    val maxVoiceVolume: () -> Int,
+    val setVoiceVolume: (Int) -> Unit,
+)
+
+/**
+ * Audio focus, the audio mode and the voice-call volume, with no Telecom. States: IDLE, RX, TX and RX_TX (full
+ * duplex). Two callers drive it: transmit (enterTx, exitTx) and playback (enterRx, exitRx). Runs on the audio
+ * thread, which [scheduler] is.
+ *
+ * One focus request is held while either direction runs: leaving IDLE asks for it, and it is given back only when
+ * both directions have ended, so ending one never takes focus from the other. Engaging sets MODE_IN_COMMUNICATION
+ * and raises a voice-call volume at its minimum to [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other
+ * volume alone; for playback it also selects the speaker when [useSpeaker] says the route
+ * is the speaker (otherwise a voice-communication stream plays on the earpiece). After an orderly end focus, the
+ * mode and the volume are kept for [SCO_COOLDOWN_MS] and then given back together, so a quick reply finds everything
+ * warm and paused media never resumes into the voice-call route in between. The restore puts the volume back only
+ * while it is still the raised one: a volume the user changed is left alone. The mode is restored with MODE_NORMAL,
+ * never a saved value: from Android 12 the mode is a request per process, and getMode() returns the mode owner's,
+ * which may be another app's, so setting a saved value back could leave this process in communication mode.
+ *
+ * [returnToIdle] (unbind, death, teardown) drops everything at once in every state, the cool-down included.
+ *
+ * A focus loss (a phone call, an alarm) restores at once, gives the request back and returns to IDLE: a restore that
+ * fired later would overwrite the call's own mode and volume. During transmit it also suspends SCO through
+ * [onSuspend]; during playback it stops the track through [onFocusLost]. The next enterRx or enterTx asks for focus
+ * again, which the platform refuses while the call lasts; no AUDIOFOCUS_GAIN is awaited, since a request given back
+ * never receives one. A loss that only asks to duck is ignored: the platform never ducks speech itself, and voice
+ * stays at full level to stay intelligible.
+ */
+internal class AudioControllerImpl(
+    private val scheduler: ScheduledExecutorService,
+    private val system: SystemAudio,
+    private val useSpeaker: () -> Boolean,
+    private val onSuspend: () -> Unit,
+    private val onFocusLost: () -> Unit,
+) : AudioController {
+    internal enum class State { IDLE, RX, TX, RX_TX }
+
+    internal var state = State.IDLE
+        private set
+
+    private var modeSet = false
+    private var savedVolume: Int? = null
+    private var raisedVolume: Int? = null
+    private var ownsSpeaker = false
+    private var restore: ScheduledFuture<*>? = null
+    private var cooling = false // IDLE after an orderly end, with focus still held until the restore
+
+    override fun enterRx(): Boolean {
+        when (state) {
+            State.RX, State.RX_TX -> {
+                return true
+            }
+
+            State.TX -> {
+                state = State.RX_TX // focus is already held
+            }
+
+            State.IDLE -> {
+                if (!cooling && !focus("playback")) return false
+                engage()
+                if (useSpeaker() && !system.speakerOn()) {
+                    system.setSpeaker(true)
+                    ownsSpeaker = true
+                }
+                state = State.RX
+            }
+        }
+        return true
+    }
+
+    override fun enterTx(): Boolean {
+        when (state) {
+            State.TX, State.RX_TX -> {
+                return true
+            }
+
+            State.RX -> {
+                engage() // focus is already held
+                state = State.RX_TX
+            }
+
+            State.IDLE -> {
+                if (!cooling && !focus("transmit")) return false
+                engage()
+                state = State.TX
+            }
+        }
+        return true
+    }
+
+    override fun exitTx() {
+        when (state) {
+            State.TX -> release()
+            State.RX_TX -> state = State.RX
+            State.IDLE, State.RX -> Unit // not transmitting
+        }
+    }
+
+    override fun exitRx() {
+        when (state) {
+            State.RX -> release()
+            State.RX_TX -> state = State.TX
+            State.IDLE, State.TX -> Unit // not playing
+        }
+    }
+
+    override fun returnToIdle() {
+        if (state != State.IDLE || cooling) dropNow()
+    }
+
+    override fun shutdown() = returnToIdle()
+
+    /** Focus changes, delivered on the audio thread. A duck request (CAN_DUCK) is no loss: voice plays on in full. */
+    internal fun onFocusChange(change: Int) {
+        val lost = change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        if (!lost || (state == State.IDLE && !cooling)) return
+        Log.i(TAG, "audio focus lost ($change): back to idle")
+        if (state == State.RX || state == State.RX_TX) onFocusLost()
+        dropNow()
+    }
+
+    /** An orderly end of the last direction: focus, the mode and the volume go together after the cool-down. */
+    private fun release() {
+        state = State.IDLE
+        cooling = true
+        cancelRestore()
+        restore = scheduler.schedule(Runnable { giveBack() }, SCO_COOLDOWN_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /** A focus loss or a teardown: SCO suspends if transmit ran, and everything is restored at once. */
+    private fun dropNow() {
+        if (state == State.TX || state == State.RX_TX) onSuspend()
+        restoreNow()
+        system.abandonFocus()
+        cooling = false
+        state = State.IDLE
+    }
+
+    /** The end of the cool-down: restores, then gives back the focus kept through it. */
+    private fun giveBack() {
+        restoreNow()
+        if (cooling) {
+            cooling = false
+            system.abandonFocus()
+        }
+    }
+
+    private fun focus(what: String): Boolean {
+        if (system.requestFocus()) return true
+        Log.w(TAG, "audio focus denied for $what")
+        return false
+    }
+
+    /**
+     * Saves the volume only when it raises it from the minimum (a muted stream reads below it). Focus is held from
+     * here on, so a pending give-back is cancelled.
+     */
+    private fun engage() {
+        cancelRestore()
+        cooling = false
+        modeSet = true
+        system.setMode(AudioManager.MODE_IN_COMMUNICATION)
+        if (savedVolume == null) {
+            val current = system.voiceVolume()
+            val min = system.minVoiceVolume()
+            val max = system.maxVoiceVolume()
+            val floor = maxOf(min + 1, (max * VOICE_VOLUME_FLOOR_SHARE).toInt()).coerceAtMost(max)
+            if (current <= min && floor > current) {
+                savedVolume = current
+                raisedVolume = floor
+                system.setVoiceVolume(floor)
+            }
+        }
+    }
+
+    private fun cancelRestore() {
+        restore?.cancel(false)
+        restore = null
+    }
+
+    private fun restoreNow() {
+        cancelRestore()
+        // Withdraws this process's request only: another app's communication mode stays its own.
+        if (modeSet) system.setMode(AudioManager.MODE_NORMAL)
+        modeSet = false
+        // Only our own speaker selection: SCO may have taken the communication device since.
+        if (ownsSpeaker && system.speakerOn()) system.setSpeaker(false)
+        ownsSpeaker = false
+        // Only while it is still the raised volume: one the user changed since stays.
+        val saved = savedVolume
+        if (saved != null && system.voiceVolume() == raisedVolume) system.setVoiceVolume(saved)
+        savedVolume = null
+        raisedVolume = null
+    }
+
+    companion object {
+        /**
+         * The controller on the platform's AudioManager. Focus changes reach it on [scheduler]. The one request is
+         * GAIN_TRANSIENT_EXCLUSIVE for voice communication: media apps pause rather than duck, so no music leaks
+         * into a Bluetooth headset's SCO link during a burst. AudioManager keys focus by the request's listener, so
+         * one request is also what the platform sees.
+         */
+        fun create(
+            context: Context,
+            scheduler: ScheduledExecutorService,
+            useSpeaker: () -> Boolean,
+            onSuspend: () -> Unit,
+            onFocusLost: () -> Unit,
+        ): AudioControllerImpl {
+            val am = checkNotNull(context.getSystemService(AudioManager::class.java))
+            lateinit var controller: AudioControllerImpl
+            val listener =
+                object : AudioManager.OnAudioFocusChangeListener {
+                    override fun onAudioFocusChange(focusChange: Int) {
+                        scheduler.execute { controller.onFocusChange(focusChange) }
+                    }
+                }
+
+            val request =
+                AudioFocusRequest
+                    .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(
+                        AudioAttributes
+                            .Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    ).setOnAudioFocusChangeListener(listener)
+                    .build()
+            val stream = AudioManager.STREAM_VOICE_CALL
+            controller =
+                AudioControllerImpl(
+                    scheduler = scheduler,
+                    system =
+                        SystemAudio(
+                            requestFocus = { am.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
+                            abandonFocus = { am.abandonAudioFocusRequest(request) },
+                            setMode = { am.mode = it },
+                            speakerOn = { am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
+                            setSpeaker = { on ->
+                                if (on) {
+                                    am.availableCommunicationDevices
+                                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                                        ?.let { am.setCommunicationDevice(it) }
+                                } else {
+                                    am.clearCommunicationDevice()
+                                }
+                            },
+                            voiceVolume = { am.getStreamVolume(stream) },
+                            minVoiceVolume = { am.getStreamMinVolume(stream) },
+                            maxVoiceVolume = { am.getStreamMaxVolume(stream) },
+                            setVoiceVolume = { volume ->
+                                try {
+                                    am.setStreamVolume(stream, volume, 0)
+                                } catch (e: SecurityException) {
+                                    Log.w(TAG, "voice-call volume not changed (Do Not Disturb)", e)
+                                }
+                            },
+                        ),
+                    useSpeaker = useSpeaker,
+                    onSuspend = onSuspend,
+                    onFocusLost = onFocusLost,
+                )
+            return controller
+        }
+    }
+}

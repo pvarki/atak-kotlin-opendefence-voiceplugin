@@ -55,7 +55,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  *   dropped, holding nothing, until [TRACK_IDLE_MS] of silence. One refusal or failure per burst, never one per frame.
  *
  * The parameters are the hardware: [schedule] runs a task on the playback thread after a delay and returns its
- * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link; [needsSco]
+ * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link (focus
+ * true is AudioController.enterRx, false is exitRx, which leaves a running transmit alone); [needsSco]
  * says the route is HFP-only Bluetooth; [open], [put] and [close] drive the track; [routedType] is the device the
  * track plays on and [retarget] re-applies the router's choice to it.
  *
