@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from TAK-XVoice app/src/main/java/com/atakmap/android/xv/audio/AudioCapture.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
+package fi.opendefence.atak.voice.audio.capture
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioRouting
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+
+// The fault codes of IVoiceListener (plan §2.4). S8's AIDL defines them; these carry the same values until then.
+internal const val FAULT_MIC_PERMISSION = 1
+internal const val FAULT_CAPTURE = 2
+
+private const val THREAD = "odvoice-capture"
+
+/** In-place restarts per capture: a route change cascade fits; past that the input path is wedged. */
+internal const val MAX_INPLACE_RESTARTS = 3
+
+/** Two checks without a frame, about 1.5 s, restart a record whose read stalled without a routing callback. */
+private const val STALL_CHECK_MS = 750L
+private const val STALL_STRIKES = 2
+
+/** A pause before reopening, so the platform finishes re-provisioning the input route. */
+private const val RESTART_SETTLE_MS = 50L
+
+private const val NO_DEVICE = -1
+
+/**
+ * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on
+ * the capture thread; [burst] and [running] are written by the audio thread.
+ */
+internal class CaptureLoop(
+    private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
+    private val onFault: (Int) -> Unit,
+) {
+    @Volatile var burst = 0
+
+    @Volatile var running = false
+
+    /** Frames delivered since the capture started, for the stall check. */
+    @Volatile var frames = 0L
+        private set
+
+    @Volatile private var restartRequested = false
+
+    /** Any thread: the next turn of the loop reopens the record instead of reading. */
+    fun requestRestart() {
+        restartRequested = true
+    }
+
+    /**
+     * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for. A failed read, or a
+     * requested restart, calls [reopen] in place, at most [MAX_INPLACE_RESTARTS] times; [reopen] reports its own
+     * failure. Returns true when the loop gave up on its own, with [running] cleared and the fault reported.
+     */
+    fun pump(
+        read: (ShortArray) -> Int,
+        reopen: () -> Boolean,
+    ): Boolean {
+        frames = 0
+        restartRequested = false
+        var restarts = 0
+        while (running) {
+            val frame = ShortArray(FRAME_SAMPLES) // a short read leaves the rest silent
+            val n =
+                try {
+                    read(frame)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "capture read failed", e)
+                    -1
+                }
+            if (!running) break
+            if (n > 0 && !restartRequested) {
+                frames++
+                onFrame(burst, frame)
+                continue
+            }
+            restartRequested = false
+            if (restarts++ == MAX_INPLACE_RESTARTS) {
+                Log.e(TAG, "capture input keeps failing after $MAX_INPLACE_RESTARTS restarts")
+                running = false
+                onFault(FAULT_CAPTURE)
+                return true
+            }
+            if (!reopen()) {
+                running = false
+                return true
+            }
+        }
+        return false
+    }
+}
+
+/**
+ * Microphone capture for one press at a time: [FRAME_SAMPLES] frames of 48 kHz mono PCM from AudioRecord on its
+ * own thread, each tagged with the press's burst. Faults go to [onFault]. Called from the audio thread.
+ *
+ * VOICE_COMMUNICATION brings the platform's voice processing (echo cancelling, noise suppression, gain); nothing is
+ * layered on top. The platform can invalidate a running record when the input route changes (SCO up or down, a
+ * wired attach), so a routing listener and a stall check reopen the record in place, at most
+ * [MAX_INPLACE_RESTARTS] times. The restart runs on the capture thread, so no read ever sees the record swapped.
+ */
+internal class AudioCapture(
+    private val context: Context,
+    private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
+    private val onFault: (Int) -> Unit,
+) {
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * One capture from start to stop, with its own loop, record and watchers. A stopped run's thread can still be
+     * finishing a read, and it never touches the next run's record.
+     */
+    private inner class Run {
+        val loop = CaptureLoop(onFrame, onFault)
+
+        @Volatile var record: AudioRecord? = null
+
+        // Written on the main thread only.
+        private var routedId = NO_DEVICE
+        private var routeResolved = false
+        private var stallFrames = -1L
+        private var stallStrikes = 0
+
+        val routing =
+            object : AudioRouting.OnRoutingChangedListener {
+                override fun onRoutingChanged(router: AudioRouting) {
+                    if (!loop.running) return
+                    val id = router.routedDevice?.id ?: NO_DEVICE
+                    if (id == routedId) return
+                    val firstSettle = !routeResolved && routedId == NO_DEVICE && id != NO_DEVICE
+                    routedId = id
+                    if (id != NO_DEVICE) routeResolved = true
+                    // The route settling after start is no change; an unresolved route waits for the next one.
+                    if (firstSettle || id == NO_DEVICE) return
+                    Log.w(TAG, "capture input route changed: reopening the record")
+                    restart()
+                }
+            }
+
+        val stallCheck =
+            object : Runnable {
+                override fun run() {
+                    if (!loop.running) return
+                    val frames = loop.frames
+                    if (frames == stallFrames) {
+                        if (++stallStrikes >= STALL_STRIKES) {
+                            Log.w(TAG, "capture read stalled at frame $frames: reopening the record")
+                            stallStrikes = 0
+                            restart()
+                        }
+                    } else {
+                        stallStrikes = 0
+                    }
+                    stallFrames = frames
+                    main.postDelayed(this, STALL_CHECK_MS)
+                }
+            }
+
+        /** Main thread: a fresh record starts with a fresh route and a fresh stall count. */
+        fun resetWatch(r: AudioRecord) {
+            routedId = r.routedDevice?.id ?: NO_DEVICE
+            routeResolved = routedId != NO_DEVICE
+            stallFrames = -1
+            stallStrikes = 0
+            main.removeCallbacks(stallCheck)
+            main.postDelayed(stallCheck, STALL_CHECK_MS)
+        }
+
+        /** Any thread: stopping the record unblocks the read, and the loop reopens it. */
+        fun restart() {
+            loop.requestRestart()
+            try {
+                record?.stop()
+            } catch (_: IllegalStateException) {
+                // Already stopped: the loop reopens it anyway.
+            }
+        }
+
+        fun read(frame: ShortArray): Int = record?.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING) ?: -1
+    }
+
+    @Volatile private var run: Run? = null
+
+    /** The live record's audio session, or 0. Playback joins it so the echo canceller sees what is played. */
+    val sessionId: Int
+        get() = run?.record?.audioSessionId ?: 0
+
+    /** Starts capture tagged with [burst]; while already running, later frames carry the new burst. */
+    fun start(burst: Int) {
+        run?.loop?.let {
+            if (it.running) {
+                it.burst = burst
+                return
+            }
+        }
+        val r = Run()
+        r.loop.burst = burst
+        r.loop.running = true
+        val record = open(r) ?: return
+        r.record = record
+        run = r
+        if (!begin(r, record)) {
+            stop()
+            return
+        }
+        Thread({
+            if (r.loop.pump(r::read) { reopen(r) }) teardown(r)
+        }, THREAD).start()
+    }
+
+    /** Releasing the record unblocks the read, and the capture thread ends. */
+    fun stop() {
+        val r = run ?: return
+        run = null
+        r.loop.running = false
+        teardown(r)
+    }
+
+    private fun teardown(r: Run) {
+        val record = r.record ?: return
+        r.record = null
+        main.removeCallbacks(r.stallCheck)
+        record.removeOnRoutingChangedListener(r.routing)
+        release(record)
+    }
+
+    /**
+     * Faults are reported only while [r] still runs: a stop() racing a restart is no fault. The permission is
+     * checked first: without it build() throws UnsupportedOperationException, the same as for a refused format.
+     */
+    private fun open(r: Run): AudioRecord? {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "microphone refused: no RECORD_AUDIO")
+            fault(r, FAULT_MIC_PERMISSION)
+            return null
+        }
+        val record =
+            try {
+                build(
+                    AudioRecord
+                        .Builder()
+                        .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                        .setAudioFormat(
+                            AudioFormat
+                                .Builder()
+                                .setSampleRate(SAMPLE_RATE_HZ)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                                .build(),
+                        ).setBufferSizeInBytes(bufferBytes()),
+                )
+            } catch (e: UnsupportedOperationException) {
+                Log.e(TAG, "AudioRecord refused the format", e)
+                fault(r, FAULT_CAPTURE)
+                return null
+            }
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            Log.e(TAG, "AudioRecord did not initialise (state=${record.state})")
+            record.release()
+            fault(r, FAULT_CAPTURE)
+            return null
+        }
+        preferScoInput(record)
+        return record
+    }
+
+    // TODO: drop this suppression once the manifest declares RECORD_AUDIO. open() checks the grant before it calls
+    // this, and reports a missing one as FAULT_MIC_PERMISSION.
+    @SuppressLint("MissingPermission")
+    private fun build(builder: AudioRecord.Builder): AudioRecord = builder.build()
+
+    private fun begin(
+        r: Run,
+        record: AudioRecord,
+    ): Boolean {
+        try {
+            record.startRecording()
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "AudioRecord did not start", e)
+            fault(r, FAULT_CAPTURE)
+            return false
+        }
+        record.addOnRoutingChangedListener(r.routing, main)
+        main.post { r.resetWatch(record) }
+        Log.i(TAG, "capture started, input type ${record.routedDevice?.type}")
+        return true
+    }
+
+    private fun fault(
+        r: Run,
+        code: Int,
+    ) {
+        if (!r.loop.running) return
+        r.loop.running = false
+        onFault(code)
+    }
+
+    /** On the capture thread: releases the dead record and opens a fresh one. A stop() can land at any step. */
+    private fun reopen(r: Run): Boolean {
+        teardown(r)
+        SystemClock.sleep(RESTART_SETTLE_MS)
+        if (!r.loop.running) return false
+        val fresh = open(r) ?: return false
+        r.record = fresh
+        if (!begin(r, fresh) || !r.loop.running) {
+            // A failed start, or a stop() that cleared the run while the fresh record started: release it here.
+            teardown(r)
+            return false
+        }
+        Log.i(TAG, "capture reopened in place")
+        return true
+    }
+
+    /** Bluetooth SCO is the only Bluetooth input; otherwise the platform picks the built-in or wired microphone. */
+    private fun preferScoInput(record: AudioRecord) {
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }?.let {
+            record.preferredDevice = it
+        }
+    }
+
+    private fun release(record: AudioRecord) {
+        try {
+            record.stop()
+        } catch (_: IllegalStateException) {
+            // Never started or already stopped.
+        }
+        record.release()
+    }
+
+    private fun bufferBytes(): Int =
+        AudioRecord
+            .getMinBufferSize(SAMPLE_RATE_HZ, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            .coerceAtLeast(FRAME_SAMPLES * Short.SIZE_BYTES * 8)
+}
