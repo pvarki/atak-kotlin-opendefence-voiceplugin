@@ -72,6 +72,18 @@ dependencies {
     // The instrumented test APK only: never on a runtime classpath of :audio or :app (B5, N16).
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    // The one test-only exception to :audio not depending on :core (plan §2.2): the on-device TLS trust cases drive
+    // :core's VoiceClient against its test fixtures (FakeMurmur, TestCa) on Conscrypt. Never on a runtime classpath.
+    androidTestImplementation(testFixtures(project(":core")))
+}
+
+// The test APK only: the three BouncyCastle jars of :core's test fixtures each carry the same licence file.
+androidComponents.onVariants { variant ->
+    variant.androidTest
+        ?.packaging
+        ?.resources
+        ?.excludes
+        ?.add("META-INF/LICENSE.md")
 }
 
 // Coverage floors in whole percent, fail-closed: plan §8.4 aims at 65%, and N16 measures :audio first. They hold
