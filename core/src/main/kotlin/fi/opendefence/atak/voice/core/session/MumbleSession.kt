@@ -77,6 +77,9 @@ internal class MumbleSession(
     @Volatile
     private var out: OutputStream? = null
 
+    // Our session id from ServerSync; read and written on the session thread only.
+    private var ourSession: Int? = null
+
     /** The session thread; tests join it. */
     internal val thread = Thread(::run, THREAD).apply { isDaemon = true }
 
@@ -140,7 +143,7 @@ internal class MumbleSession(
             } finally {
                 socket.closeQuietly()
             }
-        if (!closed.get()) post(ended)
+        if (ended != null && !closed.get()) post(ended)
     }
 
     private fun connect(socket: Socket): SSLSocket {
@@ -156,7 +159,8 @@ internal class MumbleSession(
         return tls
     }
 
-    private fun readLoop(tls: SSLSocket): Nothing {
+    // Reads until the server rejects or removes us (the returned end) or the link fails (an exception).
+    private fun readLoop(tls: SSLSocket): Event.Ended {
         val input = DataInputStream(tls.inputStream.buffered())
         val header = ByteArray(MumbleMessageType.HEADER_BYTES)
         while (true) {
@@ -165,50 +169,67 @@ internal class MumbleSession(
             if (h.length > FRAME_CAP_BYTES) throw FrameTooLarge(h.length)
             val body = ByteArray(h.length.toInt())
             input.readFully(body)
-            dispatch(h.type, body)
+            dispatch(h.type, body)?.let { return it }
         }
     }
 
     private fun dispatch(
         type: Int,
         body: ByteArray,
-    ) {
+    ): Event.Ended? {
         val message: MessageLite =
             try {
                 when (type) {
                     MumbleMessageType.SERVER_SYNC -> return synced(Mumble.ServerSync.parseFrom(body))
                     MumbleMessageType.UDP_TUNNEL -> return voice(body)
+                    MumbleMessageType.REJECT -> return rejected(Mumble.Reject.parseFrom(body))
+                    MumbleMessageType.USER_REMOVE -> return removed(Mumble.UserRemove.parseFrom(body))
                     MumbleMessageType.CHANNEL_STATE -> Mumble.ChannelState.parseFrom(body)
                     MumbleMessageType.CHANNEL_REMOVE -> Mumble.ChannelRemove.parseFrom(body)
                     MumbleMessageType.USER_STATE -> Mumble.UserState.parseFrom(body)
-                    MumbleMessageType.USER_REMOVE -> Mumble.UserRemove.parseFrom(body)
                     MumbleMessageType.PERMISSION_QUERY -> Mumble.PermissionQuery.parseFrom(body)
                     MumbleMessageType.PERMISSION_DENIED -> Mumble.PermissionDenied.parseFrom(body)
-                    else -> return // Version, Ping replies, CryptSetup, chat and the rest carry nothing v1 uses
+                    else -> return null // Version, Ping replies, CryptSetup, chat and the rest carry nothing v1 uses
                 }
             } catch (_: InvalidProtocolBufferException) {
                 log.warning("dropped a malformed frame of type $type")
-                return
+                return null
             }
         post(Event.Message(type, message))
+        return null
     }
 
-    private fun synced(sync: Mumble.ServerSync) {
+    private fun synced(sync: Mumble.ServerSync): Event.Ended? {
         // Logged, not obeyed (N14): the encoder runs at a fixed rate, and E1 owns the server's value.
         if (sync.hasMaxBandwidth() && sync.maxBandwidth < MIN_BANDWIDTH) {
             log.warning("server max_bandwidth ${sync.maxBandwidth} is below $MIN_BANDWIDTH")
         }
+        ourSession = sync.session
         post(Event.Synced(sync.session))
+        return null
     }
 
-    private fun voice(body: ByteArray) {
+    // A Reject goes straight to its Refusal (plan §3.1): no MumbleFailures table.
+    private fun rejected(reject: Mumble.Reject): Event.Ended =
+        Event.Ended(Refusals.of(reject.type), reject.reason.takeIf { reject.hasReason() }?.let(Refusals::clean))
+
+    // Our own removal is a kick and ends the session; anyone else's is a message for the nets.
+    private fun removed(remove: Mumble.UserRemove): Event.Ended? {
+        if (ourSession != null && remove.session == ourSession) {
+            val reason = remove.reason.takeIf { remove.hasReason() }
+            return Event.Ended(Refusals.kicked(), reason?.let(Refusals::clean))
+        }
+        post(Event.Message(MumbleMessageType.USER_REMOVE, remove))
+        return null
+    }
+
+    private fun voice(body: ByteArray): Event.Ended? {
         MumbleVoicePacket.parse(body)?.let { post(Event.Voice(it)) } // a malformed packet is dropped
+        return null
     }
 
-    private fun lost(e: IOException): Event.Ended {
-        if (!closed.get()) log.warning("link lost: ${e.javaClass.simpleName}: ${e.message}")
-        return Event.Ended(Refusal.LINK_LOST, null)
-    }
+    // After our own close() nothing is classified, so a closed session writes no AUDIT or WARNING line.
+    private fun lost(e: IOException): Event.Ended? = if (closed.get()) null else Event.Ended(Refusals.classify(e), null)
 
     companion object {
         const val THREAD = "odvoice-session"
