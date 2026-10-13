@@ -99,12 +99,12 @@ repos:
         stages: [pre-commit]
         entry: 'mavenLocal\(|jitpack\.io|\+"|latest\.(release|integration)|-SNAPSHOT|apply\s*\(\s*from|(?<!classpath\()\bfiles\(|fileTree\('
         files: '\.kts$|^gradle/libs\.versions\.toml$'
-      # One trust-all line must not hide in a large generated diff, even split across lines.
+      # One trust-all or PGP-trust line must not hide in a large generated diff, even split across lines.
       - id: gradle-verification-strict
         name: Dependency verification stays strict
         language: pygrep
         stages: [pre-commit]
-        entry: '<trust\s(?!file="\.\*-(javadoc|sources)\[\.\]jar" regex="true"/>)|<verify-metadata>\s*false|org\.gradle\.dependency\.verification'
+        entry: '<trust\s(?!file="\.\*-(javadoc|sources)\[\.\]jar" regex="true"/>)|<verify-metadata>\s*false|<verify-signatures>\s*true|<trusted-key\b|org\.gradle\.dependency\.verification'
         args: [--multiline]
         files: '^gradle/verification-metadata\.xml$|^gradle\.properties$'
       # wrapper-validation checks the jar only, never the distribution.
@@ -120,8 +120,8 @@ repos:
         name: No SDK files, keys or build outputs
         language: fail
         stages: [pre-commit]
-        entry: "SDK files and documents, keystores, jars, APKs, native code and local.properties must not be committed"
-        files: '\.(jar|aar|apk|aab|dex|so|jks|keystore|p12|pfx|pdf|odt|zip)$|(^|/)(android_keystore|mapping\.txt|proguard-release-keep\.txt|preferences\.txt|broadcastlist\.txt|dependencies\.txt|local\.properties|android-formatting\.(xml|prefs))$'
+        entry: "SDK files and documents, keystores, jars, class files, APKs, native code and local.properties must not be committed"
+        files: '\.(?i:jar|aar|apk|aab|dex|class|so|jks|keystore|p12|pfx|pdf|odt|zip)$|(^|/)(android_keystore|mapping\.txt|proguard-release-keep\.txt|preferences\.txt|broadcastlist\.txt|dependencies\.txt|local\.properties|android-formatting\.(xml|prefs))$'
         exclude: '^gradle/wrapper/gradle-wrapper\.jar$'
       # This is a Kotlin template: Java sources would escape kotlin-forbidden-apis.
       - id: no-java-sources
@@ -130,13 +130,13 @@ repos:
         stages: [pre-commit]
         entry: "Sources are .kt only: .java files escape the kotlin-forbidden-apis fence"
         files: '\.java$'
-      # Plugin code runs inside ATAK's process: no process execution, dynamic code, reflection, custom trust
-      # or HTML rendering. See AGENTS.md.
+      # Plugin code runs inside ATAK's process. This catches the usual spellings of process execution, dynamic
+      # code, reflection (Kotlin property forms too), custom trust and HTML rendering; review covers the rest.
       - id: kotlin-forbidden-apis
         name: Kotlin uses no forbidden APIs
         language: pygrep
         stages: [pre-commit]
-        entry: 'ProcessBuilder|ProcessHandle|\bRuntime\b|System\.load|\w*ClassLoader\b|loadClass|Class(\.|::)forName|ServiceLoader|MethodHandles|\bget(Declared)?(Method|Field|Constructor)s?\b|setAccessible|java\.lang\.reflect|kotlin\.reflect|X509(Extended)?TrustManager|(?i:hostnameVerifier)|SSLContext\.getDefault|SSLSocketFactory\.getDefault|SSLCertificateSocketFactory|AndroidCAStore|WebView|Html\.fromHtml|defineClass|\bUnsafe\b'
+        entry: 'ProcessBuilder|ProcessHandle|\bRuntime\b|System\.load|\w*ClassLoader\b|loadClass|Class(\.|::)forName|ServiceLoader|MethodHandles|\bget(Declared)?(Method|Field|Constructor)s?\b|setAccessible|java\.lang\.reflect|kotlin\.reflect|X509(Extended)?TrustManager|(?i:hostnameVerifier)|SSLContext\.getDefault|SSLSocketFactory\.getDefault|SSLCertificateSocketFactory|AndroidCAStore|WebView|Html\.fromHtml|defineClass|\bUnsafe\b|\.(declared(Methods|Fields|Constructors)|methods|fields|constructors)\b|\b(isAccessible|trySetAccessible)\b'
         files: '\.kt$'
       # SDK material in build/ must never leave through artifacts or caches; no pwn-request shapes; images by digest.
       - id: ci-sealed
