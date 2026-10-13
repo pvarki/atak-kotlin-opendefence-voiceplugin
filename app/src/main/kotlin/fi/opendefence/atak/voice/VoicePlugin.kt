@@ -39,11 +39,17 @@ internal const val TAG = "ODVoice"
  * The plugin's composition root (root A, plan §11.2). ATAK creates it from assets/plugin.xml; whatever onStart
  * registers, onStop unregisters (plan §11.5 f).
  *
- * It builds one voice client per TAK server (host and port) on the `odvoice-core` scheduler, and a new one when
- * the server changes (plan §11.5 g). The client reads the identity inside its dial supplier before every dial, so
- * no field here holds a key or a Dial (J1). Every field belongs to ATAK's main thread, which runs the start and
- * stop work, the toolbar and pane, and the posted server, network and state updates, so disconnect() never runs
- * on the core thread.
+ * It binds the voice service by signer ([PlantClient]) and, once the service attached, builds one voice client
+ * per TAK server (host and port) on the `odvoice-core` scheduler, and a new one when the server changes (plan
+ * §11.5 a, g). The client reads the identity inside its dial supplier before every dial, so no field here holds
+ * a key or a Dial (J1). Incoming voice goes to the service, the service's frames to the client. The client's
+ * canSpeak reaches the service only from `odvoice-core` ([CanTalkMirror]), so the service always ends on the
+ * newest value, and the last value goes again after every (re)attach (plan §11.3).
+ *
+ * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
+ * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
+ * [plant] are also read from other threads, so they are volatile. Main sets [canTalk] in the start work, before the
+ * core thread exists; from then on only the core thread uses it.
  * ATAK may call onStart and onStop from its PluginScannerThread, so both hand their work to main themselves. The
  * start and stop work catch every Throwable there, as ATAK's loader does around onStart: a plugin that fails to
  * start must not take ATAK down. For the same reason every posted task and every callback runs [guarded].
@@ -59,13 +65,19 @@ class VoicePlugin(
     private val main = Handler(Looper.getMainLooper())
     private var pane: Pane? = null
     private var statusView: TextView? = null
-    private var status = ""
+    private var voiceStatus = ""
+    private var audio = PlantLink.UNBOUND
 
     // Built in onStart, torn down in onStop.
     private var scheduler: ScheduledExecutorService? = null
     private var watcher: NetworkAvailabilityWatcher? = null
-    private var client: VoiceClient? = null
+
+    @Volatile private var plant: PlantClient? = null
+
+    @Volatile private var client: VoiceClient? = null
     private var server: TakServer? = null // the one the client was built for
+    private var attached = false // the service attached since onStart: the client may dial (plan §11.5 a)
+    private lateinit var canTalk: CanTalkMirror
 
     private val toolbarItem =
         ToolbarItem
@@ -96,6 +108,7 @@ class VoicePlugin(
             override fun run() {
                 try {
                     ui?.addToolbarItem(toolbarItem)
+                    canTalk = CanTalkMirror { plant?.setCanTalk(it) } // before the core thread exists
                     scheduler =
                         Executors.newSingleThreadScheduledExecutor(
                             object : ThreadFactory {
@@ -103,12 +116,24 @@ class VoicePlugin(
                             },
                         )
                     // ATAK's own context: Android checks the caller's package against ATAK's UID.
-                    watcher =
-                        MapView.getMapView()?.context?.let { atak ->
-                            NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
-                        }
+                    val atak = checkNotNull(MapView.getMapView()?.context) { "no ATAK context" }
+                    watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
-                    rebuild(AtakIdentity.server())
+                    render()
+                    // The voice client follows once the service attached (plantLinked).
+                    plant =
+                        PlantClient
+                            .create(
+                                atak = atak,
+                                pkg = context.packageName,
+                                pins = BuildConfig.SERVICE_SIGNERS_SHA256,
+                                post = { main.post(it) },
+                                onLink = ::plantLinked,
+                                onTx = { opus, last -> client?.sendVoice(opus, last) },
+                                onPtt = {},
+                                onDevice = { _, _, _ -> },
+                                onFault = {},
+                            ).also { it.bind() }
                     Log.i(TAG, "started")
                 } catch (e: Throwable) {
                     // The type only: a message may carry identity details.
@@ -121,7 +146,8 @@ class VoicePlugin(
     private val stop =
         object : Runnable {
             override fun run() {
-                // Each step runs guarded: one that throws must not leave the client connected or the core running.
+                // Each step runs guarded: one that throws must not leave the client connected, the core running or
+                // the service bound.
                 // 1. No more host, network or pane events.
                 guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
                 main.removeCallbacks(readHost)
@@ -130,8 +156,17 @@ class VoicePlugin(
                 guarded("stop toolbar") { ui?.removeToolbarItem(toolbarItem) }
                 // 2. The client publishes CLOSED and runs no callback once this returns.
                 guarded("stop client") { client?.disconnect() }
-                // Last, the core thread.
-                guarded("stop core") { scheduler?.shutdownNow() }
+                // 3. The core thread, before the service hears the last can-talk: a can-talk that the core still had
+                // queued (a re-attach's re-send) must not land after the false below.
+                guarded("stop core") { scheduler?.let(::drain) }
+                // 4. The service may stay up for another client, and its onUnbind runs only once every client has
+                // gone (plan §11.5 f): can-talk false first, then the unbind.
+                plant?.let { p ->
+                    guarded("stop can-talk") { p.setCanTalk(false) }
+                    guarded("stop ptt device") { p.selectPtt(null) }
+                    guarded("stop ptt scan") { p.scanPtt(false) }
+                    guarded("stop unbind") { p.unbind() }
+                }
                 // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
                 watcher = null
                 pane = null
@@ -139,7 +174,10 @@ class VoicePlugin(
                 client = null
                 server = null
                 scheduler = null
-                status = ""
+                plant = null
+                attached = false
+                audio = PlantLink.UNBOUND
+                voiceStatus = ""
                 Log.i(TAG, "stopped")
             }
         }
@@ -183,19 +221,53 @@ class VoicePlugin(
         }
     }
 
+    // Stops the core thread and waits up to DRAIN_MS for its last task; an interrupt still lets the teardown go on.
+    private fun drain(core: ScheduledExecutorService) {
+        core.shutdownNow()
+        try {
+            if (!core.awaitTermination(VoiceClient.DRAIN_MS, TimeUnit.MILLISECONDS)) Log.w(TAG, "the core thread is still busy")
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
     private fun hostMayHaveChanged() {
         main.removeCallbacks(readHost)
         main.post(readHost)
     }
 
+    // The service's state, on main. Each (re)attach re-sends can-talk from the core; the first one lets the voice
+    // client dial. A refusal or an untrusted signer holds until the plugin reloads: with no audio there is no voice
+    // session either (plan §11.5 a), so the client goes and none dials again.
+    private fun plantLinked(link: PlantLink) {
+        audio = link
+        when (link) {
+            PlantLink.ATTACHED -> {
+                scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
+                if (!attached) {
+                    attached = true
+                    rebuild(AtakIdentity.server())
+                }
+            }
+
+            PlantLink.REFUSED, PlantLink.UNTRUSTED -> {
+                attached = false
+                dropClient()
+                voiceStatus = ""
+            }
+
+            PlantLink.UNBOUND -> {} // BIND_AUTO_CREATE brings a restarted service back
+        }
+        render()
+    }
+
     // One client per TAK server: the same host and port keep their client, any change replaces it (plan §11.5 g).
-    // The port counts because ATAK keys the identity by it (AtakIdentity.read).
+    // The port counts because ATAK keys the identity by it (AtakIdentity.read). Nothing dials before the service
+    // attached: without it there is no audio either way.
     private fun rebuild(next: TakServer?) {
-        val old = client
-        if (old != null && server == next) return
-        client = null
-        server = null
-        old?.disconnect()
+        if (!attached) return
+        if (client != null && server == next) return
+        dropClient()
         val core = scheduler ?: return
         if (next == null) {
             show(context.getString(R.string.status_no_tak_server))
@@ -205,18 +277,45 @@ class VoicePlugin(
         val created = VoiceClient(dial = { AtakIdentity.load(next) }, next.host, VoiceClient.PORT, core)
         // Runs on odvoice-core; the pane is main's. A state from a replaced client is dropped there.
         created.onState = { state ->
-            guarded("voice state") { main.post(guardedTask("voice state") { if (client === created) show(statusOf(state)) }) }
+            guarded("voice state") {
+                canTalk.mirror(state.canSpeak)
+                main.post(guardedTask("voice state") { if (client === created) show(statusOf(state)) })
+            }
         }
+        created.onVoice = { session, opus, last -> guarded("voice frame") { plant?.play(session, opus, last) } }
         client = created
         server = next
         created.connect()
     }
 
-    // Plain text only (plan P7); server text arrives cleaned by the core.
-    private fun show(text: String) {
-        status = text
-        statusView?.setText(text)
+    // Main: the current client goes. A client that could not drain published no last state: the service still
+    // needs to hear false.
+    private fun dropClient() {
+        val old = client ?: return
+        client = null
+        server = null
+        old.disconnect()
+        scheduler?.execute(guardedTask("can-talk") { canTalk.mirror(false) })
     }
+
+    private fun show(text: String) {
+        voiceStatus = text
+        render()
+    }
+
+    // Plain text only (plan P7); server text arrives cleaned by the core.
+    private fun render() {
+        statusView?.setText(listOfNotNull(voiceStatus.ifEmpty { null }, audioStatus()).joinToString("\n"))
+    }
+
+    // The service's state as the user sees it (plan §11.6); nothing while attached.
+    private fun audioStatus(): String? =
+        when (audio) {
+            PlantLink.ATTACHED -> null
+            PlantLink.UNBOUND -> context.getString(R.string.audio_unbound)
+            PlantLink.UNTRUSTED -> context.getString(R.string.audio_untrusted)
+            PlantLink.REFUSED -> context.getString(R.string.audio_refused)
+        }
 
     private fun statusOf(state: VoiceState): String =
         when (state.link) {
@@ -249,8 +348,8 @@ class VoicePlugin(
         val shown =
             pane ?: run {
                 val view = PluginLayoutInflater.inflate(context, R.layout.pane, null) as TextView
-                view.setText(status)
                 statusView = view
+                render()
                 PaneBuilder(view)
                     .setMetaValue(Pane.RELATIVE_LOCATION, Pane.Location.Default)
                     .setMetaValue(Pane.PREFERRED_WIDTH_RATIO, 0.5)
@@ -262,7 +361,28 @@ class VoicePlugin(
     }
 
     private companion object {
-        // VoiceClient.disconnect waits up to its DRAIN_MS (1 s) for the core; main may be busy before it gets here.
-        const val STOP_WAIT_MS = 2_000L
+        // VoiceClient.disconnect and the core's shutdown each wait up to DRAIN_MS (1 s); main may be busy before
+        // it gets here.
+        const val STOP_WAIT_MS = 3_000L
     }
+}
+
+/**
+ * Root A's copy of the voice client's canSpeak for the service (plan §11.3). Only `odvoice-core` calls it, so the
+ * service always ends on the newest value. The service starts every attach with can-talk false.
+ */
+internal class CanTalkMirror(
+    private val send: (Boolean) -> Unit,
+) {
+    private var last = false
+
+    /** A new state's canSpeak: sent when it changed. */
+    fun mirror(canSpeak: Boolean) {
+        if (canSpeak == last) return
+        last = canSpeak
+        send(canSpeak)
+    }
+
+    /** After every (re)attach: the last value again. */
+    fun resend() = send(last)
 }

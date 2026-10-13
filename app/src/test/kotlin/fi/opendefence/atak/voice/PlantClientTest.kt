@@ -270,6 +270,47 @@ class PlantClientTest {
     }
 
     @Test
+    fun `root A re-sends the last can-talk after every re-attach`() {
+        lateinit var client: PlantClient
+        val mirror = CanTalkMirror { client.setCanTalk(it) }
+        client =
+            PlantClient(
+                pkg = PKG,
+                pins = listOf(PlantClient.sha256Of(SDK_KEY)),
+                signedBy = { _, _ -> true },
+                bindService = { c ->
+                    connection = c
+                    true
+                },
+                unbindService = { connection = null },
+                post = { main.addLast(it) },
+                onLink = { if (it == PlantLink.ATTACHED) mirror.resend() }, // root A posts this to odvoice-core
+                onTx = { _, _ -> },
+                onPtt = {},
+                onDevice = { _, _, _ -> },
+                onFault = {},
+                wrap = { it },
+            )
+        client.bind()
+        val first = FakePlant()
+        client.connect(first)
+        mirror.mirror(true)
+        mirror.mirror(true) // unchanged: not sent again
+        assertEquals(listOf("attach", "canTalk false", "canTalk true"), first.calls)
+
+        assertNotNull(connection).onServiceDisconnected(null) // the APK process died
+        val second = FakePlant()
+        client.connect(second)
+        assertEquals(listOf("attach", "canTalk true"), second.calls)
+
+        mirror.mirror(false)
+        assertNotNull(connection).onServiceDisconnected(null)
+        val third = FakePlant()
+        client.connect(third)
+        assertEquals(listOf("attach", "canTalk false"), third.calls)
+    }
+
+    @Test
     fun `debug pins exactly the SDK development key, release pins nothing`() {
         val pins = BuildConfig.SERVICE_SIGNERS_SHA256.map(PlantClient::sha256Of)
         if (BuildConfig.DEBUG) {

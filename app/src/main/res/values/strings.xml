@@ -17,4 +17,8 @@
     <string name="refused_not_ready">Voice server not ready</string>
     <string name="refused_full">Voice server full</string>
     <string name="refused_other">Voice server refused</string>
+    <!-- The voice service, in the plugin APK's own process (plan §11.6). -->
+    <string name="audio_unbound">Audio service not running; PTT does nothing</string>
+    <string name="audio_untrusted">Audio service not trusted</string>
+    <string name="audio_refused">Audio service refused</string>
 </resources>
