@@ -14,6 +14,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
 
@@ -22,6 +24,9 @@ internal const val REFUSED_WARN_EVERY_MS = 10_000L
 
 /** The BLE PTT's input id (plan §11.2): the APK's own, so the binder, which takes only screen and key, never sends it. */
 internal const val INPUT_GATT = "gatt"
+
+/** An arm token's length: 128 random bits, new for every attach. */
+private const val ARM_TOKEN_BYTES = 16
 
 /** A Bluetooth address as the platform writes it, the only form selectPtt accepts. */
 private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
@@ -60,11 +65,15 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * in a live ATAK throws it too, and drops only that call. Listener calls run inside TxController's methods, so such
  * a death is posted and torn down after the method returns, never in the middle of it.
  *
- * [ensureForeground] runs at attach and on a press while not in the foreground (TxController calls it): with no
- * listener attached it starts nothing; without RECORD_AUDIO it reports FAULT_MIC_PERMISSION and starts nothing;
- * otherwise [startForeground] starts the microphone type (VoiceService adds connected-device) and says whether it
- * did. A refusal reports FAULT_NOT_FOREGROUND (the APK may not start a microphone foreground service now), or
- * FAULT_MIC_PERMISSION if the grant is gone by then.
+ * Foreground (plan §11.4): only an arm start puts the service there. [attach] returns a new random token for each
+ * attach, over the gated binder, and the plugin starts the service with it while ATAK is in front ([start]), which
+ * gives that start the while-in-use grant the microphone type needs. A start whose token is the attach in force's
+ * arms: without RECORD_AUDIO it reports FAULT_MIC_PERMISSION, otherwise [startForeground] starts the microphone type
+ * (VoiceService adds connected-device), and a refusal reports FAULT_NOT_FOREGROUND. Any other start is foreign:
+ * [foreignStart] logs it and [stopSelf] undoes it. The foreground holds for the whole attach; the teardown leaves it
+ * and undoes the starts handled so far, so a newer start still keeps the service started for its own turn. A press
+ * while not in the foreground ([pressedUnarmed], from TxController) reports FAULT_NOT_FOREGROUND, or
+ * FAULT_MIC_PERMISSION without the grant; the plugin arms again when ATAK is next in front.
  */
 internal class Plant(
     private val audio: Executor,
@@ -75,6 +84,8 @@ internal class Plant(
     private val hasMicPermission: () -> Boolean,
     private val startForeground: () -> Boolean,
     private val stopForeground: () -> Unit,
+    private val stopSelf: (startId: Int) -> Unit,
+    private val foreignStart: () -> Unit,
     private val linkToDeath: (IVoiceListener, onDeath: () -> Unit) -> (() -> Unit)?,
     private val alive: (IVoiceListener) -> Boolean,
     private val releaseAudio: () -> Unit,
@@ -86,10 +97,13 @@ internal class Plant(
     private val lastAddressWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
     private val lastPlayWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
     private val lastListenerWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
+    private val random = SecureRandom()
 
     // The audio thread's own.
     private var listener: IVoiceListener? = null
     private var listenerGeneration = 0
+    private var armToken: ByteArray? = null
+    private var lastStart = 0
     private var unlink: (() -> Unit)? = null
     private var selected: String? = null
     private var reader: PttReader? = null
@@ -104,19 +118,36 @@ internal class Plant(
 
     /**
      * Binder thread, right after the gate committed the attach as [generation]: the listener takes over from any
-     * earlier one. An attach without a listener ends what was attached: the old listener's death link carries the old
-     * generation and could no longer tear it down.
+     * earlier one, and the new arm token is returned. An attach without a listener ends what was attached, and gets
+     * no token: the old listener's death link carries the old generation and could no longer tear it down.
      */
     fun attach(
         l: IVoiceListener?,
         generation: Int,
-    ) {
+    ): ByteArray? {
         if (l == null) {
             Log.w(TAG, "attach without a listener: refused")
             post { died(generation) }
-            return
+            return null
         }
-        post { attached(l, generation) }
+        val token = ByteArray(ARM_TOKEN_BYTES).also(random::nextBytes)
+        post { attached(l, generation, token) }
+        return token.copyOf()
+    }
+
+    /** Main thread: start [startId] of the service, with the arm token it carried (null for none); see the class. */
+    fun start(
+        token: ByteArray?,
+        startId: Int,
+    ) = post {
+        lastStart = startId
+        val expected = armToken
+        if (expected == null || token == null || !MessageDigest.isEqual(expected, token)) {
+            foreignStart()
+            stopSelf(startId)
+        } else if (!tx.foreground) {
+            arm()
+        }
     }
 
     fun setCanTalk(on: Boolean) = postAttached { tx.canTalk = on }
@@ -189,19 +220,10 @@ internal class Plant(
         address: String,
     ) = call { it.onPttDevice(name, address, address == selected && linked) }
 
-    /** Audio thread: TxController's way into the foreground; see the class comment. */
-    fun ensureForeground() {
-        if (tx.foreground || listener == null) return // never a microphone foreground service with nobody attached
-        if (!hasMicPermission()) {
-            Log.w(TAG, "no RECORD_AUDIO: the microphone foreground service is not started")
-            fault(FAULT_MIC_PERMISSION)
-            return
-        }
-        if (!startForeground()) {
-            fault(if (hasMicPermission()) FAULT_NOT_FOREGROUND else FAULT_MIC_PERMISSION)
-            return
-        }
-        tx.foreground = true
+    /** Audio thread: a press found the service out of the foreground (TxController); only an arm puts it there. */
+    fun pressedUnarmed() {
+        if (listener == null) return
+        fault(if (hasMicPermission()) FAULT_NOT_FOREGROUND else FAULT_MIC_PERMISSION)
     }
 
     /** Audio thread: an encoded frame for the plugin (TxController's emit). */
@@ -227,6 +249,7 @@ internal class Plant(
     private fun attached(
         l: IVoiceListener,
         generation: Int,
+        token: ByteArray,
     ) {
         if (!gate.isCurrent(generation)) return // detached, or a newer attach came meanwhile and its task follows
         dropListener()
@@ -237,6 +260,7 @@ internal class Plant(
         dropPtt()
         listener = l
         listenerGeneration = generation
+        armToken = token
         val link = linkToDeath(l) { post { died(generation) } }
         if (link == null) {
             died(generation) // dead already
@@ -244,7 +268,20 @@ internal class Plant(
         }
         unlink = link
         tx.canTalk = false // until the plugin's core says otherwise, after every (re)attach
-        ensureForeground()
+    }
+
+    // The plugin arms only with the grant: without it the platform ends this start (N19), as for a foreign one.
+    private fun arm() {
+        if (!hasMicPermission()) {
+            Log.w(TAG, "no RECORD_AUDIO: the microphone foreground service is not started")
+            fault(FAULT_MIC_PERMISSION)
+            return
+        }
+        if (startForeground()) {
+            tx.foreground = true
+        } else {
+            fault(if (hasMicPermission()) FAULT_NOT_FOREGROUND else FAULT_MIC_PERMISSION)
+        }
     }
 
     private fun died(generation: Int) {
@@ -262,6 +299,7 @@ internal class Plant(
         tx.foreground = false
         releaseAudio()
         stopForeground()
+        if (lastStart != 0) stopSelf(lastStart) // a start newer than the last one handled keeps the service started
     }
 
     private fun select(address: String?) {
@@ -301,6 +339,7 @@ internal class Plant(
         unlink?.invoke()
         unlink = null
         listener = null
+        armToken = null
     }
 
     private fun call(block: (IVoiceListener) -> Unit) {

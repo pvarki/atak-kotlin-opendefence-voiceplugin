@@ -29,6 +29,9 @@ class PlantClientTest {
     private var signedWith = SDK_KEY
     private val links = mutableListOf<PlantLink>()
     private val events = mutableListOf<String>()
+    private val arms = mutableListOf<List<Byte>>()
+    private var mic = true
+    private var armRefusal: RuntimeException? = null
 
     private fun client(pins: List<String> = listOf(SDK_KEY)) =
         PlantClient(
@@ -44,6 +47,11 @@ class PlantClientTest {
                 unbinds++
                 connection = null
             },
+            startForegroundService = { token ->
+                armRefusal?.let { throw it }
+                arms += token.toList()
+            },
+            micGranted = { mic },
             post = { main.addLast(it) },
             onLink = { links += it },
             onTx = { opus, last -> events += "tx ${opus.size} $last" },
@@ -96,6 +104,53 @@ class PlantClientTest {
         assertEquals(listOf("attach"), plant.calls)
         assertEquals(listOf(PlantLink.ATTACHED), links)
         assertEquals(emptyList(), audits())
+    }
+
+    @Test
+    fun `arm starts the service with the attach's token, only while attached and with the mic grant`() {
+        val client = client()
+        client.arm() // never bound
+        client.bind()
+        client.arm() // bound, not attached yet
+        val plant = FakePlant()
+        client.connect(plant)
+        mic = false
+        client.arm()
+        assertEquals(emptyList(), arms)
+        mic = true
+        client.arm()
+        assertEquals(listOf(plant.token.toList()), arms)
+        client.unbind()
+        client.arm()
+        assertEquals(1, arms.size, "the token went with the attach")
+    }
+
+    @Test
+    fun `a new attach arms with its own token`() {
+        val client = client()
+        client.bind()
+        client.connect(FakePlant())
+        assertNotNull(connection).onServiceDisconnected(null)
+        client.arm() // the service died: no token
+        val second = FakePlant()
+        client.connect(second)
+        client.arm()
+        assertEquals(listOf(second.token.toList()), arms)
+    }
+
+    @Test
+    fun `a refused arm is logged and dropped`() {
+        val client = client()
+        client.bind()
+        client.connect(FakePlant())
+        armRefusal = IllegalStateException("not in front")
+        client.arm()
+        armRefusal = SecurityException("no")
+        client.arm()
+        assertEquals(2, Log.lines.count { "may not be armed now" in it })
+        armRefusal = null
+        client.arm()
+        assertEquals(1, arms.size)
     }
 
     @Test
@@ -283,6 +338,8 @@ class PlantClientTest {
                     true
                 },
                 unbindService = { connection = null },
+                startForegroundService = {},
+                micGranted = { true },
                 post = { main.addLast(it) },
                 onLink = { if (it == PlantLink.ATTACHED) mirror.resend() }, // root A posts this to odvoice-core
                 onTx = { _, _ -> },
@@ -381,6 +438,7 @@ private class FakePlant : IVoicePlant {
     var refuse = false
     var failNext = false
     var duringAttach: () -> Unit = {}
+    val token = kotlin.random.Random.nextBytes(16)
     private var attached = false
 
     private fun record(call: String) {
@@ -394,11 +452,12 @@ private class FakePlant : IVoicePlant {
 
     override fun asBinder(): IBinder = binder
 
-    override fun attach(l: IVoiceListener?) {
+    override fun attach(l: IVoiceListener?): ByteArray {
         record("attach")
         duringAttach()
         listener = l
         attached = true
+        return token
     }
 
     override fun setCanTalk(canTalk: Boolean) = record("canTalk $canTalk")

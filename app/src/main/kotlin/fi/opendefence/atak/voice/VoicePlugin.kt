@@ -13,6 +13,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import com.atak.plugins.impl.PluginContextProvider
 import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
@@ -64,6 +65,10 @@ internal const val TAG = "ODVoice"
  * [VoicePrefs]; the service reports finds and the selected device's link ([PttDevices]). Clear content wipes the
  * choice and the finds, and stops the scan. The selection goes again after every (re)attach, and the stop deselects it.
  *
+ * Arming: the service's microphone foreground service starts only from ATAK's own start while ATAK is in front
+ * ([PlantClient.arm]), so the plugin arms after every attach while ATAK's window has focus, and whenever it gains
+ * focus again; an armed service stays armed until the attach ends.
+ *
  * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key, [SamsungKey] reads ATAK's key
  * events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
  *
@@ -99,6 +104,7 @@ class VoicePlugin(
     private var watcher: NetworkAvailabilityWatcher? = null
     private var samsungKey: SamsungKey? = null
     private var keyView: MapView? = null // the view the key listener is registered on
+    private var focusView: MapView? = null // the view whose window focus arms the service
 
     @Volatile private var plant: PlantClient? = null
 
@@ -178,6 +184,12 @@ class VoicePlugin(
             }
         }
 
+    // ATAK's window gained focus: ATAK is in front, so its start may arm the service.
+    private val focus =
+        object : ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(hasFocus: Boolean) = guarded("arm") { if (hasFocus) plant?.arm() }
+        }
+
     private val outputs =
         object : CotServiceRemote.OutputsChangedListener {
             override fun onCotOutputUpdated(data: Bundle?) = guarded("server update") { hostMayHaveChanged() }
@@ -211,6 +223,7 @@ class VoicePlugin(
                     atakPrefs = AtakPreferences.getInstance(atak).also { it.registerListener(profileChanged) }
                     readProfile()
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
+                    focusView = MapView.getMapView()?.also { it.viewTreeObserver.addOnWindowFocusChangeListener(focus) }
                     render()
                     // The voice client follows once the service attached (plantLinked).
                     plant =
@@ -246,6 +259,7 @@ class VoicePlugin(
                 guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
                 main.removeCallbacks(readHost)
                 guarded("stop network") { watcher?.stop() }
+                guarded("stop arm") { focusView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
                 guarded("stop key") {
                     keyView?.removeOnKeyListener(keys)
                     samsungKey?.release() // while the service is still bound
@@ -270,6 +284,7 @@ class VoicePlugin(
                 watcher = null
                 samsungKey = null
                 keyView = null
+                focusView = null
                 pane = null
                 paneView = null
                 client = null
@@ -394,6 +409,7 @@ class VoicePlugin(
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
                 prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
+                if (focusView?.hasWindowFocus() == true) plant?.arm()
                 if (!attached) {
                     attached = true
                     rebuild(AtakIdentity.server())

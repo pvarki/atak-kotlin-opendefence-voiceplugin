@@ -66,9 +66,9 @@ class VoiceServiceTest {
         return p.readerId
     }
 
-    /** A press on the screen with can-talk true, after an attach: the plugin's ordinary talk. */
+    /** A press on the screen with can-talk true, after an attach and its arm: the plugin's ordinary talk. */
     private fun attachAndPress(plant: IVoicePlant) {
-        plant.attach(listener)
+        rig.arm(plant.attach(listener))
         plant.setCanTalk(true)
         plant.pttDown(INPUT_SCREEN)
     }
@@ -175,7 +175,7 @@ class VoiceServiceTest {
         assumeTrue("the test APK is not signed with a pinned key", rig.pinned)
         rig.grantMic()
         val plant = plant()
-        plant.attach(listener)
+        rig.arm(plant.attach(listener))
         plant.setCanTalk(true)
         // Another app's binds: each intent differs from the plugin's, so each has its own bind record and onUnbind.
         val others =
@@ -240,7 +240,7 @@ class VoiceServiceTest {
         assumeTrue("the test APK is not signed with a pinned key", rig.pinned)
         rig.grantMic()
         val plant = plant()
-        plant.attach(listener)
+        rig.arm(plant.attach(listener))
         plant.setCanTalk(true)
         val reader = selectReader(plant)
         local(plant).gatt(reader, true) // the selected device's PTT goes down

@@ -20,7 +20,8 @@
         <!--
             Exported so that ATAK's UID can bind it. ATAK and the plugin have different signers, so no signature
             permission fits: CallerGate checks ATAK's signer at attach and the UID on every call (plan §2.4, J2).
-            Bound-only; the microphone type, plus connected-device for the BLE PTT link.
+            ATAK binds it, and arms it with a start that carries the attach's token (Plant): the microphone type,
+            plus connected-device for the BLE PTT link.
         -->
         <service
             android:name="fi.opendefence.atak.voice.audio.service.VoiceService"

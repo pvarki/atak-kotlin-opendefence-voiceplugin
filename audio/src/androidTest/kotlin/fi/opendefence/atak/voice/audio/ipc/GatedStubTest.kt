@@ -59,10 +59,11 @@ class GatedStubTest {
             override fun attached(
                 l: IVoiceListener?,
                 generation: Int,
-            ) {
+            ): ByteArray? {
                 reached += "attach"
                 listeners += l
                 generations += generation
+                return null
             }
 
             override fun dump(

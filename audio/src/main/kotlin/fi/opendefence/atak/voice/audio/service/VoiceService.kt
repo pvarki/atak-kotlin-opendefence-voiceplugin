@@ -28,6 +28,8 @@ import fi.opendefence.atak.voice.audio.devices.DEVICES
 import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
 import fi.opendefence.atak.voice.audio.gatt.BitmaskGattPttReader
 import fi.opendefence.atak.voice.audio.gatt.BlePttScanner
+import fi.opendefence.atak.voice.audio.ipc.ARM_ACTION
+import fi.opendefence.atak.voice.audio.ipc.ARM_TOKEN
 import fi.opendefence.atak.voice.audio.ipc.GatedStub
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_BLUETOOTH_OFF
@@ -53,8 +55,8 @@ private const val AUDIT_MARK_FILE = "audit-mark"
 
 /**
  * Composition root B (plan §2.2, §11.2): the voice service in the plugin APK's own process. Exported, so that
- * ATAK's UID can bind it, and gated by signer in [GatedStub]; bound-only, with the microphone and connected-device
- * foreground-service types and one notification channel. It builds the audio pieces and the BLE PTT scanner and
+ * ATAK's UID can bind it, and gated by signer in [GatedStub]; bound by ATAK and armed by its start, with the
+ * microphone and connected-device foreground-service types and one notification channel. It builds the audio pieces and the BLE PTT scanner and
  * readers for the device families in [DEVICES], which it names none of, wires them on their threads (plan §11.3)
  * and hands the binder's rules to [Plant]. [BtAudioPolicy] hands it the adapter's state for the scanner and reader:
  * Bluetooth off drops the reader's GATT client and the scan without any callback to them. Without BLUETOOTH_CONNECT
@@ -71,14 +73,15 @@ private const val AUDIT_MARK_FILE = "audit-mark"
  * Answering false would deliver that intent's onUnbind only once per service instance, so while any other bind
  * (of any intent) kept the service alive, every later unload of the plugin would leave its attach in place.
  *
- * Starts: a start of any kind is foreign, since the service is bound-only. It logs AUDIT `foreign_start_ignored`
- * (rate-limited across processes), undoes the started state with stopSelf(startId) and asks not to be restarted. A
+ * Starts: ATAK arms the service with a start that carries the attach's token, while ATAK is in front (Plant): a
+ * microphone foreground service needs the while-in-use grant, which that start carries and a bind from ATAK does not
+ * (Android 14 QPR3 and later, at this APK's target SDK). No start asks to be restarted. Any other start is foreign:
+ * it logs AUDIT `foreign_start_ignored` (rate-limited across processes) and is undone with stopSelf(startId). A
  * foreign startService leaves a bound client untouched. A foreign startForegroundService does not, whenever the
  * service is not in the foreground already (N19, confirmed from the AOSP source; no workaround in code): with no
  * client bound, stopSelf brings the service down while the platform still waits for startForeground, which crashes
- * the APK process at once; while bound but not in the foreground (before the attach, or after a refused foreground
- * start), the platform's foreground timeout ANR-kills the process. While ATAK is attached and the service is in the
- * foreground, such a start is harmless.
+ * the APK process at once; while bound but not in the foreground (before ATAK's arm, or after a refused one), the
+ * platform's foreground timeout ANR-kills the process. Once armed, such a start is harmless.
  */
 class VoiceService : Service() {
     private lateinit var audio: ScheduledThreadPoolExecutor
@@ -206,7 +209,7 @@ class VoiceService : Service() {
                     if (state == PTT_IDLE) router.flushPendingRouteChange()
                     plant.onPtt(state)
                 },
-                ensureForeground = { plant.ensureForeground() },
+                ensureForeground = { plant.pressedUnarmed() },
             )
         router.txActive = { tx.state != TxController.State.IDLE }
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
@@ -223,6 +226,8 @@ class VoiceService : Service() {
                 hasMicPermission = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
                 startForeground = ::startForegroundTypes,
                 stopForeground = { stopForeground(STOP_FOREGROUND_REMOVE) },
+                stopSelf = { startId -> stopSelf(startId) },
+                foreignStart = { foreignStarts.hit()?.let { auditMark.write("foreign_start_ignored", it) } },
                 linkToDeath = ::linkToDeath,
                 alive = { it.asBinder().isBinderAlive },
                 releaseAudio = {
@@ -278,10 +283,17 @@ class VoiceService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        foreignStarts.hit()?.let { auditMark.write("foreign_start_ignored", it) }
-        stopSelf(startId)
+        plant.start(armToken(intent), startId)
         return START_NOT_STICKY
     }
+
+    /** The token an arm start carries; null for any other start, and for extras that do not even unparcel. */
+    private fun armToken(intent: Intent?): ByteArray? =
+        try {
+            intent?.takeIf { it.action == ARM_ACTION }?.getByteArrayExtra(ARM_TOKEN)
+        } catch (e: RuntimeException) {
+            null
+        }
 
     override fun onDestroy() {
         onAudio {
@@ -308,7 +320,8 @@ class VoiceService : Service() {
      * which keeps the BLE PTT link while ATAK is in the background; without the grant API 34 refuses that type.
      * True once in the foreground. Both refusals mean the APK may not start a microphone foreground service now:
      * ForegroundServiceStartNotAllowed from the background-start rules, SecurityException from the while-in-use
-     * rules (API 34+), which judge the APK's own UID. Plant checks the grant again to tell the two faults apart.
+     * rules (API 34+), which grant the microphone only to ATAK's arm start. Plant checks the grant again to tell the
+     * two faults apart.
      */
     private fun startForegroundTypes(): Boolean =
         try {
@@ -360,7 +373,7 @@ class VoiceService : Service() {
     }
 
     private companion object {
-        // The AUDIT rate limits outlive each service instance: any app can recreate the bound-only service by binding
+        // The AUDIT rate limits outlive each service instance: any app can recreate the service by binding
         // and unbinding, and limiters built with the instance would start clean each time. They outlive the process
         // through the mark in noBackupFilesDir: on API 31 to 33 any app with KILL_BACKGROUND_PROCESSES may kill the
         // cached process, and limiters in memory only would start clean at each cold start (plan §11.6, AuditMark).
@@ -390,7 +403,7 @@ class VoiceService : Service() {
         override fun attached(
             l: IVoiceListener?,
             generation: Int,
-        ) = plant.attach(l, generation)
+        ): ByteArray? = plant.attach(l, generation)
 
         override fun setCanTalk(canTalk: Boolean) = plant.setCanTalk(canTalk)
 

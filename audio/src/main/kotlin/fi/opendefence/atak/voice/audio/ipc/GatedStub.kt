@@ -15,8 +15,9 @@ import fi.opendefence.atak.voice.audio.service.CallerGate
  *
  * `attach` is checked without side effects before its arguments are read ([CallerGate.mayAttach]), and committed
  * ([CallerGate.attach]) only once they were read: a malformed attach from the attached UID then starts no
- * generation that no listener belongs to. Its generation goes to [attached] with the listener. A listener that is
- * this binder itself counts as none: its death would never come.
+ * generation that no listener belongs to. Its generation goes to [attached] with the listener, and the attach returns
+ * what [attached] returns: the arm token. A listener that is this binder itself counts as none: its death would
+ * never come.
  *
  * The binder's own codes are refused too, but the interface query (ping never reaches Java): nothing uses dump or
  * shell commands here, and a one-way shell command from any app would otherwise make the platform log a stack
@@ -28,16 +29,16 @@ internal abstract class GatedStub(
 ) : IVoicePlant.Stub() {
     override fun queryLocalInterface(descriptor: String): IInterface? = null
 
-    /** An attach the gate committed: [l] (null for none) belongs to the gate's [generation]. */
+    /** An attach the gate committed: [l] (null for none) belongs to the gate's [generation]. Returns its arm token. */
     abstract fun attached(
         l: IVoiceListener?,
         generation: Int,
-    )
+    ): ByteArray?
 
-    final override fun attach(l: IVoiceListener?) {
+    final override fun attach(l: IVoiceListener?): ByteArray? {
         val uid = Binder.getCallingUid()
         val generation = gate.attach(uid) ?: refuse(uid) // another UID attached since onTransact asked
-        attached(l?.takeUnless { it.asBinder() === this }, generation)
+        return attached(l?.takeUnless { it.asBinder() === this }, generation)
     }
 
     override fun onTransact(

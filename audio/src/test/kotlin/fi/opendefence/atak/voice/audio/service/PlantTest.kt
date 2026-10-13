@@ -84,6 +84,10 @@ class PlantTest {
     private var revokeAtStart = false
     private var foregroundStarts = 0
     private var foregroundStops = 0
+    private val stopped = mutableListOf<Int>() // stopSelf's start ids
+    private var foreign = 0
+    private var lastStartId = 0
+    private var token: ByteArray? = null // the last attach's
     private var releases = 0
     private var linkWorks = true
     private var listenerAlive = true
@@ -110,6 +114,8 @@ class PlantTest {
                 foregroundAllowed
             },
             stopForeground = { foregroundStops++ },
+            stopSelf = { stopped += it },
+            foreignStart = { foreign++ },
             linkToDeath = { _, onDeath ->
                 if (linkWorks) {
                     deaths += onDeath
@@ -138,7 +144,7 @@ class PlantTest {
         )
 
     init {
-        rig.onEnsureForeground = { plant.ensureForeground() }
+        rig.onEnsureForeground = { plant.pressedUnarmed() }
         tx.canTalk = false
         tx.foreground = false // a fresh service: not in the foreground until an attach puts it there
     }
@@ -146,11 +152,18 @@ class PlantTest {
     @BeforeTest
     fun clearLog() = Log.lines.clear()
 
-    /** What GatedStub does for an attach: the gate commits, then the call carries its generation. */
+    /** What GatedStub does for an attach (the gate commits, then the call carries its generation), then ATAK's arm. */
     private fun attach(l: IVoiceListener = FakeListener()): IVoiceListener {
-        plant.attach(l, admit())
+        token = plant.attach(l, admit())
         scheduler.runUntilIdle()
+        arm()
         return l
+    }
+
+    /** ATAK's start with the last attach's token, as the platform delivers it. */
+    private fun arm() {
+        plant.start(token, ++lastStartId)
+        scheduler.runUntilIdle()
     }
 
     private fun admit(): Int = assertNotNull(gate.attach(ATAK_UID))
@@ -186,12 +199,72 @@ class PlantTest {
     }
 
     @Test
-    fun `attach starts the microphone foreground service and links the caller's death`() {
+    fun `an arm starts the microphone foreground service, and the attach links the caller's death`() {
         val l = attach() as FakeListener
         assertEquals(1, foregroundStarts)
         assertTrue(tx.foreground)
         assertEquals(1, deaths.size)
         assertEquals(emptyList(), l.faults)
+    }
+
+    @Test
+    fun `an attach alone starts no foreground service, and only its own token arms it`() {
+        val t = assertNotNull(plant.attach(FakeListener(), admit()))
+        scheduler.runUntilIdle()
+        assertEquals(0, foregroundStarts, "a bind never carries the while-in-use grant")
+        plant.start(null, 1)
+        plant.start(ByteArray(t.size), 2)
+        plant.start(t.copyOf(t.size - 1), 3)
+        scheduler.runUntilIdle()
+        assertEquals(0, foregroundStarts)
+        assertEquals(3, foreign)
+        assertEquals(listOf(1, 2, 3), stopped, "each foreign start is undone")
+        plant.start(t, 4)
+        scheduler.runUntilIdle()
+        assertEquals(1, foregroundStarts)
+        assertTrue(tx.foreground)
+        assertEquals(listOf(1, 2, 3), stopped, "the arm keeps the service started")
+    }
+
+    @Test
+    fun `every attach has a new token, and an older one arms nothing`() {
+        val old = assertNotNull(plant.attach(FakeListener(), admit()))
+        val new = assertNotNull(plant.attach(FakeListener(), admit()))
+        scheduler.runUntilIdle()
+        assertFalse(old.contentEquals(new))
+        plant.start(old, 1)
+        scheduler.runUntilIdle()
+        assertEquals(0, foregroundStarts)
+        assertEquals(1, foreign)
+        plant.start(new, 2)
+        scheduler.runUntilIdle()
+        assertEquals(1, foregroundStarts)
+    }
+
+    @Test
+    fun `an armed service ignores another arm, and the teardown undoes the starts handled so far`() {
+        attach()
+        arm() // ATAK's window gained focus again
+        assertEquals(1, foregroundStarts)
+        deaths.single()()
+        scheduler.runUntilIdle()
+        assertTornDown()
+        assertEquals(listOf(2), stopped, "the newest start handled: a newer one keeps the service started")
+        arm() // the token died with its attach
+        assertEquals(1, foreign)
+    }
+
+    @Test
+    fun `a press while unarmed reports FAULT_NOT_FOREGROUND and starts nothing`() {
+        val l = FakeListener()
+        plant.attach(l, admit())
+        scheduler.runUntilIdle()
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(FAULT_NOT_FOREGROUND), l.faults)
+        assertEquals(0, foregroundStarts)
+        assertEquals(PTT_DENIED, rig.ptt.last())
     }
 
     @Test
@@ -204,7 +277,7 @@ class PlantTest {
     }
 
     @Test
-    fun `attach without RECORD_AUDIO reports FAULT_MIC_PERMISSION and starts nothing, nor does a press`() {
+    fun `an arm without RECORD_AUDIO reports FAULT_MIC_PERMISSION and starts nothing, nor does a press`() {
         micGranted = false
         val l = attach() as FakeListener
         assertEquals(listOf(FAULT_MIC_PERMISSION), l.faults)
@@ -219,12 +292,13 @@ class PlantTest {
     }
 
     @Test
-    fun `a refused foreground start with the grant reports FAULT_NOT_FOREGROUND, and the next press tries again`() {
+    fun `a refused arm with the grant reports FAULT_NOT_FOREGROUND, and the next arm tries again`() {
         foregroundAllowed = false // the platform's background-start or while-in-use rules said no
         val l = attach() as FakeListener
         assertEquals(listOf(FAULT_NOT_FOREGROUND), l.faults, "not FAULT_MIC_PERMISSION: nothing to ask for")
         assertFalse(tx.foreground)
-        foregroundAllowed = true // the APK may start it again
+        foregroundAllowed = true // ATAK is in front again
+        arm()
         plant.setCanTalk(true)
         plant.pttDown(INPUT_SCREEN)
         scheduler.runUntilIdle()
@@ -233,7 +307,7 @@ class PlantTest {
     }
 
     @Test
-    fun `a refused foreground start after the grant went reports FAULT_MIC_PERMISSION`() {
+    fun `a refused arm after the grant went reports FAULT_MIC_PERMISSION`() {
         foregroundAllowed = false
         revokeAtStart = true
         val l = attach() as FakeListener
@@ -445,8 +519,8 @@ class PlantTest {
     }
 
     @Test
-    fun `an attach without a listener starts nothing and leaves the gate detached`() {
-        plant.attach(null, admit())
+    fun `an attach without a listener gets no token, starts nothing and leaves the gate detached`() {
+        assertNull(plant.attach(null, admit()))
         scheduler.runUntilIdle()
         assertEquals(0, foregroundStarts)
         assertEquals(0, deaths.size)
@@ -547,7 +621,7 @@ class PlantTest {
         scheduler.runUntilIdle()
         assertFalse(tx.canTalk)
         assertEquals(emptyList(), rig.ptt, "the press reached transmit")
-        assertEquals(1, foregroundStarts, "only the attach started the foreground service")
+        assertEquals(1, foregroundStarts, "only the arm started the foreground service")
         assertEquals(1, foregroundStops)
     }
 

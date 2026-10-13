@@ -21,6 +21,19 @@ const val PLANT_ACTION = "fi.opendefence.atak.voice.audio.PLANT"
  */
 fun plantIntent(pkg: String): Intent = Intent(PLANT_ACTION).setClassName(pkg, PLANT_SERVICE)
 
+/** The action and token extra of the plugin's arm start. */
+const val ARM_ACTION = "fi.opendefence.atak.voice.audio.ARM"
+const val ARM_TOKEN = "token"
+
+/**
+ * The start that arms the service in [pkg] with the attach's [token]: sent by ATAK while it is in front, it carries
+ * the while-in-use grant the microphone foreground service needs (Android 14+), which a bind never does.
+ */
+fun armIntent(
+    pkg: String,
+    token: ByteArray,
+): Intent = Intent(ARM_ACTION).setClassName(pkg, PLANT_SERVICE).putExtra(ARM_TOKEN, token)
+
 /**
  * The intent the plugin starts the permission activity in [pkg] with, for its "Allow microphone" (plan §11.6). It
  * names the class here for the same reason as [PLANT_SERVICE]. The activity reads nothing from it.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
@@ -10,6 +11,7 @@ import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
+import fi.opendefence.atak.voice.audio.ipc.armIntent
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 
 /** Where the binder to the voice service stands, as the pane shows it (plan §11.6). */
@@ -45,6 +47,11 @@ internal enum class PlantLink {
  * client stays unbound until the plugin reloads; ATAK keeps running. A RemoteException drops only that call
  * while the binder still answers a ping; otherwise it counts as the service's death.
  *
+ * Arming: the attach returns a token, kept on main for that generation. [arm], called while ATAK is in front,
+ * starts the service with it ([startForegroundService]), which puts the service in the microphone foreground
+ * service; it does nothing while unattached or without the APK's RECORD_AUDIO grant ([micGranted]), since a start
+ * the service cannot honour would get its process killed. ATAK's refusal of the start is logged and dropped.
+ *
  * Callbacks: [onTx] runs on the binder thread that delivered the frame (the voice client posts it to its own
  * thread); [onLink], [onPtt], [onDevice] and [onFault] run on main, through [post]. [bindService] and
  * [unbindService] are the platform's calls for the plugin's one bind intent; [wrap] turns the client's listener
@@ -56,6 +63,8 @@ internal class PlantClient(
     private val signedBy: (pkg: String, sha256: ByteArray) -> Boolean,
     private val bindService: (ServiceConnection) -> Boolean,
     private val unbindService: (ServiceConnection) -> Unit,
+    private val startForegroundService: (token: ByteArray) -> Unit,
+    private val micGranted: () -> Boolean,
     private val post: (Runnable) -> Unit,
     private val onLink: (PlantLink) -> Unit,
     private val onTx: (opus: ByteArray, last: Boolean) -> Unit,
@@ -72,6 +81,9 @@ internal class PlantClient(
 
     // Main only: whether bindService was called and not undone, so unbindService is called exactly once.
     private var bound = false
+
+    // Main only: the attach's arm token, while its binder is published.
+    private var armToken: ByteArray? = null
 
     /** Main: binds the service after the signer check; [onLink] reports an unpinned signer or a failed bind. */
     fun bind() {
@@ -95,6 +107,7 @@ internal class PlantClient(
      */
     fun unbind() {
         plant = null
+        armToken = null
         bindGen++
         if (bound) {
             bound = false
@@ -122,6 +135,20 @@ internal class PlantClient(
     fun scanPtt(on: Boolean) = call { it.scanPtt(on) }
 
     fun selectPtt(address: String?) = call { it.selectPtt(address) }
+
+    /** Main, while ATAK is in front: arms the attached service; see the class comment. */
+    fun arm() {
+        val token = armToken ?: return
+        if (!micGranted()) return
+        try {
+            startForegroundService(token)
+        } catch (e: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException: ATAK is not in front after all.
+            Log.w(TAG, "the voice service may not be armed now: ${e.javaClass.simpleName}")
+        } catch (e: SecurityException) {
+            Log.w(TAG, "the voice service may not be armed now: ${e.javaClass.simpleName}")
+        }
+    }
 
     // Never queued: no plant, no call. The plant read here may be unbound meanwhile; the service then refuses or
     // ignores the call, which is the same as dropping it. The generation is read first, the reverse of the writers'
@@ -173,22 +200,25 @@ internal class PlantClient(
         if (!bound) return
         val p = IVoicePlant.Stub.asInterface(service) ?: return
         val gen = ++bindGen
-        try {
-            p.attach(wrap(Listener(gen)))
-        } catch (e: SecurityException) {
-            refused(gen)
-            return
-        } catch (e: RemoteException) {
-            lost() // the service died before the attach; it connects again when it restarts
-            return
-        }
+        val token =
+            try {
+                p.attach(wrap(Listener(gen)))
+            } catch (e: SecurityException) {
+                refused(gen)
+                return
+            } catch (e: RemoteException) {
+                lost() // the service died before the attach; it connects again when it restarts
+                return
+            }
         plant = p
+        armToken = token
         onLink(PlantLink.ATTACHED)
     }
 
     // Main: the service's process is gone; the next connect starts a new generation.
     private fun lost() {
         plant = null
+        armToken = null
         bindGen++
         onLink(PlantLink.UNBOUND)
     }
@@ -240,9 +270,9 @@ internal class PlantClient(
 
     companion object {
         /**
-         * The production client: ATAK's [atak] context binds (the caller must be ATAK's UID), with
-         * BIND_AUTO_CREATE and BIND_INCLUDE_CAPABILITIES, so the service may use the microphone while ATAK is in
-         * the foreground. [pins] are hex SHA-256 digests of the service's signing certificate.
+         * The production client: ATAK's [atak] context binds (the caller must be ATAK's UID) with BIND_AUTO_CREATE
+         * only, so the service inherits none of ATAK's capabilities, and arms it. [pins] are hex SHA-256 digests of
+         * the service's signing certificate.
          */
         fun create(
             atak: Context,
@@ -260,8 +290,10 @@ internal class PlantClient(
                 pkg = pkg,
                 pins = pins.map(::sha256Of),
                 signedBy = { p, sha256 -> pm.hasSigningCertificate(p, sha256, PackageManager.CERT_INPUT_SHA256) },
-                bindService = { c -> atak.bindService(plantIntent(pkg), c, Context.BIND_AUTO_CREATE or Context.BIND_INCLUDE_CAPABILITIES) },
+                bindService = { c -> atak.bindService(plantIntent(pkg), c, Context.BIND_AUTO_CREATE) },
                 unbindService = { c -> atak.unbindService(c) },
+                startForegroundService = { token -> atak.startForegroundService(armIntent(pkg, token)) },
+                micGranted = { pm.checkPermission(Manifest.permission.RECORD_AUDIO, pkg) == PackageManager.PERMISSION_GRANTED },
                 post = post,
                 onLink = onLink,
                 onTx = onTx,

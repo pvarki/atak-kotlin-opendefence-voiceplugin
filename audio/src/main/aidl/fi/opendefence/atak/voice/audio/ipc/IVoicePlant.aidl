@@ -13,8 +13,9 @@ interface IVoicePlant {
     const String INPUT_SCREEN = "screen";
     const String INPUT_KEY = "key";
 
-    // Signer check, death link, one listener only. The microphone foreground service starts here.
-    void attach(IVoiceListener l);
+    // Signer check, death link, one listener only. Returns this attach's arm token: the plugin starts the service
+    // with it (armIntent) while ATAK is in front, which puts the service in the microphone foreground service.
+    byte[] attach(IVoiceListener l);
     // False on every drop, refusal, the root and no Speak (REV 7). False mid-transmit ends it with the deny tone.
     void setCanTalk(boolean canTalk);
     // INPUT_SCREEN or INPUT_KEY; releasing one input never releases another.

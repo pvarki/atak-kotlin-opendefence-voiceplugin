@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.audio.service
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fi.opendefence.atak.voice.audio.BuildConfig
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
+import fi.opendefence.atak.voice.audio.ipc.PLANT_SERVICE
+import fi.opendefence.atak.voice.audio.ipc.armIntent
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 import org.junit.Assume.assumeFalse
 import java.util.concurrent.LinkedBlockingQueue
@@ -119,6 +122,22 @@ internal class ServiceRig : AutoCloseable {
         connections += c
         return c
     }
+
+    /**
+     * The plugin's arm with an attach's [token], from this test process: an instrumentation may start a microphone
+     * foreground service. Returns once the service runs in the foreground.
+     */
+    fun arm(token: ByteArray?) {
+        context.startForegroundService(armIntent(context.packageName, checkNotNull(token) { "the attach gave no arm token" }))
+        check(within { foreground() }) { "the arm did not put the service in the foreground" }
+    }
+
+    // The platform still lists an app's own services to it.
+    @Suppress("DEPRECATION")
+    private fun foreground(): Boolean =
+        checkNotNull(context.getSystemService(ActivityManager::class.java))
+            .getRunningServices(Int.MAX_VALUE)
+            .any { it.service.className == PLANT_SERVICE && it.foreground }
 
     /** True once [condition] holds, polling until [ms] passed. */
     fun within(
