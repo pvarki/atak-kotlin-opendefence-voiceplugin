@@ -34,6 +34,12 @@
     <string name="ptt_denied_not_connected">Not connected</string>
     <string name="ptt_denied_no_net">No net</string>
     <string name="ptt_denied_no_speak">No permission to talk in this net</string>
+    <string name="ptt_hold">HOLD TO TX</string>
+    <string name="ptt_transmitting">TRANSMITTING</string>
+    <string name="ptt_time_limit">TIME LIMIT</string>
+    <string name="ptt_not_connected">NOT CONNECTED</string>
+    <string name="ptt_join_net">JOIN A NET</string>
+    <string name="ptt_listen_only">LISTEN ONLY</string>
     <string name="talking">Talking: %1$s</string>
     <string name="nets">Nets</string>
     <string name="nets_none">No nets</string>
