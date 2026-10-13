@@ -5,7 +5,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener;
 
 // The voice service's binder (plan §2.4), complete for v1. The plugin and the service ship in one APK, so it is
 // never versioned. Every call passes CallerGate in GatedStub.onTransact first: the signer at attach, then the
-// attached UID. No device-specific methods, no tuning knobs and no credential-typed parameters.
+// attached UID. No device-specific methods and no credential-typed parameters; the one setting is setTones, the
+// user's choice of PTT tones (plan B10), and there is no tuning knob.
 interface IVoicePlant {
     // Keeps the whole tunnelled packet under Murmur's 1024-byte limit; play drops a larger one.
     const int MAX_OPUS_BYTES = 1000;
@@ -18,6 +19,8 @@ interface IVoicePlant {
     byte[] attach(IVoiceListener l);
     // False on every drop, refusal, the root and no Speak (REV 7). False mid-transmit ends it with the deny tone.
     void setCanTalk(boolean canTalk);
+    // Whether the permit, deny and warning tones play: the plugin's setting; off until it says otherwise.
+    void setTones(boolean on);
     // INPUT_SCREEN or INPUT_KEY; releasing one input never releases another.
     void pttDown(String inputId);
     void pttUp(String inputId);

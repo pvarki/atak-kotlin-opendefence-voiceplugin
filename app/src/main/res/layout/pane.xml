@@ -93,6 +93,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
+
+            <CheckBox
+                android:id="@+id/ptt_tones"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="16dp"
+                android:text="@string/ptt_tones" />
         </LinearLayout>
     </ScrollView>
 

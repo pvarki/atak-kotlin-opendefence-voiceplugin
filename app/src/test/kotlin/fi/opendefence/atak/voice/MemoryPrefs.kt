@@ -38,7 +38,7 @@ internal class MemoryPrefs : SharedPreferences {
     override fun getBoolean(
         key: String,
         defValue: Boolean,
-    ): Boolean = throw UnsupportedOperationException()
+    ): Boolean = values[key] as Boolean? ?: defValue
 
     override fun contains(key: String) = key in values
 
@@ -80,7 +80,7 @@ internal class MemoryPrefs : SharedPreferences {
         override fun putBoolean(
             key: String,
             value: Boolean,
-        ) = throw UnsupportedOperationException()
+        ) = apply { puts[key] = value }
 
         override fun remove(key: String) = apply { removes += key }
 

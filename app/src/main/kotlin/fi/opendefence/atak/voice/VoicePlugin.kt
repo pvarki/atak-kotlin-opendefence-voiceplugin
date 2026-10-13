@@ -409,6 +409,7 @@ class VoicePlugin(
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
                 prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
+                plant?.setTones(prefs?.tones == true)
                 if (focusView?.hasWindowFocus() == true) plant?.arm()
                 if (!attached) {
                     attached = true
@@ -466,6 +467,13 @@ class VoicePlugin(
         pttDevices.picked(prefs?.pttAddress, address)
         prefs?.pttAddress = address
         plant?.selectPtt(address)
+        render()
+    }
+
+    // The PTT tones on or off: stored, then sent; every attach gets the stored setting again.
+    private fun setTones(on: Boolean) {
+        prefs?.tones = on
+        plant?.setTones(on)
         render()
     }
 
@@ -549,7 +557,18 @@ class VoicePlugin(
 
     private fun render() {
         val selected = prefs?.pttAddress
-        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, prefs?.netPath, listens, selected, pttDevices.rows(selected))
+        paneView?.render(
+            voiceStatus,
+            voiceState,
+            audio,
+            pttState,
+            fault,
+            prefs?.netPath,
+            listens,
+            selected,
+            pttDevices.rows(selected),
+            prefs?.tones == true,
+        )
     }
 
     private fun statusOf(state: VoiceState): String =
@@ -594,6 +613,7 @@ class VoicePlugin(
                         askPermission = ::askPermission,
                         pickPtt = ::pickPtt,
                         scanPtt = ::scanPtt,
+                        tones = ::setTones,
                     )
                 paneView = view
                 render()

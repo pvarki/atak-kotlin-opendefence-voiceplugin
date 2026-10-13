@@ -5,9 +5,10 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
- * The plugin's only stored values (plan §11.7): the net the user joined, by full path, and the selected PTT
- * device's address. ATAK's clear content removes both ([clear]); the listen toggles live in memory only. Thread
- * safe: SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
+ * The plugin's only stored values (plan §11.7): the net the user joined, by full path, the selected PTT device's
+ * address, and whether the PTT tones play. ATAK's clear content removes the net and the device ([clear]); the
+ * tone setting is no data and stays. The listen toggles live in memory only. Thread safe: SharedPreferences is. The
+ * KTX `edit` is inline, so nothing of androidx runs from the APK.
  */
 internal class VoicePrefs(
     private val sp: SharedPreferences,
@@ -20,7 +21,12 @@ internal class VoicePrefs(
         get() = sp.getString(PTT_ADDRESS, null)
         set(value) = sp.edit { putString(PTT_ADDRESS, value) }
 
-    /** Removes both values, synchronously: clear content may end with ATAK's process. */
+    /** Off unless the user turned the tones on. */
+    var tones: Boolean
+        get() = sp.getBoolean(TONES, false)
+        set(value) = sp.edit { putBoolean(TONES, value) }
+
+    /** Removes the net and the device, synchronously: clear content may end with ATAK's process. */
     fun clear() =
         sp.edit(commit = true) {
             remove(NET_PATH)
@@ -32,5 +38,6 @@ internal class VoicePrefs(
         const val FILE = "fi.opendefence.atak.voice"
         private const val NET_PATH = "net_path"
         private const val PTT_ADDRESS = "ptt_address"
+        private const val TONES = "ptt_tones"
     }
 }

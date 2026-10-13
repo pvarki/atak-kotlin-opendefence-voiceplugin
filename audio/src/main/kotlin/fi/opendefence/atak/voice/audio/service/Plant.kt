@@ -35,14 +35,13 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * The binder's side of root B (plan §2.4, §11.3, §11.5 a and f), apart from the platform: VoiceService gives it
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
- * Binder threads: [attach], [setCanTalk], [pttDown], [pttUp], [play], [scanPtt] and [selectPtt] check their
- * arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block. `pttDown`/`pttUp`
+ * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [scanPtt] and [selectPtt] check
+ * their arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block. `pttDown`/`pttUp`
  * take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input of the APK's own, and `play`
  * drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `selectPtt` takes only an address
- * in the platform's form. Refusals log a rate-limited WARNING that never echoes the caller's string. `setCanTalk`,
- * `pttDown`, `pttUp`, `scanPtt` and `selectPtt` run only while the attach the gate admitted them under is still in
- * force when their turn comes: a call that passed the gate just before a death or unbind does nothing after the
- * teardown.
+ * in the platform's form. Refusals log a rate-limited WARNING that never echoes the caller's string. Every call but
+ * `attach` and `play` runs only while the attach the gate admitted it under is still in force when its turn comes:
+ * a call that passed the gate just before a death or unbind does nothing after the teardown.
  *
  * PTT devices (plan §11.2, P12): [scan] turns the scanner on or off, and found devices go to the plugin
  * ([pttFound]). [openPtt] opens a reader for exactly the selected address, under a new reader id; a new selection
@@ -151,6 +150,8 @@ internal class Plant(
     }
 
     fun setCanTalk(on: Boolean) = postAttached { tx.canTalk = on }
+
+    fun setTones(on: Boolean) = postAttached { tx.tones = on }
 
     fun pttDown(inputId: String?) {
         val id = binderInput(inputId) ?: return

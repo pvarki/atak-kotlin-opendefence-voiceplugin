@@ -407,6 +407,8 @@ class VoiceService : Service() {
 
         override fun setCanTalk(canTalk: Boolean) = plant.setCanTalk(canTalk)
 
+        override fun setTones(on: Boolean) = plant.setTones(on)
+
         override fun pttDown(inputId: String?) = plant.pttDown(inputId)
 
         override fun pttUp(inputId: String?) = plant.pttUp(inputId)

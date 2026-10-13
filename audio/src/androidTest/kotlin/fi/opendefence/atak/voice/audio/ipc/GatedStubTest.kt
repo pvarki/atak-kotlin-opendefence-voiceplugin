@@ -78,6 +78,10 @@ class GatedStubTest {
                 reached += "setCanTalk"
             }
 
+            override fun setTones(on: Boolean) {
+                reached += "setTones"
+            }
+
             override fun pttDown(inputId: String?) {
                 reached += "pttDown"
             }

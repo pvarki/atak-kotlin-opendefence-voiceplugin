@@ -122,6 +122,8 @@ internal class PlantClient(
     /** From odvoice-core only, except in teardown once the voice client has gone quiet (plan §11.3). */
     fun setCanTalk(on: Boolean) = call { it.setCanTalk(on) }
 
+    fun setTones(on: Boolean) = call { it.setTones(on) }
+
     fun pttDown(inputId: String) = call { it.pttDown(inputId) }
 
     fun pttUp(inputId: String) = call { it.pttUp(inputId) }

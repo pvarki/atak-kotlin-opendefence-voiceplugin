@@ -52,6 +52,7 @@
     <string name="ptt_device_unnamed">Unnamed</string>
     <string name="ptt_scan">Scan for PTT devices</string>
     <string name="ptt_forget">Forget the PTT device</string>
+    <string name="ptt_tones">PTT tones</string>
     <string name="ptt_use">Use</string>
     <string name="ptt_use_desc">Use %1$s</string>
 </resources>

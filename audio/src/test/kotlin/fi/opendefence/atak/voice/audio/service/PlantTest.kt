@@ -268,6 +268,18 @@ class PlantTest {
     }
 
     @Test
+    fun `the plugin's tone setting reaches transmit only while attached`() {
+        tx.tones = false
+        plant.setTones(true) // nobody attached: dropped
+        scheduler.runUntilIdle()
+        assertFalse(tx.tones)
+        attach()
+        plant.setTones(true)
+        scheduler.runUntilIdle()
+        assertTrue(tx.tones)
+    }
+
+    @Test
     fun `binder calls only post, and the audio thread runs them`() {
         attach()
         plant.setCanTalk(true)

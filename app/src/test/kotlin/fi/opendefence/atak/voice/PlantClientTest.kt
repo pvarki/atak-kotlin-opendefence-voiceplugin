@@ -126,6 +126,17 @@ class PlantClientTest {
     }
 
     @Test
+    fun `the tone setting reaches the attached service`() {
+        val client = client()
+        client.setTones(true) // unbound: dropped
+        client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        client.setTones(true)
+        assertEquals(listOf("attach", "tones true"), plant.calls)
+    }
+
+    @Test
     fun `a new attach arms with its own token`() {
         val client = client()
         client.bind()
@@ -461,6 +472,8 @@ private class FakePlant : IVoicePlant {
     }
 
     override fun setCanTalk(canTalk: Boolean) = record("canTalk $canTalk")
+
+    override fun setTones(on: Boolean) = record("tones $on")
 
     override fun pttDown(inputId: String?) = record("down $inputId")
 

@@ -151,6 +151,7 @@ internal class TxRig(
         ).also {
             it.canTalk = true
             it.foreground = true
+            it.tones = true // the tone paths; TxTonesOffTest covers the default
         }
 
     /** The frames every encoder took, in order. */

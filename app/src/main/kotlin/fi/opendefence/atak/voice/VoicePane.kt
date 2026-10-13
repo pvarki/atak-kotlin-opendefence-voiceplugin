@@ -28,7 +28,8 @@ import fi.opendefence.atak.voice.core.VoiceState
  *
  * The PTT device picker (plan §7 S11 commit 3): the selected device and its link, "Scan for PTT devices" ([scanPtt])
  * and the devices found, each with a "Use" ([pickPtt] with its address), and "Forget the PTT device" ([pickPtt]
- * with null). Names come from the devices' own advertising and show as plain text; addresses show redacted.
+ * with null). Names come from the devices' own advertising and show as plain text; addresses show redacted. The
+ * "PTT tones" toggle reports through [tones].
  *
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7); server text
  * arrives cleaned by the core. [ptt] gets true on the press and false on the release, once each. Only lifting the
@@ -44,6 +45,7 @@ internal class VoicePane(
     askPermission: () -> Unit,
     private val pickPtt: (address: String?) -> Unit,
     scanPtt: () -> Unit,
+    tones: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val status: TextView = view.findViewById(R.id.voice_status)
@@ -57,6 +59,7 @@ internal class VoicePane(
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
+    private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
     private var shownRows: List<NetRow>? = null
     private var shownDevices: Pair<String?, List<PttDevice>>? = null
     private var pressed = false
@@ -81,6 +84,11 @@ internal class VoicePane(
         pttForget.setOnClickListener(
             object : View.OnClickListener {
                 override fun onClick(v: View) = guarded("ptt forget") { pickPtt(null) }
+            },
+        )
+        pttTones.setOnClickListener(
+            object : View.OnClickListener {
+                override fun onClick(v: View) = guarded("ptt tones") { tones(pttTones.isChecked) }
             },
         )
         pttButton.setOnTouchListener(
@@ -128,8 +136,9 @@ internal class VoicePane(
     /**
      * [voiceStatus] is the link line root A built; [voice] the client's last snapshot (null without a client),
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
-     * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to, and
-     * [devices] the picker's list, led by the selected PTT device [selected] (null for none).
+     * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
+     * [devices] the picker's list, led by the selected PTT device [selected] (null for none), and [tonesOn] the
+     * stored tone setting.
      */
     fun render(
         voiceStatus: String,
@@ -141,8 +150,10 @@ internal class VoicePane(
         listens: Set<String>,
         selected: String?,
         devices: List<PttDevice>,
+        tonesOn: Boolean,
     ) {
         status.setText(voiceStatus)
+        pttTones.isChecked = tonesOn
         audio.setText(audioText(plant, fault))
         allowMic.visibility = if (plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION) View.VISIBLE else View.GONE
         talker.setText(

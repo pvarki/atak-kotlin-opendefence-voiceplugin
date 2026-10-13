@@ -3,9 +3,11 @@ package fi.opendefence.atak.voice
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** VoicePrefs over an in-memory SharedPreferences: the two values, and clear content removing both. */
+/** VoicePrefs over an in-memory SharedPreferences: the values, and clear content removing the net and the device. */
 class VoicePrefsTest {
     private val sp = MemoryPrefs()
     private val prefs = VoicePrefs(sp)
@@ -21,14 +23,25 @@ class VoicePrefsTest {
     }
 
     @Test
-    fun `clear removes both values, synchronously, and nothing else`() {
+    fun `the tones are off until turned on`() {
+        assertFalse(prefs.tones)
+        prefs.tones = true
+        assertTrue(VoicePrefs(sp).tones)
+        prefs.tones = false
+        assertFalse(VoicePrefs(sp).tones)
+    }
+
+    @Test
+    fun `clear removes the net and the device, synchronously, and nothing else`() {
         sp.values["someone_else"] = "kept"
         prefs.netPath = "Missions/Alpha"
         prefs.pttAddress = "AA:BB:CC:DD:EE:FF"
+        prefs.tones = true
         prefs.clear()
         assertNull(prefs.netPath)
         assertNull(prefs.pttAddress)
-        assertEquals(mapOf<String, Any?>("someone_else" to "kept"), sp.values)
+        assertTrue(prefs.tones, "a setting, not data")
+        assertEquals(mapOf<String, Any?>("someone_else" to "kept", "ptt_tones" to true), sp.values)
         assertEquals(1, sp.commits)
     }
 }

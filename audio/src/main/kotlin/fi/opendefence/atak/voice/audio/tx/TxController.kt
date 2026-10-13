@@ -95,7 +95,9 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * the microphone delivers live audio, then PERMIT while the permit tone plays, then TALKING; WARNING is the last
  * [WARN_LEAD_MS] before the cap. Captured audio is discarded until TALKING, and leaves only through [deliver] (plan
  * §2.6 rule 2), encoded and handed to [emit]. A refused press, and transmit ended by the plugin, play one deny tone
- * (DENYING) and then return to IDLE. Only this class reports PTT states, through [onPtt].
+ * (DENYING) and then return to IDLE. Only this class reports PTT states, through [onPtt]. Without [tones] no tone
+ * plays: PERMIT goes straight on to TALKING with the gate open, a refusal reports DENIED and then IDLE at once, and
+ * WARNING only reports.
  *
  * Hand-offs (plan §11.3): every press increments the burst; [capture] tags its frames with it and [onPcm] drops
  * frames of any other burst, so a stopped burst's frames still in flight never reach a new one. Every tone request
@@ -135,6 +137,9 @@ internal class TxController(
             field = value
             if (!value) abort(withTone = true)
         }
+
+    /** Whether the permit, deny and warning tones play: the plugin's setting, off by default. */
+    var tones = false
 
     /** True while the service runs in the foreground with the microphone type. False is treated like !canTalk. */
     var foreground = false
@@ -256,9 +261,11 @@ internal class TxController(
     fun warn() {
         if (state != State.TALKING) return
         state = State.WARNING
-        cancelTimer()
-        gateOpen = false
-        playTone(TptTone.WARNING)
+        if (tones) {
+            cancelTimer()
+            gateOpen = false
+            playTone(TptTone.WARNING)
+        }
         onPtt(PTT_TIMEOUT_WARNING)
     }
 
@@ -398,11 +405,17 @@ internal class TxController(
 
     private fun playPermit() {
         timer = null
+        if (!tones) {
+            onPtt(PTT_PERMIT)
+            talk(queuedMs = null)
+            return
+        }
         playTone(TptTone.PERMIT)
         onPtt(PTT_PERMIT)
     }
 
-    private fun talk(queuedMs: Long) {
+    /** TALKING; the gate opens once the permit tone's [queuedMs] and tail have played, or at once without a tone. */
+    private fun talk(queuedMs: Long?) {
         encodeFailures = 0
         encoder =
             try {
@@ -414,7 +427,12 @@ internal class TxController(
             }
         state = State.TALKING
         sent = false
-        openGateAfterTone(queuedMs)
+        if (queuedMs == null) {
+            cancelTimer()
+            gateOpen = true
+        } else {
+            openGateAfterTone(queuedMs)
+        }
         onPtt(PTT_TALKING)
     }
 
@@ -498,10 +516,17 @@ internal class TxController(
         closeEncoder()
     }
 
-    /** DENIED, then one deny tone; on a cold SCO route only once SCO is up (or failed), so the headset hears it. */
+    /**
+     * DENIED, then one deny tone; on a cold SCO route only once SCO is up (or failed), so the headset hears it.
+     * Without tones, IDLE at once.
+     */
     private fun beginDeny(waitForSco: Boolean) {
         state = State.DENYING
         onPtt(PTT_DENIED)
+        if (!tones) {
+            toIdle()
+            return
+        }
         if (!waitForSco || !needsSco() || scoLink.state == ScoLink.State.CONNECTED) {
             playDeny()
             return
