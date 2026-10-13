@@ -5,6 +5,7 @@ package android.util
  * A JVM stand-in for logcat. AGP's unit-test android.jar throws from every method, and the tests never set
  * unitTests.isReturnDefaultValues, which would make every Android call silently return zero. Test classes come
  * first on the unit-test classpath, so production code that logs runs unchanged and its lines land in [lines].
+ * The unit tests of :audio and :app share this one copy.
  */
 object Log {
     val lines: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())

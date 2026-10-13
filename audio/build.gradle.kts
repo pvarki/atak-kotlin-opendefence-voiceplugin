@@ -59,6 +59,8 @@ android {
     }
     // The JaCoCo that :core already uses: no second agent or report engine to verify.
     testCoverage { jacocoVersion = project.the<JacocoPluginExtension>().toolVersion }
+    // The JVM stand-in for logcat that the unit tests of :audio and :app share.
+    sourceSets["test"].kotlin.srcDir(rootProject.file("testing/src"))
     lint {
         warningsAsErrors = true
         abortOnError = true

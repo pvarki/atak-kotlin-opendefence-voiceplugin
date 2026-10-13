@@ -151,6 +151,8 @@ android {
     }
     packaging { jniLibs { useLegacyPackaging = true } } // takdev's lint fails release builds without it
     bundle { storeArchive { enable = false } } // TAK's inner signing check needs it off
+    // The JVM stand-in for logcat that the unit tests of :audio and :app share.
+    sourceSets["test"].kotlin.srcDir(rootProject.file("testing/src"))
     lint {
         warningsAsErrors = true
     }
