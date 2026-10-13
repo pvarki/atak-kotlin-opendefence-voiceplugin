@@ -30,7 +30,7 @@ from the unreleased harness branch.
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then the full gate the
   same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
   against the repository's published one. Review the diff.
-- TPP zip, only from a tag on reviewed `main`:
+- TPP zip, only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md`):
 
   ```sh
   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=odvoice/ -o <scratch>/odvoice-<version>.zip v<version>

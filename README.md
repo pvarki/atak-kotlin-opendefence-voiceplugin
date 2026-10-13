@@ -74,28 +74,17 @@ and still reports success, so it takes runs 1 to 4, and before every release run
 
 ## Release
 
-Before the merge, the owner runs the [device tests](#device-tests), all four runs.
-
-1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
-   already released, stop: the tag was not made by CI.
-2. Archive the tag, never the working tree, and only a tag on reviewed `main`:
-   `git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=<repo>/ -o <scratch>/<repo>-<version>.zip v<version>`
-3. Unpack it, add `local.properties`, and build `./gradlew assembleCivRelease`. Check the APK
-   (`apkanalyzer manifest print`): exactly three exported components (the discovery stub, the voice service and
-   the permission activity), `:audio`'s eight permissions and no `INTERNET`. Check that the bundled stdlib stays at `kotlin`:
-   `grep -E '^(kotlin|org\.jetbrains|org\.intellij)\.[^ ]+ -> atakplugin' app/build/outputs/mapping/civRelease/mapping.txt | grep -v '\$\$ExternalSynthetic'`
-   prints nothing. R8 generates the `$$ExternalSynthetic*` helpers it may move into `atakplugin`.
-4. Add the point-of-contact address to the zip only. The named TAK.gov account holder submits it to the
-   Third-Party Pipeline, which builds and signs the release.
+[docs/RUNBOOK.md](docs/RUNBOOK.md) holds the release: the device tests before the merge, the TPP zip from a tag on
+reviewed `main`, the release checks, publishing on the update server, and support.
 
 Debug builds carry the SDK development key and load only in developer ATAK. Never put one on an operational
 device.
 
 ## Support
 
-| ATAK        | minSdk | Verified | By         |
-| ----------- | ------ | -------- | ---------- |
-| 5.6.0 (CIV) | 31     | not yet  | maintainer |
+| ATAK        | minSdk | Handsets                    | PTT                                                           | Codec                                       | Verified | By         |
+| ----------- | ------ | --------------------------- | ------------------------------------------------------------- | ------------------------------------------- | -------- | ---------- |
+| 5.6.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key (ATAK in front); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 
 Origin: template v1.0.0+261011 (25b9598).
 
