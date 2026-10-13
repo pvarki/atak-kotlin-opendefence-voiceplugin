@@ -6,10 +6,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
+import android.view.View
 import com.atak.plugins.impl.PluginContextProvider
 import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
@@ -23,6 +26,7 @@ import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.VoiceClient
 import fi.opendefence.atak.voice.core.VoiceState
+import fi.opendefence.atak.voice.devices.SamsungKey
 import gov.tak.api.commons.graphics.Bitmap
 import gov.tak.api.plugin.IPlugin
 import gov.tak.api.plugin.IServiceController
@@ -60,6 +64,9 @@ internal const val TAG = "ODVoice"
  * [VoicePrefs]; the service reports finds and the selected device's link ([PttDevices]). Clear content wipes the
  * choice and the finds, and stops the scan. The selection goes again after every (re)attach, and the stop deselects it.
  *
+ * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key, [SamsungKey] reads ATAK's key
+ * events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
+ *
  * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
  * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
  * [plant] are also read from other threads, so they are volatile. Main sets [canTalk] in the start work, before the
@@ -90,6 +97,8 @@ class VoicePlugin(
     // Built in onStart, torn down in onStop.
     private var scheduler: ScheduledExecutorService? = null
     private var watcher: NetworkAvailabilityWatcher? = null
+    private var samsungKey: SamsungKey? = null
+    private var keyView: MapView? = null // the view the key listener is registered on
 
     @Volatile private var plant: PlantClient? = null
 
@@ -155,6 +164,20 @@ class VoicePlugin(
             ) = guarded("profile") { if (AtakProfile.concerns(key)) readProfile() }
         }
 
+    // ATAK's key events, on main: only the Active Key's are consumed.
+    private val keys =
+        object : View.OnKeyListener {
+            override fun onKey(
+                v: View?,
+                keyCode: Int,
+                event: KeyEvent?,
+            ): Boolean {
+                var consumed = false
+                guarded("key") { consumed = event != null && samsungKey?.onKey(keyCode, event.action, event.repeatCount) == true }
+                return consumed
+            }
+        }
+
     private val outputs =
         object : CotServiceRemote.OutputsChangedListener {
             override fun onCotOutputUpdated(data: Bundle?) = guarded("server update") { hostMayHaveChanged() }
@@ -178,6 +201,10 @@ class VoicePlugin(
                     // ATAK's own context: Android checks the caller's package against ATAK's UID.
                     val atak = checkNotNull(MapView.getMapView()?.context) { "no ATAK context" }
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
+                    if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
+                        samsungKey = SamsungKey(::keyPtt)
+                        keyView = MapView.getMapView()?.also { it.addOnKeyListener(keys) }
+                    }
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
                     prefs = VoicePrefs(atak.getSharedPreferences(VoicePrefs.FILE, Context.MODE_PRIVATE))
                     ClearContentRegistry.getInstance().registerListener(clearContent)
@@ -219,6 +246,10 @@ class VoicePlugin(
                 guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
                 main.removeCallbacks(readHost)
                 guarded("stop network") { watcher?.stop() }
+                guarded("stop key") {
+                    keyView?.removeOnKeyListener(keys)
+                    samsungKey?.release() // while the service is still bound
+                }
                 guarded("stop ptt") { paneView?.release() }
                 guarded("stop pane") { pane?.let { ui?.closePane(it) } }
                 guarded("stop toolbar") { ui?.removeToolbarItem(toolbarItem) }
@@ -237,6 +268,8 @@ class VoicePlugin(
                 }
                 // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
                 watcher = null
+                samsungKey = null
+                keyView = null
                 pane = null
                 paneView = null
                 client = null
@@ -429,6 +462,12 @@ class VoicePlugin(
     private fun ptt(down: Boolean) {
         val p = plant ?: return
         if (down) p.pttDown(IVoicePlant.INPUT_SCREEN) else p.pttUp(IVoicePlant.INPUT_SCREEN)
+    }
+
+    // The Samsung key, as the screen's PTT is: never queued.
+    private fun keyPtt(down: Boolean) {
+        val p = plant ?: return
+        if (down) p.pttDown(IVoicePlant.INPUT_KEY) else p.pttUp(IVoicePlant.INPUT_KEY)
     }
 
     // "Allow microphone": the service's permission activity, which asks for the APK's own fixed permission set.
