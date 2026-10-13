@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
@@ -10,6 +11,7 @@ import android.util.Log
 import com.atak.plugins.impl.PluginContextProvider
 import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
+import com.atakmap.android.preference.AtakPreferences
 import com.atakmap.comms.CommsMapComponent
 import com.atakmap.comms.CotServiceRemote
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
@@ -46,7 +48,9 @@ internal const val TAG = "ODVoice"
  * §11.5 a, g). The client reads the identity inside its dial supplier before every dial, so no field here holds
  * a key or a Dial (J1). Incoming voice goes to the service, the service's frames to the client. The client's
  * canSpeak reaches the service only from `odvoice-core` ([CanTalkMirror]), so the service always ends on the
- * newest value, and the last value goes again after every (re)attach (plan §11.3).
+ * newest value, and the last value goes again after every (re)attach (plan §11.3). Every state also feeds the
+ * auto-follow ([ListenFollower], plan §5.4), with the team and role read from ATAK's preferences on start and on
+ * every change, and posted to `odvoice-core`, which alone uses them.
  *
  * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
  * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
@@ -85,6 +89,8 @@ class VoicePlugin(
     private var server: TakServer? = null // the one the client was built for
     private var attached = false // the service attached since onStart: the client may dial (plan §11.5 a)
     private lateinit var canTalk: CanTalkMirror
+    private var follower: ListenFollower<VoiceClient>? = null // main hands it to each core task; only those use it
+    private var atakPrefs: AtakPreferences? = null
 
     private val toolbarItem =
         ToolbarItem
@@ -117,6 +123,16 @@ class VoicePlugin(
             override fun onClearContent(clearMaps: Boolean) = guarded("clear content") { prefs?.clear() }
         }
 
+    // ATAK's team or role changed: called on main, which reads both and hands them to the core thread. Kept in a
+    // field: SharedPreferences holds its listeners weakly.
+    private val profileChanged =
+        object : SharedPreferences.OnSharedPreferenceChangeListener {
+            override fun onSharedPreferenceChanged(
+                sp: SharedPreferences?,
+                key: String?,
+            ) = guarded("profile") { if (AtakProfile.concerns(key)) readProfile() }
+        }
+
     private val outputs =
         object : CotServiceRemote.OutputsChangedListener {
             override fun onCotOutputUpdated(data: Bundle?) = guarded("server update") { hostMayHaveChanged() }
@@ -130,6 +146,7 @@ class VoicePlugin(
                 try {
                     ui?.addToolbarItem(toolbarItem)
                     canTalk = CanTalkMirror { plant?.setCanTalk(it) } // before the core thread exists
+                    follower = ListenFollower { to, path, on -> to.listen(path, on) }
                     scheduler =
                         Executors.newSingleThreadScheduledExecutor(
                             object : ThreadFactory {
@@ -142,6 +159,8 @@ class VoicePlugin(
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
                     prefs = VoicePrefs(atak.getSharedPreferences(VoicePrefs.FILE, Context.MODE_PRIVATE))
                     ClearContentRegistry.getInstance().registerListener(clearContent)
+                    atakPrefs = AtakPreferences.getInstance(atak).also { it.registerListener(profileChanged) }
+                    readProfile()
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
                     render()
                     // The voice client follows once the service attached (plantLinked).
@@ -175,6 +194,7 @@ class VoicePlugin(
                 // 1. No more host, network or pane events.
                 guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
                 guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
+                guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
                 main.removeCallbacks(readHost)
                 guarded("stop network") { watcher?.stop() }
                 guarded("stop ptt") { paneView?.release() }
@@ -202,6 +222,8 @@ class VoicePlugin(
                 scheduler = null
                 plant = null
                 prefs = null
+                atakPrefs = null
+                follower = null
                 attached = false
                 audio = PlantLink.UNBOUND
                 voiceStatus = ""
@@ -259,6 +281,13 @@ class VoicePlugin(
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
         }
+    }
+
+    // Main: the team and role as ATAK reports them now, for the auto-follow on the core thread.
+    private fun readProfile() {
+        val profile = AtakProfile.read(atakPrefs?.sharedPrefs ?: return)
+        val f = follower ?: return
+        scheduler?.execute(guardedTask("profile") { f.profile(profile) })
     }
 
     private fun hostMayHaveChanged() {
@@ -326,6 +355,7 @@ class VoicePlugin(
         if (client != null && server == next) return
         dropClient()
         val core = scheduler ?: return
+        val f = follower ?: return
         if (next == null) {
             show(context.getString(R.string.status_no_tak_server))
             return
@@ -336,6 +366,7 @@ class VoicePlugin(
         created.onState = { state ->
             guarded("voice state") {
                 canTalk.mirror(state.canSpeak)
+                guarded("follow") { f.state(created, state) } // listens go through the client's own queue
                 main.post(
                     guardedTask("voice state") {
                         if (client === created) {
