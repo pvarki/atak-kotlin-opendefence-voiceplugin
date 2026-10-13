@@ -34,9 +34,16 @@ internal enum class PlantLink {
  * match, logs AUDIT `service_signer_rejected` and binds nothing; the release build has no pin yet, so it fails
  * closed.
  *
- * On connect the client attaches its listener, which is the service's signer check of ATAK. The service refusing
- * ATAK there (SecurityException) logs AUDIT `service_refused` and unbinds, so the client stays unbound until the
- * plugin reloads; ATAK keeps running.
+ * Every bind is a new generation: [bindGen] and [plant] are written on ATAK's main thread only and read from any
+ * thread. On connect the client attaches a new listener for the new generation, and every callback of an older
+ * listener is dropped, on the binder thread and again on main. [plant] is published only once the attach returned,
+ * so no call reaches a binder the service has not attached yet. Calls are never queued: each reads [plant] once,
+ * and while there is none the call is dropped. A PTT edge or a voice frame that arrives late would be worse
+ * than one that is lost.
+ *
+ * The service refusing ATAK (SecurityException from any call) logs AUDIT `service_refused` and unbinds, so the
+ * client stays unbound until the plugin reloads; ATAK keeps running. A RemoteException drops only that call
+ * while the binder still answers a ping; otherwise it counts as the service's death.
  *
  * Callbacks: [onTx] runs on the binder thread that delivered the frame (the voice client posts it to its own
  * thread); [onLink], [onPtt], [onDevice] and [onFault] run on main, through [post]. [bindService] and
@@ -59,6 +66,10 @@ internal class PlantClient(
 ) {
     private val pins = pins.map { it.copyOf() }
 
+    @Volatile private var plant: IVoicePlant? = null
+
+    @Volatile private var bindGen = 0
+
     // Main only: whether bindService was called and not undone, so unbindService is called exactly once.
     private var bound = false
 
@@ -78,8 +89,13 @@ internal class PlantClient(
         }
     }
 
-    /** Main: drops the binder; unbindService runs exactly once per bindService. */
+    /**
+     * Main: drops the binder, so no plant and no callback of the current generation from here on; unbindService
+     * runs exactly once per bindService.
+     */
     fun unbind() {
+        plant = null
+        bindGen++
         if (bound) {
             bound = false
             try {
@@ -87,6 +103,38 @@ internal class PlantClient(
             } catch (e: IllegalArgumentException) {
                 Log.w(TAG, "the voice service was not bound") // the platform dropped the binding already
             }
+        }
+    }
+
+    /** From odvoice-core only, except in teardown once the voice client has gone quiet (plan §11.3). */
+    fun setCanTalk(on: Boolean) = call { it.setCanTalk(on) }
+
+    fun pttDown(inputId: String) = call { it.pttDown(inputId) }
+
+    fun pttUp(inputId: String) = call { it.pttUp(inputId) }
+
+    fun play(
+        session: Int,
+        opus: ByteArray,
+        last: Boolean,
+    ) = call { it.play(session, opus, last) }
+
+    fun scanPtt(on: Boolean) = call { it.scanPtt(on) }
+
+    fun selectPtt(address: String?) = call { it.selectPtt(address) }
+
+    // Never queued: no plant, no call. The plant read here may be unbound meanwhile; the service then refuses or
+    // ignores the call, which is the same as dropping it. The generation is read first, the reverse of the writers'
+    // order, so a binder is never paired with a generation newer than its own.
+    private inline fun call(block: (IVoicePlant) -> Unit) {
+        val gen = bindGen
+        val p = plant ?: return
+        try {
+            block(p)
+        } catch (e: SecurityException) {
+            refused(gen)
+        } catch (e: RemoteException) {
+            if (!p.asBinder().pingBinder()) onMain(gen) { lost() }
         }
     }
 
@@ -98,8 +146,7 @@ internal class PlantClient(
             ) = guarded("voice service connect") { connected(service) }
 
             // The service's process died; BIND_AUTO_CREATE starts it again and connects anew.
-            override fun onServiceDisconnected(name: ComponentName?) =
-                guarded("voice service disconnect") { if (bound) onLink(PlantLink.UNBOUND) }
+            override fun onServiceDisconnected(name: ComponentName?) = guarded("voice service disconnect") { if (bound) lost() }
 
             // The binding cannot come back on its own (the package was replaced): bind again.
             override fun onBindingDied(name: ComponentName?) =
@@ -119,30 +166,59 @@ internal class PlantClient(
                 }
         }
 
-    // Main: the attach is the service's signer check of ATAK; a refusal there unbinds.
+    // Main: a new binder, so a new generation and a new listener. The attach is the service's signer check of
+    // ATAK; a refusal there unbinds. The service refuses every other call until the attach returns, so the binder
+    // is published only then: a call made meanwhile is dropped, and the ATTACHED re-send restores can-talk.
     private fun connected(service: IBinder?) {
         if (!bound) return
         val p = IVoicePlant.Stub.asInterface(service) ?: return
+        val gen = ++bindGen
         try {
-            p.attach(wrap(Listener()))
+            p.attach(wrap(Listener(gen)))
         } catch (e: SecurityException) {
-            Log.e(TAG, "AUDIT service_refused")
-            unbind()
-            onLink(PlantLink.REFUSED)
+            refused(gen)
             return
         } catch (e: RemoteException) {
-            onLink(PlantLink.UNBOUND) // the service died before the attach; it connects again when it restarts
+            lost() // the service died before the attach; it connects again when it restarts
             return
         }
+        plant = p
         onLink(PlantLink.ATTACHED)
     }
 
-    /** The service's callbacks: the frames on the binder thread, the rest on main. */
-    private inner class Listener : IVoiceListener {
+    // Main: the service's process is gone; the next connect starts a new generation.
+    private fun lost() {
+        plant = null
+        bindGen++
+        onLink(PlantLink.UNBOUND)
+    }
+
+    // Any thread: the service refused this generation. On main, unless a newer generation came first, it logs one
+    // AUDIT line and unbinds; the unbind ends the generation, so the refusals of calls still in flight log nothing.
+    private fun refused(gen: Int) {
+        onMain(gen) {
+            Log.e(TAG, "AUDIT service_refused")
+            unbind()
+            onLink(PlantLink.REFUSED)
+        }
+    }
+
+    // Runs [block] on main if [gen] is still the current generation there.
+    private fun onMain(
+        gen: Int,
+        block: () -> Unit,
+    ) {
+        post(guardedTask("voice service event") { if (gen == bindGen) block() })
+    }
+
+    /** The callbacks of one generation; every one is dropped once a newer bind exists (plan §11.3). */
+    private inner class Listener(
+        private val gen: Int,
+    ) : IVoiceListener {
         override fun onTx(
             opus: ByteArray?,
             last: Boolean,
-        ) = guarded("voice frame") { if (opus != null) this@PlantClient.onTx(opus, last) }
+        ) = guarded("voice frame") { if (gen == bindGen && opus != null) this@PlantClient.onTx(opus, last) }
 
         override fun onPtt(state: Int) = event { this@PlantClient.onPtt(state) }
 
@@ -157,7 +233,9 @@ internal class PlantClient(
         // Only the binder that wraps this listener crosses the process boundary.
         override fun asBinder(): IBinder? = null
 
-        private fun event(block: () -> Unit) = post(guardedTask("voice service event", block))
+        private fun event(block: () -> Unit) {
+            if (gen == bindGen) onMain(gen, block)
+        }
     }
 
     companion object {

@@ -4,6 +4,7 @@ package fi.opendefence.atak.voice
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Parcel
+import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
@@ -19,7 +20,7 @@ import kotlin.test.assertNotNull
 private const val SDK_KEY = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
 private const val PKG = "fi.opendefence.atak.voice"
 
-/** PlantClient's bind rules (plan §11.3, §11.6, §7 S9 commit 5) over a fake service; main is a queue the test runs. */
+/** PlantClient's rules (plan §11.3, §11.6, §7 S9 commit 5) over a fake service; main is a queue the test runs. */
 class PlantClientTest {
     private val main = ArrayDeque<Runnable>()
     private var connection: ServiceConnection? = null
@@ -51,6 +52,10 @@ class PlantClientTest {
             onFault = { events += "fault $it" },
             wrap = { it },
         )
+
+    private fun runMain() {
+        while (main.isNotEmpty()) main.removeFirst().run()
+    }
 
     private fun audits() = Log.lines.filter { "AUDIT" in it }
 
@@ -94,12 +99,95 @@ class PlantClientTest {
     }
 
     @Test
-    fun `after unbind unbindService runs once`() {
+    fun `calls while unbound are dropped, never queued for the next attach`() {
+        val client = client()
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        client.bind()
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        client.setCanTalk(true)
+        client.play(1, ByteArray(3), false)
+        client.selectPtt("AA:BB")
+        val first = FakePlant()
+        client.connect(first)
+        assertEquals(listOf("attach"), first.calls)
+
+        assertNotNull(connection).onServiceDisconnected(null)
+        client.pttUp(IVoicePlant.INPUT_SCREEN)
+        client.play(1, ByteArray(3), true)
+        val second = FakePlant()
+        client.connect(second)
+        assertEquals(listOf("attach"), second.calls)
+        assertEquals(listOf("attach"), first.calls)
+        assertEquals(listOf(PlantLink.ATTACHED, PlantLink.UNBOUND, PlantLink.ATTACHED), links)
+    }
+
+    @Test
+    fun `calls reach the attached service`() {
         val client = client()
         client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        client.setCanTalk(true)
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        client.pttUp(IVoicePlant.INPUT_SCREEN)
+        client.play(7, ByteArray(5), true)
+        client.scanPtt(false)
+        client.selectPtt(null)
+        assertEquals(
+            listOf("attach", "canTalk true", "down screen", "up screen", "play 7 5 true", "scan false", "select null"),
+            plant.calls,
+        )
+    }
+
+    @Test
+    fun `every callback of an older listener is dropped`() {
+        val client = client()
+        client.bind()
+        val old = client.connect(FakePlant())
+        assertNotNull(connection).onServiceDisconnected(null)
+        val current = client.connect(FakePlant())
+
+        old.onTx(ByteArray(4), false)
+        old.onPtt(IVoiceListener.PTT_TALKING)
+        old.onPttDevice("old", "AA", true)
+        old.onFault(IVoiceListener.FAULT_CAPTURE)
+        runMain()
+        assertEquals(emptyList(), events)
+
+        current.onTx(ByteArray(4), true)
+        current.onPtt(IVoiceListener.PTT_PERMIT)
+        current.onPttDevice("dev", "BB", false)
+        current.onFault(IVoiceListener.FAULT_MIC_PERMISSION)
+        assertEquals(listOf("tx 4 true"), events) // the frame on the binder thread; the rest waits for main
+        runMain()
+        assertEquals(listOf("tx 4 true", "ptt 1", "device dev BB false", "fault 1"), events)
+    }
+
+    @Test
+    fun `a callback waiting for main is dropped when a newer bind came first`() {
+        val client = client()
+        client.bind()
+        val old = client.connect(FakePlant())
+        old.onPtt(IVoiceListener.PTT_DENIED)
+        old.onFault(IVoiceListener.FAULT_NOT_FOREGROUND)
+        assertNotNull(connection).onServiceDisconnected(null)
         client.connect(FakePlant())
+        runMain()
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun `after unbind no callback runs and unbindService runs once`() {
+        val client = client()
+        client.bind()
+        val l = client.connect(FakePlant())
+        l.onPtt(IVoiceListener.PTT_TALKING)
         client.unbind()
         client.unbind()
+        l.onTx(ByteArray(2), false)
+        l.onFault(IVoiceListener.FAULT_CAPTURE)
+        runMain()
+        assertEquals(emptyList(), events)
         assertEquals(1, unbinds)
     }
 
@@ -109,10 +197,76 @@ class PlantClientTest {
         client.bind()
         val plant = FakePlant().apply { refuse = true }
         assertNotNull(connection).onServiceConnected(null, plant.binder)
+        runMain()
         assertEquals(listOf("E/ODVoice: AUDIT service_refused"), audits())
         assertEquals(1, unbinds)
         assertEquals(listOf(PlantLink.REFUSED), links)
+        plant.refuse = false
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        assertEquals(emptyList(), plant.calls)
         assertEquals(1, binds) // no rebind until the plugin reloads
+    }
+
+    @Test
+    fun `a call made while the attach runs is dropped, never refused`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant().apply { duringAttach = { client.setCanTalk(true) } } // odvoice-core, meanwhile
+        client.connect(plant)
+        runMain()
+        assertEquals(listOf("attach"), plant.calls)
+        assertEquals(listOf(PlantLink.ATTACHED), links)
+        assertEquals(emptyList(), audits())
+        assertEquals(0, unbinds)
+        client.setCanTalk(true)
+        assertEquals(listOf("attach", "canTalk true"), plant.calls)
+    }
+
+    @Test
+    fun `a refusal of a later call never reaches the caller and unbinds`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        plant.refuse = true
+        client.setCanTalk(false) // throws nothing on the core thread
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        runMain()
+        assertEquals(1, unbinds)
+        assertEquals(listOf(PlantLink.ATTACHED, PlantLink.REFUSED), links)
+        assertEquals(listOf("E/ODVoice: AUDIT service_refused"), audits()) // one refusal, one line
+    }
+
+    @Test
+    fun `a remote exception with a live binder drops only that call`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        plant.failNext = true
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        runMain()
+        client.pttUp(IVoicePlant.INPUT_SCREEN)
+        assertEquals(listOf("attach", "up screen"), plant.calls)
+        assertEquals(listOf(PlantLink.ATTACHED), links)
+    }
+
+    @Test
+    fun `a remote exception with a dead binder ends the generation`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant()
+        val l = client.connect(plant)
+        plant.failNext = true
+        plant.binder.alive = false
+        client.pttDown(IVoicePlant.INPUT_SCREEN)
+        runMain()
+        assertEquals(listOf(PlantLink.ATTACHED, PlantLink.UNBOUND), links)
+        l.onTx(ByteArray(1), true)
+        client.pttUp(IVoicePlant.INPUT_SCREEN)
+        assertEquals(emptyList(), events)
+        assertEquals(listOf("attach"), plant.calls)
+        assertEquals(0, unbinds) // still bound: BIND_AUTO_CREATE connects the restarted service
     }
 
     @Test
@@ -137,11 +291,13 @@ class PlantClientTest {
 private class FakeBinder(
     private val plant: IVoicePlant,
 ) : IBinder {
+    var alive = true
+
     override fun getInterfaceDescriptor(): String = IVoicePlant.DESCRIPTOR
 
-    override fun pingBinder() = true
+    override fun pingBinder() = alive
 
-    override fun isBinderAlive() = true
+    override fun isBinderAlive() = alive
 
     override fun queryLocalInterface(descriptor: String): IVoicePlant = plant
 
@@ -175,17 +331,23 @@ private class FakeBinder(
 
 /**
  * The voice service as the plugin sees it: records every call; [refuse] is the gate saying no, and like CallerGate
- * it refuses every call but the attach until an attach returned.
+ * it refuses every call but the attach until an attach returned. [duringAttach] runs inside the attach.
  */
 private class FakePlant : IVoicePlant {
     val binder = FakeBinder(this)
     val calls = mutableListOf<String>()
     var listener: IVoiceListener? = null
     var refuse = false
+    var failNext = false
+    var duringAttach: () -> Unit = {}
     private var attached = false
 
     private fun record(call: String) {
         if (refuse || !(attached || call == "attach")) throw SecurityException("voice service caller refused")
+        if (failNext) {
+            failNext = false
+            throw RemoteException()
+        }
         calls += call
     }
 
@@ -193,6 +355,7 @@ private class FakePlant : IVoicePlant {
 
     override fun attach(l: IVoiceListener?) {
         record("attach")
+        duringAttach()
         listener = l
         attached = true
     }
