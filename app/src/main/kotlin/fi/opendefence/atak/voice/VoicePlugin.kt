@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice
 
+import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
@@ -53,6 +55,11 @@ internal const val TAG = "ODVoice"
  * every change, and posted to `odvoice-core`, which alone uses them. The pane's listen toggles go there too, and
  * live in memory until the plugin stops.
  *
+ * The PTT device picker: a scan asks the service to look for BLE PTT devices, after asking for the APK's Bluetooth
+ * permissions if it lacks one; the user's choice goes to the service ([PlantClient.selectPtt]) and into
+ * [VoicePrefs]; the service reports finds and the selected device's link ([PttDevices]). Clear content wipes the
+ * choice and the finds, and stops the scan. The selection goes again after every (re)attach, and the stop deselects it.
+ *
  * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
  * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
  * [plant] are also read from other threads, so they are volatile. Main sets [canTalk] in the start work, before the
@@ -78,6 +85,7 @@ class VoicePlugin(
     private var audio = PlantLink.UNBOUND
     private var pttState = IVoiceListener.PTT_IDLE
     private var fault = 0 // the service's last fault since the last attach or transmission; 0 for none
+    private val pttDevices = PttDevices()
 
     // Built in onStart, torn down in onStop.
     private var scheduler: ScheduledExecutorService? = null
@@ -119,10 +127,22 @@ class VoicePlugin(
             override fun onPaneClose() = guarded("pane") { paneView?.release() }
         }
 
-    // ATAK's clear content: the two stored values go (plan §7 S9 commit 7). XV's panic wipe left its preferences.
+    // ATAK's clear content: the two stored values go (plan §7 S9 commit 7), the service lets the PTT device go and
+    // stops its scan, and the picker forgets the devices it found, on main. XV's panic wipe left its preferences.
     private val clearContent =
         object : ClearContentRegistry.ClearContentListener {
-            override fun onClearContent(clearMaps: Boolean) = guarded("clear content") { prefs?.clear() }
+            override fun onClearContent(clearMaps: Boolean) =
+                guarded("clear content") {
+                    prefs?.clear()
+                    plant?.selectPtt(null)
+                    plant?.scanPtt(false)
+                    main.post(
+                        guardedTask("clear content") {
+                            pttDevices.clear(null)
+                            render()
+                        },
+                    )
+                }
         }
 
     // ATAK's team or role changed: called on main, which reads both and hands them to the core thread. Kept in a
@@ -176,7 +196,7 @@ class VoicePlugin(
                                 onLink = ::plantLinked,
                                 onTx = { opus, last -> client?.sendVoice(opus, last) },
                                 onPtt = ::pttChanged,
-                                onDevice = { _, _, _ -> }, // PTT devices arrive with S11
+                                onDevice = ::deviceReported,
                                 onFault = ::faulted,
                             ).also { it.bind() }
                     Log.i(TAG, "started")
@@ -233,6 +253,7 @@ class VoicePlugin(
                 listens = emptySet()
                 pttState = IVoiceListener.PTT_IDLE
                 fault = 0
+                pttDevices.clear(null)
                 Log.i(TAG, "stopped")
             }
         }
@@ -335,6 +356,7 @@ class VoicePlugin(
         audio = link
         pttState = IVoiceListener.PTT_IDLE
         fault = 0
+        pttDevices.unlink() // every attach starts without a device; the selection goes again below
         when (link) {
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
@@ -360,6 +382,41 @@ class VoicePlugin(
     private fun pttChanged(state: Int) {
         pttState = state
         if (state == IVoiceListener.PTT_PERMIT || state == IVoiceListener.PTT_TALKING) fault = 0
+        render()
+    }
+
+    // Main: a device the scan found, or the selected device's link.
+    private fun deviceReported(
+        name: String?,
+        address: String?,
+        connected: Boolean,
+    ) {
+        pttDevices.report(name, address, connected, prefs?.pttAddress)
+        render()
+    }
+
+    // "Scan for PTT devices": the scan and the device's link need the APK's own Bluetooth grants, which only its
+    // permission activity can ask for; with both, a new scan replaces the old finds, and the selected device stays.
+    private fun scanPtt() {
+        val pm = MapView.getMapView()?.context?.packageManager ?: return
+        val missing =
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT).any {
+                pm.checkPermission(it, context.packageName) != PackageManager.PERMISSION_GRANTED
+            }
+        if (missing) {
+            askPermission()
+            return
+        }
+        pttDevices.clear(prefs?.pttAddress)
+        plant?.scanPtt(true)
+        render()
+    }
+
+    // The user's PTT device, or none: stored, then sent; the service opens only this address.
+    private fun pickPtt(address: String?) {
+        pttDevices.picked(prefs?.pttAddress, address)
+        prefs?.pttAddress = address
+        plant?.selectPtt(address)
         render()
     }
 
@@ -436,7 +493,8 @@ class VoicePlugin(
     }
 
     private fun render() {
-        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, prefs?.netPath, listens)
+        val selected = prefs?.pttAddress
+        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, prefs?.netPath, listens, selected, pttDevices.rows(selected))
     }
 
     private fun statusOf(state: VoiceState): String =
@@ -479,6 +537,8 @@ class VoicePlugin(
                         listen = ::toggleListen,
                         ptt = ::ptt,
                         askPermission = ::askPermission,
+                        pickPtt = ::pickPtt,
+                        scanPtt = ::scanPtt,
                     )
                 paneView = view
                 render()

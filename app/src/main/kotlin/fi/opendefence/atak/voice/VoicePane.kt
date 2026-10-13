@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.atak.plugins.impl.PluginLayoutInflater
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.redactedAddress
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 
@@ -24,6 +25,10 @@ import fi.opendefence.atak.voice.core.VoiceState
  * FAULT_MIC_PERMISSION and starts the service's permission activity. A net the user joined or asked to listen to
  * that the server blocks shows as "No access to <path>". [listen] reports a toggle; root A keeps the toggles in
  * memory only.
+ *
+ * The PTT device picker (plan §7 S11 commit 3): the selected device and its link, "Scan for PTT devices" ([scanPtt])
+ * and the devices found, each with a "Use" ([pickPtt] with its address), and "Forget the PTT device" ([pickPtt]
+ * with null). Names come from the devices' own advertising and show as plain text; addresses show redacted.
  *
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7); server text
  * arrives cleaned by the core. [ptt] gets true on the press and false on the release, once each. Only lifting the
@@ -37,6 +42,8 @@ internal class VoicePane(
     private val listen: (path: String, on: Boolean) -> Unit,
     private val ptt: (down: Boolean) -> Unit,
     askPermission: () -> Unit,
+    private val pickPtt: (address: String?) -> Unit,
+    scanPtt: () -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val status: TextView = view.findViewById(R.id.voice_status)
@@ -47,7 +54,11 @@ internal class VoicePane(
     private val pttButton = PttButton(context)
     private val netReason: TextView = view.findViewById(R.id.net_reason)
     private val nets: LinearLayout = view.findViewById(R.id.nets)
+    private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
+    private val pttForget: Button = view.findViewById(R.id.ptt_forget)
+    private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
     private var shownRows: List<NetRow>? = null
+    private var shownDevices: Pair<String?, List<PttDevice>>? = null
     private var pressed = false
 
     init {
@@ -60,6 +71,16 @@ internal class VoicePane(
         allowMic.setOnClickListener(
             object : View.OnClickListener {
                 override fun onClick(v: View) = guarded("allow microphone") { askPermission() }
+            },
+        )
+        view.findViewById<Button>(R.id.ptt_scan).setOnClickListener(
+            object : View.OnClickListener {
+                override fun onClick(v: View) = guarded("ptt scan") { scanPtt() }
+            },
+        )
+        pttForget.setOnClickListener(
+            object : View.OnClickListener {
+                override fun onClick(v: View) = guarded("ptt forget") { pickPtt(null) }
             },
         )
         pttButton.setOnTouchListener(
@@ -107,7 +128,8 @@ internal class VoicePane(
     /**
      * [voiceStatus] is the link line root A built; [voice] the client's last snapshot (null without a client),
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
-     * the net the user last joined (null for none) and [listens] the nets root A asks the client to listen to.
+     * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to, and
+     * [devices] the picker's list, led by the selected PTT device [selected] (null for none).
      */
     fun render(
         voiceStatus: String,
@@ -117,6 +139,8 @@ internal class VoicePane(
         fault: Int,
         wanted: String?,
         listens: Set<String>,
+        selected: String?,
+        devices: List<PttDevice>,
     ) {
         status.setText(voiceStatus)
         audio.setText(audioText(plant, fault))
@@ -133,7 +157,53 @@ internal class VoicePane(
         if (plant != PlantLink.ATTACHED) release()
         netReason.setText(noAccess(voice, wanted)?.let { context.getString(R.string.net_no_access, it) }.orEmpty())
         renderNets(netTree(voice, listens))
+        renderDevices(selected, devices)
     }
+
+    // The selected device and its link, then every device but the selected one with its "Use". Rebuilt only when
+    // a row changed.
+    private fun renderDevices(
+        selected: String?,
+        devices: List<PttDevice>,
+    ) {
+        if (shownDevices == selected to devices) return
+        shownDevices = selected to devices
+        val chosen = devices.firstOrNull { it.address == selected }
+        pttDevice.setText(
+            chosen?.let {
+                context.getString(if (it.connected) R.string.ptt_device_connected else R.string.ptt_device_not_connected, label(it))
+            } ?: context.getString(R.string.ptt_device_none),
+        )
+        pttForget.visibility = if (chosen != null) View.VISIBLE else View.GONE
+        pttDevices.removeAllViews()
+        for (device in devices) {
+            if (device.address == selected) continue
+            val line = LinearLayout(context)
+            line.orientation = LinearLayout.HORIZONTAL
+            line.gravity = Gravity.CENTER_VERTICAL
+            val name = TextView(context)
+            name.setText(label(device))
+            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val use = Button(context)
+            use.setText(context.getString(R.string.ptt_use))
+            use.contentDescription = context.getString(R.string.ptt_use_desc, label(device))
+            use.isAllCaps = false
+            use.setOnClickListener(
+                object : View.OnClickListener {
+                    override fun onClick(v: View) = guarded("ptt use") { pickPtt(device.address) }
+                },
+            )
+            line.addView(use)
+            pttDevices.addView(line)
+        }
+    }
+
+    private fun label(device: PttDevice): String =
+        context.getString(
+            R.string.ptt_device_label,
+            device.name?.takeIf { it.isNotBlank() } ?: context.getString(R.string.ptt_device_unnamed),
+            redactedAddress(device.address),
+        )
 
     private fun audioText(
         plant: PlantLink,

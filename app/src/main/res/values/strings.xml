@@ -43,4 +43,15 @@
     <string name="net_listen_desc">Listen to %1$s</string>
     <string name="net_listening">%1$s (listening)</string>
     <string name="net_no_access">No access to %1$s</string>
+    <!-- The PTT device picker (plan §7 S11 commit 3). -->
+    <string name="ptt_devices">PTT device</string>
+    <string name="ptt_device_none">No PTT device selected</string>
+    <string name="ptt_device_connected">%1$s: connected</string>
+    <string name="ptt_device_not_connected">%1$s: not connected</string>
+    <string name="ptt_device_label">%1$s (%2$s)</string>
+    <string name="ptt_device_unnamed">Unnamed</string>
+    <string name="ptt_scan">Scan for PTT devices</string>
+    <string name="ptt_forget">Forget the PTT device</string>
+    <string name="ptt_use">Use</string>
+    <string name="ptt_use_desc">Use %1$s</string>
 </resources>
