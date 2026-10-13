@@ -7,12 +7,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.TextView
 import com.atak.plugins.impl.PluginContextProvider
-import com.atak.plugins.impl.PluginLayoutInflater
 import com.atakmap.android.maps.MapView
 import com.atakmap.comms.CommsMapComponent
 import com.atakmap.comms.CotServiceRemote
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
+import fi.opendefence.atak.voice.audio.ipc.permissionIntent
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.VoiceClient
@@ -64,9 +65,13 @@ class VoicePlugin(
     private val ui: IHostUIService? = services.getService(IHostUIService::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var pane: Pane? = null
-    private var statusView: TextView? = null
+    private var paneView: VoicePane? = null
     private var voiceStatus = ""
+    private var voiceState: VoiceState? = null // the current client's last snapshot
     private var audio = PlantLink.UNBOUND
+    private var pttState = IVoiceListener.PTT_IDLE
+    private var fault = 0 // the service's last fault since the last attach or transmission; 0 for none
+    private var netPath: String? = null // the net the user last joined, kept while the server blocks it
 
     // Built in onStart, torn down in onStop.
     private var scheduler: ScheduledExecutorService? = null
@@ -95,6 +100,14 @@ class VoicePlugin(
     // ATAK calls its output listeners one after another, TAKServerListener's among them. A post reads the
     // server list once they have all run, and coalesces a burst of updates.
     private val readHost = guardedTask("server update") { if (scheduler != null) rebuild(AtakIdentity.server()) }
+
+    // A press on the on-screen PTT ends when the pane hides or closes.
+    private val paneLifecycle =
+        object : IHostUIService.IPaneLifecycleListener {
+            override fun onPaneVisible(visible: Boolean) = guarded("pane") { if (!visible) paneView?.release() }
+
+            override fun onPaneClose() = guarded("pane") { paneView?.release() }
+        }
 
     private val outputs =
         object : CotServiceRemote.OutputsChangedListener {
@@ -130,9 +143,9 @@ class VoicePlugin(
                                 post = { main.post(it) },
                                 onLink = ::plantLinked,
                                 onTx = { opus, last -> client?.sendVoice(opus, last) },
-                                onPtt = {},
-                                onDevice = { _, _, _ -> },
-                                onFault = {},
+                                onPtt = ::pttChanged,
+                                onDevice = { _, _, _ -> }, // PTT devices arrive with S11
+                                onFault = ::faulted,
                             ).also { it.bind() }
                     Log.i(TAG, "started")
                 } catch (e: Throwable) {
@@ -152,6 +165,7 @@ class VoicePlugin(
                 guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
                 main.removeCallbacks(readHost)
                 guarded("stop network") { watcher?.stop() }
+                guarded("stop ptt") { paneView?.release() }
                 guarded("stop pane") { pane?.let { ui?.closePane(it) } }
                 guarded("stop toolbar") { ui?.removeToolbarItem(toolbarItem) }
                 // 2. The client publishes CLOSED and runs no callback once this returns.
@@ -170,7 +184,7 @@ class VoicePlugin(
                 // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
                 watcher = null
                 pane = null
-                statusView = null
+                paneView = null
                 client = null
                 server = null
                 scheduler = null
@@ -178,6 +192,10 @@ class VoicePlugin(
                 attached = false
                 audio = PlantLink.UNBOUND
                 voiceStatus = ""
+                voiceState = null
+                pttState = IVoiceListener.PTT_IDLE
+                fault = 0
+                netPath = null
                 Log.i(TAG, "stopped")
             }
         }
@@ -236,11 +254,13 @@ class VoicePlugin(
         main.post(readHost)
     }
 
-    // The service's state, on main. Each (re)attach re-sends can-talk from the core; the first one lets the voice
-    // client dial. A refusal or an untrusted signer holds until the plugin reloads: with no audio there is no voice
-    // session either (plan §11.5 a), so the client goes and none dials again.
+    // The service's state, on main. Each (re)attach clears the old PTT state and fault and re-sends can-talk from
+    // the core; the first one lets the voice client dial. A refusal or an untrusted signer holds until the plugin
+    // reloads: with no audio there is no voice session either (plan §11.5 a), so the client goes and none dials again.
     private fun plantLinked(link: PlantLink) {
         audio = link
+        pttState = IVoiceListener.PTT_IDLE
+        fault = 0
         when (link) {
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
@@ -261,6 +281,29 @@ class VoicePlugin(
         render()
     }
 
+    // Main: the service's PTT state. A transmission clears the last fault: the microphone works again.
+    private fun pttChanged(state: Int) {
+        pttState = state
+        if (state == IVoiceListener.PTT_PERMIT || state == IVoiceListener.PTT_TALKING) fault = 0
+        render()
+    }
+
+    private fun faulted(code: Int) {
+        fault = code
+        render()
+    }
+
+    // The on-screen PTT (plan §11.5 c): never queued, so a press while the service is away is lost.
+    private fun ptt(down: Boolean) {
+        val p = plant ?: return
+        if (down) p.pttDown(IVoicePlant.INPUT_SCREEN) else p.pttUp(IVoicePlant.INPUT_SCREEN)
+    }
+
+    // "Allow microphone": the service's permission activity, which asks for the APK's own fixed permission set.
+    private fun askPermission() {
+        MapView.getMapView()?.context?.startActivity(permissionIntent(context.packageName))
+    }
+
     // One client per TAK server: the same host and port keep their client, any change replaces it (plan §11.5 g).
     // The port counts because ATAK keys the identity by it (AtakIdentity.read). Nothing dials before the service
     // attached: without it there is no audio either way.
@@ -279,7 +322,14 @@ class VoicePlugin(
         created.onState = { state ->
             guarded("voice state") {
                 canTalk.mirror(state.canSpeak)
-                main.post(guardedTask("voice state") { if (client === created) show(statusOf(state)) })
+                main.post(
+                    guardedTask("voice state") {
+                        if (client === created) {
+                            voiceState = state
+                            show(statusOf(state))
+                        }
+                    },
+                )
             }
         }
         created.onVoice = { session, opus, last -> guarded("voice frame") { plant?.play(session, opus, last) } }
@@ -294,6 +344,7 @@ class VoicePlugin(
         val old = client ?: return
         client = null
         server = null
+        voiceState = null
         old.disconnect()
         scheduler?.execute(guardedTask("can-talk") { canTalk.mirror(false) })
     }
@@ -303,19 +354,9 @@ class VoicePlugin(
         render()
     }
 
-    // Plain text only (plan P7); server text arrives cleaned by the core.
     private fun render() {
-        statusView?.setText(listOfNotNull(voiceStatus.ifEmpty { null }, audioStatus()).joinToString("\n"))
+        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, netPath)
     }
-
-    // The service's state as the user sees it (plan §11.6); nothing while attached.
-    private fun audioStatus(): String? =
-        when (audio) {
-            PlantLink.ATTACHED -> null
-            PlantLink.UNBOUND -> context.getString(R.string.audio_unbound)
-            PlantLink.UNTRUSTED -> context.getString(R.string.audio_untrusted)
-            PlantLink.REFUSED -> context.getString(R.string.audio_refused)
-        }
 
     private fun statusOf(state: VoiceState): String =
         when (state.link) {
@@ -347,17 +388,26 @@ class VoicePlugin(
         val host = ui ?: return
         val shown =
             pane ?: run {
-                val view = PluginLayoutInflater.inflate(context, R.layout.pane, null) as TextView
-                statusView = view
+                val view =
+                    VoicePane(
+                        context = context,
+                        join = { path ->
+                            netPath = path
+                            client?.join(path)
+                        },
+                        ptt = ::ptt,
+                        askPermission = ::askPermission,
+                    )
+                paneView = view
                 render()
-                PaneBuilder(view)
+                PaneBuilder(view.view)
                     .setMetaValue(Pane.RELATIVE_LOCATION, Pane.Location.Default)
                     .setMetaValue(Pane.PREFERRED_WIDTH_RATIO, 0.5)
                     .setMetaValue(Pane.PREFERRED_HEIGHT_RATIO, 0.5)
                     .build()
                     .also { pane = it }
             }
-        if (!host.isPaneVisible(shown)) host.showPane(shown, null)
+        if (!host.isPaneVisible(shown)) host.showPane(shown, paneLifecycle)
     }
 
     private companion object {

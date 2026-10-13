@@ -21,4 +21,21 @@
     <string name="audio_unbound">Audio service not running; PTT does nothing</string>
     <string name="audio_untrusted">Audio service not trusted</string>
     <string name="audio_refused">Audio service refused</string>
+    <string name="fault_mic_permission">Microphone permission needed</string>
+    <string name="allow_microphone">Allow microphone</string>
+    <string name="fault_not_foreground">Open ATAK to restore PTT</string>
+    <string name="fault_capture">Microphone failed</string>
+    <string name="fault_bluetooth_off">Bluetooth is off</string>
+    <!-- PTT and nets in the pane. -->
+    <string name="ptt">Push to talk</string>
+    <string name="ptt_talking">Transmitting</string>
+    <string name="ptt_timeout_warning">Transmission ends soon</string>
+    <string name="ptt_denied">PTT denied</string>
+    <string name="ptt_denied_not_connected">Not connected</string>
+    <string name="ptt_denied_no_net">No net</string>
+    <string name="ptt_denied_no_speak">No permission to talk in this net</string>
+    <string name="talking">Talking: %1$s</string>
+    <string name="nets">Nets</string>
+    <string name="nets_none">No nets to join</string>
+    <string name="net_no_access">No access to %1$s</string>
 </resources>
