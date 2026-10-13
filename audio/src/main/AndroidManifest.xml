@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Exactly these six (plan §4.5), checked by checkDebugManifestSurface. No INTERNET: this UID has no network. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!--
+            Exported so that ATAK's UID can bind it. ATAK and the plugin have different signers, so no signature
+            permission fits: CallerGate checks ATAK's signer at attach and the UID on every call (plan §2.4, J2).
+            Bound-only, microphone type only.
+        -->
+        <service
+            android:name="fi.opendefence.atak.voice.audio.service.VoiceService"
+            android:exported="true"
+            android:foregroundServiceType="microphone"
+            tools:ignore="ExportedService" />
+    </application>
+</manifest>

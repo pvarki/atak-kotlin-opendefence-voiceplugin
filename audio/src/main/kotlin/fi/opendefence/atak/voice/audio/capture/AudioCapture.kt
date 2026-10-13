@@ -3,7 +3,6 @@
 package fi.opendefence.atak.voice.audio.capture
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
@@ -297,19 +296,18 @@ internal class AudioCapture(
         }
         val record =
             try {
-                build(
-                    AudioRecord
-                        .Builder()
-                        .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-                        .setAudioFormat(
-                            AudioFormat
-                                .Builder()
-                                .setSampleRate(SAMPLE_RATE_HZ)
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                                .build(),
-                        ).setBufferSizeInBytes(bufferBytes()),
-                )
+                AudioRecord
+                    .Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    .setAudioFormat(
+                        AudioFormat
+                            .Builder()
+                            .setSampleRate(SAMPLE_RATE_HZ)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build(),
+                    ).setBufferSizeInBytes(bufferBytes())
+                    .build()
             } catch (e: UnsupportedOperationException) {
                 Log.e(TAG, "AudioRecord refused the format", e)
                 fault(r, FAULT_CAPTURE)
@@ -324,11 +322,6 @@ internal class AudioCapture(
         preferScoInput(record)
         return record
     }
-
-    // TODO: drop this suppression once the manifest declares RECORD_AUDIO. open() checks the grant before it calls
-    // this, and reports a missing one as FAULT_MIC_PERMISSION.
-    @SuppressLint("MissingPermission")
-    private fun build(builder: AudioRecord.Builder): AudioRecord = builder.build()
 
     private fun begin(
         r: Run,

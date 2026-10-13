@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.service
+
+import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceInfo
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.RemoteException
+import android.os.SystemClock
+import android.util.Log
+import fi.opendefence.atak.voice.audio.BuildConfig
+import fi.opendefence.atak.voice.audio.R
+import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.capture.AudioCapture
+import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusDecoder
+import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusEncoder
+import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
+import fi.opendefence.atak.voice.audio.ipc.GatedStub
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.plantIntent
+import fi.opendefence.atak.voice.audio.playback.AudioPlayback
+import fi.opendefence.atak.voice.audio.playback.PcmTrack
+import fi.opendefence.atak.voice.audio.playback.TrackSink
+import fi.opendefence.atak.voice.audio.route.AudioRouter
+import fi.opendefence.atak.voice.audio.route.BtAudioMode
+import fi.opendefence.atak.voice.audio.route.BtAudioPolicy
+import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.tx.PttDispatcher
+import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
+import fi.opendefence.atak.voice.audio.tx.TxController
+import java.io.File
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
+
+private const val CHANNEL_ID = "odvoice"
+private const val NOTIFICATION_ID = 1
+private const val AUDIT_MARK_FILE = "audit-mark"
+
+/**
+ * Composition root B (plan §2.2, §11.2): the voice service in the plugin APK's own process. Exported, so that
+ * ATAK's UID can bind it, and gated by signer in [GatedStub]; bound-only, with the microphone foreground-service
+ * type and one notification channel. It builds the audio pieces, wires them on their threads (plan §11.3) and
+ * hands the binder's rules to [Plant].
+ *
+ * Threads: odvoice-audio (a single-thread scheduler) owns transmit, the dispatcher, the router, the SCO link and
+ * audio focus; odvoice-play (a HandlerThread) owns playback and its track; binder threads only check and post.
+ *
+ * Binds: only the plugin's one intent, [plantIntent], gets the binder, and only its unbind ends the attach. The
+ * platform calls onBind and onUnbind once per filter-equal bind intent, not once per service, so any app could
+ * otherwise end ATAK's attach by binding with another intent and unbinding. onUnbind answers true for the plugin's
+ * intent: the platform then calls onRebind on its next bind, which re-arms the onUnbind of the bind after it.
+ * Answering false would deliver that intent's onUnbind only once per service instance, so while any other bind
+ * (of any intent) kept the service alive, every later unload of the plugin would leave its attach in place.
+ *
+ * Starts: a start of any kind is foreign, since the service is bound-only. It logs AUDIT `foreign_start_ignored`
+ * (rate-limited across processes), undoes the started state with stopSelf(startId) and asks not to be restarted. A
+ * foreign startService leaves a bound client untouched. A foreign startForegroundService does not, whenever the
+ * service is not in the foreground already (N19, confirmed from the AOSP source; no workaround in code): with no
+ * client bound, stopSelf brings the service down while the platform still waits for startForeground, which crashes
+ * the APK process at once; while bound but not in the foreground (before the attach, or after a refused foreground
+ * start), the platform's foreground timeout ANR-kills the process. While ATAK is attached and the service is in the
+ * foreground, such a start is harmless.
+ */
+class VoiceService : Service() {
+    private lateinit var audio: ScheduledThreadPoolExecutor
+    private lateinit var playThread: HandlerThread
+    private lateinit var playHandler: Handler
+    private lateinit var scoLink: ScoLink
+    private lateinit var router: AudioRouter
+    private lateinit var policy: BtAudioPolicy
+    private lateinit var controller: AudioControllerImpl
+    private lateinit var capture: AudioCapture
+    private lateinit var track: PcmTrack
+    private lateinit var sink: TrackSink
+    private lateinit var playback: AudioPlayback
+    private lateinit var playbackSco: PlaybackSco
+    private lateinit var tx: TxController
+    private lateinit var dispatcher: PttDispatcher
+    private lateinit var gate: CallerGate
+    private lateinit var plant: Plant
+    private lateinit var binder: IBinder
+
+    override fun onCreate() {
+        super.onCreate()
+        initAudit(this)
+        val notifications = checkNotNull(getSystemService(NotificationManager::class.java))
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, getString(R.string.voice_channel_name), NotificationManager.IMPORTANCE_LOW),
+        )
+        // After shutdown, work is discarded rather than refused: a late platform callback (focus, devices, SCO) that
+        // posts here must not throw on the platform's thread.
+        audio =
+            ScheduledThreadPoolExecutor(1, { Thread(it, "odvoice-audio") }, ThreadPoolExecutor.DiscardPolicy()).apply {
+                executeExistingDelayedTasksAfterShutdownPolicy = false // no timer outlives onDestroy
+                removeOnCancelPolicy = true
+            }
+        playThread = HandlerThread("odvoice-play").apply { start() }
+        playHandler = Handler(playThread.looper)
+        val playSchedule = { delayMs: Long, task: Runnable ->
+            playHandler.postDelayed(task, delayMs)
+            val cancel: () -> Unit = { playHandler.removeCallbacks(task) }
+            cancel
+        }
+
+        scoLink = ScoLink.create(this, audio)
+        router = AudioRouter.create(this, audio)
+        policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime)
+        val needsSco = { policy.classify() == BtAudioMode.HFP_ONLY }
+        controller =
+            AudioControllerImpl.create(
+                context = this,
+                scheduler = audio,
+                // A voice-communication stream plays on the earpiece unless the speaker is selected for it.
+                useSpeaker = { scoLink.holdersCount() == 0 && router.preferredDevice()?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
+                onSuspend = {
+                    // Focus lost during transmit (a call): the link is the platform's now, and the burst ends.
+                    scoLink.handleSystemSuspend()
+                    tx.abort(withTone = true)
+                },
+                onFocusLost = { onPlay { sink.onFocusLost() } },
+            )
+        capture =
+            AudioCapture(
+                context = this,
+                onFrame = { burst, pcm -> onAudio { tx.onPcm(burst, pcm) } },
+                onFault = { code ->
+                    onAudio {
+                        plant.fault(code)
+                        tx.abort(withTone = true)
+                    }
+                },
+                onSilenced = { burst, silenced -> onAudio { tx.onCaptureSilenced(burst, silenced) } },
+            )
+        track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })
+        playbackSco = PlaybackSco(scoLink) { up -> onPlay { if (up) sink.onScoUp() else sink.onScoDown() } }
+        sink =
+            TrackSink(
+                schedule = playSchedule,
+                focus = { on ->
+                    onAudio {
+                        if (on) {
+                            val granted = controller.enterRx()
+                            onPlay { sink.onFocus(granted) }
+                        } else {
+                            controller.exitRx()
+                        }
+                    }
+                },
+                needsSco = needsSco,
+                sco = { on -> onAudio { playbackSco.request(on) } },
+                open = { backlog, overSco -> track.open(backlog, overSco) },
+                put = { track.put(it) },
+                close = { track.close() },
+                pendingMs = { track.pendingMs() },
+                routedType = { track.routedType() },
+                retarget = { track.retarget() },
+            )
+        playback =
+            AudioPlayback(
+                newDecoder = { MediaCodecOpusDecoder() },
+                write = { sink.write(it) },
+                now = SystemClock::elapsedRealtime,
+                schedule = playSchedule,
+            )
+        tx =
+            TxController(
+                scoLink = scoLink,
+                scheduler = audio,
+                audio = controller,
+                needsSco = needsSco,
+                capture = { burst -> if (burst == null) capture.stop() else capture.start(burst) },
+                tone = { tone, id ->
+                    playback.tone(TptToneGenerator.generate(tone)) {
+                        // On odvoice-play, right after the tone's last frame was written: ACTIVE means it went into
+                        // a playing track. Buffered or dropped (focus or SCO still coming, or failed) is not heard.
+                        val played = sink.state == TrackSink.State.ACTIVE
+                        val queuedMs = track.pendingMs()
+                        onAudio { tx.onToneDone(id, queuedMs, played) }
+                    }
+                },
+                newEncoder = { MediaCodecOpusEncoder() },
+                emit = { opus, last -> plant.onTx(opus, last) },
+                onPtt = { state ->
+                    if (state == PTT_IDLE) router.flushPendingRouteChange()
+                    plant.onPtt(state)
+                },
+                ensureForeground = { plant.ensureForeground() },
+            )
+        router.txActive = { tx.state != TxController.State.IDLE }
+        dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+        gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
+        plant =
+            Plant(
+                audio = audio,
+                tx = tx,
+                dispatcher = dispatcher,
+                playback = { session, opus, last -> playback.play(session, opus, last) },
+                gate = gate,
+                hasMicPermission = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+                startForeground = ::startMicrophoneForeground,
+                stopForeground = { stopForeground(STOP_FOREGROUND_REMOVE) },
+                linkToDeath = ::linkToDeath,
+                alive = { it.asBinder().isBinderAlive },
+                releaseAudio = {
+                    controller.returnToIdle()
+                    playbackSco.request(false) // with transmit's abort, every SCO holder lets go at once
+                    playback.clear()
+                    onPlay { sink.teardown() } // behind the clear, so no queued frame reopens the track
+                },
+                now = SystemClock::elapsedRealtime,
+            )
+        binder = PlantBinder(gate, plant)
+        onAudio {
+            policy.start()
+            router.start(AudioRouter.RouteListener { device -> onPlay { sink.onRoute(device?.type) } })
+        }
+    }
+
+    /** The plugin's one bind intent, so that every holder of the binder shares one bind record. */
+    private fun isPlant(intent: Intent) = intent.filterEquals(plantIntent(packageName))
+
+    /** Only the plugin's intent gets the binder; the gate then decides who may use it. */
+    override fun onBind(intent: Intent): IBinder? = if (isPlant(intent)) binder else null
+
+    /**
+     * Every client of the plugin's intent is gone (plan §11.5 f): the attach in force now ends, so transmit stops and
+     * the service leaves the foreground; an attach admitted after this read survives. An unbind of any other intent
+     * ends nothing. True for the plugin's intent, so that the next bind of it re-arms this call (see the class).
+     */
+    override fun onUnbind(intent: Intent): Boolean {
+        if (!isPlant(intent)) return false
+        val generation = gate.generation
+        onAudio { plant.unbound(generation) }
+        return true
+    }
+
+    /** The plugin's intent bound again after its onUnbind: the binder was handed out already; this re-arms onUnbind. */
+    override fun onRebind(intent: Intent) = Unit
+
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
+        foreignStarts.hit()?.let { auditMark.write("foreign_start_ignored", it) }
+        stopSelf(startId)
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        onAudio {
+            plant.unbound(gate.generation)
+            capture.stop()
+            router.stop()
+            policy.stop()
+            scoLink.forceStop()
+            controller.shutdown()
+            onPlay {
+                playback.clear()
+                sink.teardown()
+                track.close()
+                playThread.quitSafely()
+            }
+        }
+        audio.shutdown() // runs what is queued, then takes nothing more
+        super.onDestroy()
+    }
+
+    /**
+     * On odvoice-audio: the microphone type only (S11 adds connected-device); true once in the foreground. Both
+     * refusals mean the APK may not start a microphone foreground service now: ForegroundServiceStartNotAllowed
+     * from the background-start rules, SecurityException from the while-in-use rules (API 34+), which judge the
+     * APK's own UID. Plant checks the grant again to tell the two faults apart.
+     */
+    private fun startMicrophoneForeground(): Boolean =
+        try {
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            true
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            Log.w(TAG, "the microphone foreground service may not start now: ${e.javaClass.simpleName}")
+            false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "the microphone foreground service may not start now: ${e.javaClass.simpleName}")
+            false
+        }
+
+    private fun notification(): Notification =
+        Notification
+            .Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle(getString(R.string.voice_notification_title))
+            .setOngoing(true)
+            .build()
+
+    /** The listener's death reaches [onDeath] on a binder thread; null when it is dead already. */
+    private fun linkToDeath(
+        l: IVoiceListener,
+        onDeath: () -> Unit,
+    ): (() -> Unit)? {
+        val remote = l.asBinder()
+        val recipient =
+            object : IBinder.DeathRecipient {
+                override fun binderDied() = onDeath()
+            }
+        return try {
+            remote.linkToDeath(recipient, 0)
+            val unlink: () -> Unit = { remote.unlinkToDeath(recipient, 0) }
+            unlink
+        } catch (_: RemoteException) {
+            null
+        }
+    }
+
+    private fun onAudio(task: () -> Unit) = audio.execute { task() } // discarded once shut down
+
+    private fun onPlay(task: () -> Unit) {
+        playHandler.post { task() } // false once the thread quit
+    }
+
+    private companion object {
+        // The AUDIT rate limits outlive each service instance: any app can recreate the bound-only service by binding
+        // and unbinding, and limiters built with the instance would start clean each time. They outlive the process
+        // through the mark in noBackupFilesDir: on API 31 to 33 any app with KILL_BACKGROUND_PROCESSES may kill the
+        // cached process, and limiters in memory only would start clean at each cold start (plan §11.6, AuditMark).
+        lateinit var auditMark: AuditMark
+        lateinit var rejections: RejectionLog
+        lateinit var foreignStarts: AuditLimiter
+
+        /** Main thread, from onCreate: the process's first service instance builds the limits, later ones keep them. */
+        fun initAudit(context: Context) {
+            if (::auditMark.isInitialized) return
+            val now = SystemClock::elapsedRealtime
+            auditMark = AuditMark(File(context.noBackupFilesDir, AUDIT_MARK_FILE), now)
+            rejections = RejectionLog(now, auditMark.primedAt, auditMark::write)
+            foreignStarts = AuditLimiter(now, auditMark.primedAt)
+        }
+    }
+
+    /** The binder: the gate in front, every call handed to the plant. */
+    private class PlantBinder(
+        gate: CallerGate,
+        private val plant: Plant,
+    ) : GatedStub(gate) {
+        override fun attached(
+            l: IVoiceListener?,
+            generation: Int,
+        ) = plant.attach(l, generation)
+
+        override fun setCanTalk(canTalk: Boolean) = plant.setCanTalk(canTalk)
+
+        override fun pttDown(inputId: String?) = plant.pttDown(inputId)
+
+        override fun pttUp(inputId: String?) = plant.pttUp(inputId)
+
+        override fun play(
+            session: Int,
+            opus: ByteArray?,
+            last: Boolean,
+        ) = plant.play(session, opus, last)
+
+        override fun scanPtt(on: Boolean) = plant.scanPtt(on)
+
+        override fun selectPtt(address: String?) = plant.selectPtt(address)
+    }
+}

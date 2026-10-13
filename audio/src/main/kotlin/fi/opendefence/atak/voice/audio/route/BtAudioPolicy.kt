@@ -2,7 +2,6 @@
 // Derived from TAK-XVoice app/src/main/java/com/atakmap/android/xv/audio/BtAudioPolicy.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
 package fi.opendefence.atak.voice.audio.route
 
-import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
@@ -119,7 +118,7 @@ internal class BtAudioPolicy(
 
         /**
          * The policy on the platform: the HEADSET profile proxy and the ACL and adapter-state broadcasts. Without
-         * BLUETOOTH_CONNECT (S8 declares it) the profile reports no device and the broadcasts never arrive, so the
+         * BLUETOOTH_CONNECT granted the profile reports no device and the broadcasts never arrive, so the
          * outputs alone decide.
          *
          * The proxy is asked for once. BluetoothAdapter keeps it registered and reconnects it itself when Bluetooth
@@ -137,13 +136,7 @@ internal class BtAudioPolicy(
             val headset = AtomicReference<BluetoothHeadset?>() // the proxy while its service is connected
             return BtAudioPolicy(
                 now = now,
-                headsetAddresses = {
-                    try {
-                        connectedAddresses(headset.get())
-                    } catch (e: SecurityException) {
-                        emptyList()
-                    }
-                },
+                headsetAddresses = { connectedAddresses(headset.get()) },
                 outputTypes = { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type } },
                 watch = { policy ->
                     val proxy = AtomicReference<BluetoothProfile?>() // the one proxy, connected or not
@@ -224,10 +217,13 @@ internal class BtAudioPolicy(
     }
 }
 
-// TODO: drop this suppression once the manifest declares BLUETOOTH_CONNECT. Without the grant the call throws
-// SecurityException, which headsetAddresses turns into no device.
-@SuppressLint("MissingPermission")
-private fun connectedAddresses(headset: BluetoothHeadset?): List<String> = headset?.connectedDevices.orEmpty().map { it.address }
+/** Without the BLUETOOTH_CONNECT grant the profile call throws SecurityException: no device, then. */
+private fun connectedAddresses(headset: BluetoothHeadset?): List<String> =
+    try {
+        headset?.connectedDevices.orEmpty().map { it.address }
+    } catch (_: SecurityException) {
+        emptyList()
+    }
 
 private fun deviceOf(intent: Intent): BluetoothDevice? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

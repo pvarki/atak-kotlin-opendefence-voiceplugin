@@ -12,9 +12,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * AudioCapture on a real handset or emulator (the owner runs these). The test APK declares no RECORD_AUDIO, so a
- * start meets the missing grant: AudioRecord.Builder.build() would throw UnsupportedOperationException, the same
- * as for a refused format, so the grant is checked first.
+ * AudioCapture on a real handset or emulator (the owner runs these). Without the RECORD_AUDIO grant,
+ * AudioRecord.Builder.build() would throw UnsupportedOperationException, the same as for a refused format, so the
+ * grant is checked first. The test APK declares the permission (from :audio's manifest), so this runs only while
+ * it is not granted: install without granting runtime permissions, or revoke it before the run.
  */
 @RunWith(AndroidJUnit4::class)
 class AudioCaptureTest {
