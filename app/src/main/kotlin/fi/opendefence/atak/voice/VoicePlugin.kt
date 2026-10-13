@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.atak.plugins.impl.PluginContextProvider
+import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
 import com.atakmap.comms.CommsMapComponent
 import com.atakmap.comms.CotServiceRemote
@@ -71,13 +72,14 @@ class VoicePlugin(
     private var audio = PlantLink.UNBOUND
     private var pttState = IVoiceListener.PTT_IDLE
     private var fault = 0 // the service's last fault since the last attach or transmission; 0 for none
-    private var netPath: String? = null // the net the user last joined, kept while the server blocks it
 
     // Built in onStart, torn down in onStop.
     private var scheduler: ScheduledExecutorService? = null
     private var watcher: NetworkAvailabilityWatcher? = null
 
     @Volatile private var plant: PlantClient? = null
+
+    @Volatile private var prefs: VoicePrefs? = null // read by the clear-content listener, on ATAK's thread
 
     @Volatile private var client: VoiceClient? = null
     private var server: TakServer? = null // the one the client was built for
@@ -109,6 +111,12 @@ class VoicePlugin(
             override fun onPaneClose() = guarded("pane") { paneView?.release() }
         }
 
+    // ATAK's clear content: the two stored values go (plan §7 S9 commit 7). XV's panic wipe left its preferences.
+    private val clearContent =
+        object : ClearContentRegistry.ClearContentListener {
+            override fun onClearContent(clearMaps: Boolean) = guarded("clear content") { prefs?.clear() }
+        }
+
     private val outputs =
         object : CotServiceRemote.OutputsChangedListener {
             override fun onCotOutputUpdated(data: Bundle?) = guarded("server update") { hostMayHaveChanged() }
@@ -131,6 +139,9 @@ class VoicePlugin(
                     // ATAK's own context: Android checks the caller's package against ATAK's UID.
                     val atak = checkNotNull(MapView.getMapView()?.context) { "no ATAK context" }
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
+                    // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
+                    prefs = VoicePrefs(atak.getSharedPreferences(VoicePrefs.FILE, Context.MODE_PRIVATE))
+                    ClearContentRegistry.getInstance().registerListener(clearContent)
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
                     render()
                     // The voice client follows once the service attached (plantLinked).
@@ -163,6 +174,7 @@ class VoicePlugin(
                 // the service bound.
                 // 1. No more host, network or pane events.
                 guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
+                guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
                 main.removeCallbacks(readHost)
                 guarded("stop network") { watcher?.stop() }
                 guarded("stop ptt") { paneView?.release() }
@@ -189,13 +201,13 @@ class VoicePlugin(
                 server = null
                 scheduler = null
                 plant = null
+                prefs = null
                 attached = false
                 audio = PlantLink.UNBOUND
                 voiceStatus = ""
                 voiceState = null
                 pttState = IVoiceListener.PTT_IDLE
                 fault = 0
-                netPath = null
                 Log.i(TAG, "stopped")
             }
         }
@@ -254,9 +266,10 @@ class VoicePlugin(
         main.post(readHost)
     }
 
-    // The service's state, on main. Each (re)attach clears the old PTT state and fault and re-sends can-talk from
-    // the core; the first one lets the voice client dial. A refusal or an untrusted signer holds until the plugin
-    // reloads: with no audio there is no voice session either (plan §11.5 a), so the client goes and none dials again.
+    // The service's state, on main. Each (re)attach clears the old PTT state and fault, re-sends can-talk from the
+    // core and the selected PTT device from here; the first one lets the voice client dial. A refusal or an untrusted
+    // signer holds until the plugin reloads: with no audio there is no voice session either (plan §11.5 a), so the
+    // client goes and none dials again.
     private fun plantLinked(link: PlantLink) {
         audio = link
         pttState = IVoiceListener.PTT_IDLE
@@ -264,6 +277,7 @@ class VoicePlugin(
         when (link) {
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
+                prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
                 if (!attached) {
                     attached = true
                     rebuild(AtakIdentity.server())
@@ -333,6 +347,7 @@ class VoicePlugin(
             }
         }
         created.onVoice = { session, opus, last -> guarded("voice frame") { plant?.play(session, opus, last) } }
+        prefs?.netPath?.let(created::join) // the user's net, joined once the server allows it
         client = created
         server = next
         created.connect()
@@ -355,7 +370,7 @@ class VoicePlugin(
     }
 
     private fun render() {
-        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, netPath)
+        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, prefs?.netPath)
     }
 
     private fun statusOf(state: VoiceState): String =
@@ -392,7 +407,7 @@ class VoicePlugin(
                     VoicePane(
                         context = context,
                         join = { path ->
-                            netPath = path
+                            prefs?.netPath = path
                             client?.join(path)
                         },
                         ptt = ::ptt,

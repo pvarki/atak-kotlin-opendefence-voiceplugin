@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice
+
+import android.content.SharedPreferences
+import androidx.core.content.edit
+
+/**
+ * The plugin's only stored values (plan §11.7): the net the user joined, by full path, and the selected PTT
+ * device's address. ATAK's clear content removes both ([clear]); the listen toggles live in memory only. Thread
+ * safe: SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
+ */
+internal class VoicePrefs(
+    private val sp: SharedPreferences,
+) {
+    var netPath: String?
+        get() = sp.getString(NET_PATH, null)
+        set(value) = sp.edit { putString(NET_PATH, value) }
+
+    var pttAddress: String?
+        get() = sp.getString(PTT_ADDRESS, null)
+        set(value) = sp.edit { putString(PTT_ADDRESS, value) }
+
+    /** Removes both values, synchronously: clear content may end with ATAK's process. */
+    fun clear() =
+        sp.edit(commit = true) {
+            remove(NET_PATH)
+            remove(PTT_ADDRESS)
+        }
+
+    companion object {
+        /** The preferences file, in ATAK's data directory: the plugin's code runs as ATAK. */
+        const val FILE = "fi.opendefence.atak.voice"
+        private const val NET_PATH = "net_path"
+        private const val PTT_ADDRESS = "ptt_address"
+    }
+}
