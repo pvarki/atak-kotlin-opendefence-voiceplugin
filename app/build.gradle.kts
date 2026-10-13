@@ -159,8 +159,8 @@ android {
 }
 
 // The shipped APK's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
-// the discovery stub plus exactly what :audio merges in, the voice service and the permission activity, its six
-// permissions (never INTERNET) and the microphone foreground-service type. Any other addition fails the check.
+// the discovery stub plus exactly what :audio merges in, the voice service and the permission activity, its eight
+// permissions (never INTERNET) and the microphone and connectedDevice foreground-service types. Any other addition fails the check.
 extra["surfaceExported"] =
     setOf(
         "com.atakmap.app.component",
@@ -174,10 +174,12 @@ extra["surfacePermissions"] =
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_MICROPHONE",
         "BLUETOOTH_CONNECT",
+        "BLUETOOTH_SCAN",
+        "FOREGROUND_SERVICE_CONNECTED_DEVICE",
         "POST_NOTIFICATIONS",
     ).map { "android.permission.$it" }
         .toSet()
-extra["surfaceServiceTypes"] = setOf("microphone")
+extra["surfaceServiceTypes"] = setOf("microphone", "connectedDevice")
 
 // The discovery stub runs in its own process (P5): a launch of the missing class crashes there, never where the
 // service and the permission activity run. Every other component stays in the default process.

@@ -13,19 +13,26 @@ import fi.opendefence.atak.voice.audio.R
 private const val REQUEST_CODE = 1
 
 /**
- * The APK's runtime permissions not granted yet, all it ever asks for: the microphone, Bluetooth connect and, from
- * API 33 where it exists, [notifications]. S11 adds BLUETOOTH_SCAN when it declares it.
+ * The APK's runtime permissions not granted yet, all it ever asks for: the microphone, Bluetooth connect, the BLE
+ * PTT scan (declared neverForLocation) and, from API 33 where it exists, [notifications].
  */
 internal fun permissionsToAsk(
     notifications: String?,
     granted: (String) -> Boolean,
-): List<String> = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT, notifications).filterNot(granted)
+): List<String> =
+    listOfNotNull(
+        Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_SCAN,
+        notifications,
+    ).filterNot(granted)
 
 /**
- * Asks for the APK's runtime permissions: the microphone to transmit, Bluetooth for a headset, notifications for
- * the foreground service's. These permissions belong to the APK's UID, not ATAK's, so only an activity of this APK
- * can ask. Exported, because ATAK starts it ("Allow microphone", plan §11.6). It reads no intent extras and takes no
- * input: a caller can only make the platform show its own dialog for that fixed set.
+ * Asks for the APK's runtime permissions: the microphone to transmit, Bluetooth for a headset and a BLE PTT, the scan
+ * to find the PTT, notifications for the foreground service's notification. These permissions belong to the APK's
+ * UID, not ATAK's, so only an activity of this APK can ask. Exported, because ATAK starts it ("Allow microphone", plan
+ * §11.6). It reads no intent extras and takes no input: a caller can only make the platform show its own dialog for
+ * that fixed set.
  */
 class PermissionRequestActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {

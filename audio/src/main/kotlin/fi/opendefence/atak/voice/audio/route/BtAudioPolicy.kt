@@ -119,7 +119,8 @@ internal class BtAudioPolicy(
         /**
          * The policy on the platform: the HEADSET profile proxy and the ACL and adapter-state broadcasts. Without
          * BLUETOOTH_CONNECT granted the profile reports no device and the broadcasts never arrive, so the
-         * outputs alone decide.
+         * outputs alone decide. The adapter's state also goes to [onAdapter], on the main thread: on at STATE_ON,
+         * off at STATE_TURNING_OFF and STATE_OFF.
          *
          * The proxy is asked for once. BluetoothAdapter keeps it registered and reconnects it itself when Bluetooth
          * comes back, calling onServiceConnected again, so it is never rebound here: XV's rebind on disconnect and
@@ -129,6 +130,7 @@ internal class BtAudioPolicy(
         fun create(
             context: Context,
             now: () -> Long,
+            onAdapter: (on: Boolean) -> Unit,
         ): BtAudioPolicy {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -176,11 +178,13 @@ internal class BtAudioPolicy(
                                         when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
                                             BluetoothAdapter.STATE_ON -> {
                                                 policy.invalidate()
+                                                onAdapter(true)
                                             }
 
                                             BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                                                 headset.set(null)
                                                 policy.invalidate()
+                                                onAdapter(false)
                                             }
                                         }
                                     }

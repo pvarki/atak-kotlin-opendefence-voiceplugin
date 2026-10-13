@@ -59,7 +59,10 @@ internal class PttDispatcher(
         stop()
     }
 
-    /** Unbind, binder death, a PTT device change: every id is forgotten and transmit stops. */
+    /**
+     * Unbind, binder death and re-attach: every id is forgotten and transmit stops. A PTT device change releases only
+     * its own input (Plant).
+     */
     fun releaseAll() {
         held.clear()
         lockedOut.clear()

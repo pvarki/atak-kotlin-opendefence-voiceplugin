@@ -2,24 +2,30 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Exactly these six (plan §4.5), checked by checkDebugManifestSurface. No INTERNET: this UID has no network. -->
+    <!-- Exactly these eight (plan §4.5), checked by checkDebugManifestSurface. No INTERNET: this UID has no network. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- The BLE PTT scan finds devices only; it never derives a location. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <!-- Keeps the BLE PTT link while ATAK is in the background; started only with BLUETOOTH_CONNECT granted. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
         <!--
             Exported so that ATAK's UID can bind it. ATAK and the plugin have different signers, so no signature
             permission fits: CallerGate checks ATAK's signer at attach and the UID on every call (plan §2.4, J2).
-            Bound-only, microphone type only.
+            Bound-only; the microphone type, plus connected-device for the BLE PTT link.
         -->
         <service
             android:name="fi.opendefence.atak.voice.audio.service.VoiceService"
             android:exported="true"
-            android:foregroundServiceType="microphone"
+            android:foregroundServiceType="microphone|connectedDevice"
             tools:ignore="ExportedService" />
 
         <!--

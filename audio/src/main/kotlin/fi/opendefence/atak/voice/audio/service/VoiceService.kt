@@ -24,9 +24,13 @@ import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.capture.AudioCapture
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusDecoder
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusEncoder
+import fi.opendefence.atak.voice.audio.devices.DEVICES
 import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
+import fi.opendefence.atak.voice.audio.gatt.BitmaskGattPttReader
+import fi.opendefence.atak.voice.audio.gatt.BlePttScanner
 import fi.opendefence.atak.voice.audio.ipc.GatedStub
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_BLUETOOTH_OFF
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 import fi.opendefence.atak.voice.audio.playback.AudioPlayback
@@ -49,12 +53,16 @@ private const val AUDIT_MARK_FILE = "audit-mark"
 
 /**
  * Composition root B (plan §2.2, §11.2): the voice service in the plugin APK's own process. Exported, so that
- * ATAK's UID can bind it, and gated by signer in [GatedStub]; bound-only, with the microphone foreground-service
- * type and one notification channel. It builds the audio pieces, wires them on their threads (plan §11.3) and
- * hands the binder's rules to [Plant].
+ * ATAK's UID can bind it, and gated by signer in [GatedStub]; bound-only, with the microphone and connected-device
+ * foreground-service types and one notification channel. It builds the audio pieces and the BLE PTT scanner and
+ * readers for the device families in [DEVICES], which it names none of, wires them on their threads (plan §11.3)
+ * and hands the binder's rules to [Plant]. [BtAudioPolicy] hands it the adapter's state for the scanner and reader:
+ * Bluetooth off drops the reader's GATT client and the scan without any callback to them. Without BLUETOOTH_CONNECT
+ * that broadcast never arrives, and the reader's retries poll the adapter instead.
  *
- * Threads: odvoice-audio (a single-thread scheduler) owns transmit, the dispatcher, the router, the SCO link and
- * audio focus; odvoice-play (a HandlerThread) owns playback and its track; binder threads only check and post.
+ * Threads: odvoice-audio (a single-thread scheduler) owns transmit, the dispatcher, the router, the SCO link, audio
+ * focus, the PTT scanner and reader; odvoice-play (a HandlerThread) owns playback and its track; binder threads
+ * only check and post.
  *
  * Binds: only the plugin's one intent, [plantIntent], gets the binder, and only its unbind ends the attach. The
  * platform calls onBind and onUnbind once per filter-equal bind intent, not once per service, so any app could
@@ -87,6 +95,7 @@ class VoiceService : Service() {
     private lateinit var playbackSco: PlaybackSco
     private lateinit var tx: TxController
     private lateinit var dispatcher: PttDispatcher
+    private lateinit var scanner: BlePttScanner
     private lateinit var gate: CallerGate
     private lateinit var plant: Plant
     private lateinit var binder: IBinder
@@ -115,7 +124,9 @@ class VoiceService : Service() {
 
         scoLink = ScoLink.create(this, audio)
         router = AudioRouter.create(this, audio)
-        policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime)
+        // The adapter's state, from the policy's receiver, for the PTT scanner and reader: Plant exists before
+        // policy.start() runs below.
+        policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime) { on -> plant.bluetooth(on) }
         val needsSco = { policy.classify() == BtAudioMode.HFP_ONLY }
         controller =
             AudioControllerImpl.create(
@@ -200,6 +211,8 @@ class VoiceService : Service() {
         router.txActive = { tx.state != TxController.State.IDLE }
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
+        val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
+        scanner = BlePttScanner(this, DEVICES, audio, { name, address -> plant.pttFound(name, address) }, bluetoothOff)
         plant =
             Plant(
                 audio = audio,
@@ -208,7 +221,7 @@ class VoiceService : Service() {
                 playback = { session, opus, last -> playback.play(session, opus, last) },
                 gate = gate,
                 hasMicPermission = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
-                startForeground = ::startMicrophoneForeground,
+                startForeground = ::startForegroundTypes,
                 stopForeground = { stopForeground(STOP_FOREGROUND_REMOVE) },
                 linkToDeath = ::linkToDeath,
                 alive = { it.asBinder().isBinderAlive },
@@ -217,6 +230,18 @@ class VoiceService : Service() {
                     playbackSco.request(false) // with transmit's abort, every SCO holder lets go at once
                     playback.clear()
                     onPlay { sink.teardown() } // behind the clear, so no queued frame reopens the track
+                },
+                scan = { on -> if (on) scanner.start() else scanner.stop() },
+                openPtt = { address, id ->
+                    BitmaskGattPttReader(
+                        context = this,
+                        configs = DEVICES,
+                        address = address,
+                        scheduler = audio,
+                        onPtt = { down -> plant.gatt(id, down) },
+                        onLink = { connected -> plant.gattLink(id, connected) },
+                        onBluetoothOff = bluetoothOff,
+                    ).apply { open() }
                 },
                 now = SystemClock::elapsedRealtime,
             )
@@ -261,6 +286,7 @@ class VoiceService : Service() {
     override fun onDestroy() {
         onAudio {
             plant.unbound(gate.generation)
+            scanner.stop()
             capture.stop()
             router.stop()
             policy.stop()
@@ -278,14 +304,19 @@ class VoiceService : Service() {
     }
 
     /**
-     * On odvoice-audio: the microphone type only (S11 adds connected-device); true once in the foreground. Both
-     * refusals mean the APK may not start a microphone foreground service now: ForegroundServiceStartNotAllowed
-     * from the background-start rules, SecurityException from the while-in-use rules (API 34+), which judge the
-     * APK's own UID. Plant checks the grant again to tell the two faults apart.
+     * On odvoice-audio: the microphone type, plus connected-device when BLUETOOTH_CONNECT is granted (plan §11.4),
+     * which keeps the BLE PTT link while ATAK is in the background; without the grant API 34 refuses that type.
+     * True once in the foreground. Both refusals mean the APK may not start a microphone foreground service now:
+     * ForegroundServiceStartNotAllowed from the background-start rules, SecurityException from the while-in-use
+     * rules (API 34+), which judge the APK's own UID. Plant checks the grant again to tell the two faults apart.
      */
-    private fun startMicrophoneForeground(): Boolean =
+    private fun startForegroundTypes(): Boolean =
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            val bluetooth = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val types =
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    (if (bluetooth) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
+            startForeground(NOTIFICATION_ID, notification(), types)
             true
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.w(TAG, "the microphone foreground service may not start now: ${e.javaClass.simpleName}")
@@ -347,10 +378,14 @@ class VoiceService : Service() {
         }
     }
 
-    /** The binder: the gate in front, every call handed to the plant. */
-    private class PlantBinder(
+    /**
+     * The binder: the gate in front, every call handed to the plant. Internal, with its plant, for the in-process
+     * instrumented tests, which act as a BLE reader of the selected device ([Plant.gatt]); no caller gets this
+     * object through the binder (GatedStub).
+     */
+    internal class PlantBinder(
         gate: CallerGate,
-        private val plant: Plant,
+        internal val plant: Plant,
     ) : GatedStub(gate) {
         override fun attached(
             l: IVoiceListener?,

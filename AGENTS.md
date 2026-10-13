@@ -33,7 +33,8 @@ from the unreleased harness branch.
   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=odvoice/ -o <scratch>/odvoice-<version>.zip v<version>
   ```
 
-- Product names stay in `devices/`: `git grep -n -i -E 'aina|pryme|samsung' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'` prints nothing.
+- Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
+  prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
 - Code lines (budget about 7,000): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
 - Agent sandbox: add `--gradle-user-home .gradle-home --no-daemon` to Gradle runs.
 

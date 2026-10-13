@@ -40,14 +40,17 @@ See [AGENTS.md](AGENTS.md#commands).
 
 ## Device tests
 
-The owner runs `:audio`'s instrumented tests on a test handset or emulator, at S9 and before every release. Agents
-only compile them. The test APK carries the shipped APK's targetSdk (the catalog's `targetSdk`), so the platform
+The owner runs `:audio`'s instrumented tests on a test handset or emulator, at S9, at S11 and before every release.
+Agents only compile them. The test APK carries the shipped APK's targetSdk (the catalog's `targetSdk`), so the platform
 applies the same rules to both. Each run skips the cases that belong to another run, with a message that says which,
 and still reports success, so it takes all four:
 
 1. With the four `takDebugKey*` settings, the test APK carries the debug pin, and the service cases attach as
    developer ATAK: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`. AGP installs the test APK without
    runtime permissions, so every case that attaches grants `RECORD_AUDIO` itself (UiAutomation, as the shell would).
+   It includes the two BLE-hold cases of `VoiceServiceTest` (a binder release of the BLE id changes nothing; after
+   ATAK's teardown with a second client bound, a BLE down gives the deny tone and never captures). They act as the
+   selected device's reader through the in-process Plant, so they need no BLE device and pass with Bluetooth on or off.
 2. With `-PforeignTestSigner=true` added, the test APK keeps the platform debug key, and the service must refuse it
    on every call (J2's foreign-signed caller).
 3. The cases without `RECORD_AUDIO`, with the `takDebugKey*` settings, on a fresh install (a revoke kills the test
@@ -70,7 +73,7 @@ Before the merge, the owner runs the [device tests](#device-tests), all four run
    `git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=<repo>/ -o <scratch>/<repo>-<version>.zip v<version>`
 3. Unpack it, add `local.properties`, and build `./gradlew assembleCivRelease`. Check the APK
    (`apkanalyzer manifest print`): exactly three exported components (the discovery stub, the voice service and
-   the permission activity), `:audio`'s six permissions and no `INTERNET`. Check that the bundled stdlib stays at `kotlin`:
+   the permission activity), `:audio`'s eight permissions and no `INTERNET`. Check that the bundled stdlib stays at `kotlin`:
    `grep -E '^(kotlin|org\.jetbrains|org\.intellij)\.[^ ]+ -> atakplugin' app/build/outputs/mapping/civRelease/mapping.txt | grep -v '\$\$ExternalSynthetic'`
    prints nothing. R8 generates the `$$ExternalSynthetic*` helpers it may move into `atakplugin`.
 4. Add the point-of-contact address to the zip only. The named TAK.gov account holder submits it to the

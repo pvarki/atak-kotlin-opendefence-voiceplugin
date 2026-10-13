@@ -22,8 +22,8 @@ interface IVoicePlant {
     void pttUp(String inputId);
     // Incoming voice of one speaker session; dropped over MAX_OPUS_BYTES or while the playback queue is full.
     oneway void play(int session, in byte[] opus, boolean last);
-    // PTT devices: no-ops until S11.
+    // A scan for the BLE PTT devices the APK knows; each one found arrives as onPttDevice.
     void scanPtt(boolean on);
-    // null clears.
+    // The one BLE PTT device whose reader is opened, by its address; null clears. Its edges stay inside the APK.
     void selectPtt(String address);
 }

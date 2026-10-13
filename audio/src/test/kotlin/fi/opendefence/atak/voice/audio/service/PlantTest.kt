@@ -5,6 +5,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
 import android.util.Log
+import fi.opendefence.atak.voice.audio.gatt.PttReader
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
@@ -29,12 +30,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val ATAK_UID = 10_123
+private const val PTT_A = "00:11:22:33:44:55"
+private const val PTT_B = "66:77:88:99:AA:BB"
 
 /** The plugin's side of the binder: what the service hands back to it. Every call throws [fail] while it is set. */
 internal class FakeListener : IVoiceListener {
     val ptt = mutableListOf<Int>()
     val faults = mutableListOf<Int>()
     val tx = mutableListOf<Pair<List<Byte>, Boolean>>()
+    val devices = mutableListOf<Triple<String?, String?, Boolean>>()
     var fail: RemoteException? = null
 
     override fun onTx(
@@ -54,7 +58,10 @@ internal class FakeListener : IVoiceListener {
         name: String?,
         address: String?,
         connected: Boolean,
-    ) = Unit
+    ) {
+        fail?.let { throw it }
+        devices += Triple(name, address, connected)
+    }
 
     override fun onFault(code: Int) {
         fail?.let { throw it }
@@ -83,6 +90,10 @@ class PlantTest {
     private val deaths = mutableListOf<() -> Unit>()
     private var unlinks = 0
     private val played = mutableListOf<Triple<Int, Int, Boolean>>()
+    private val scans = mutableListOf<Boolean>()
+    private val opened = mutableListOf<String>()
+    private val closed = mutableListOf<String>()
+    private val adapterStates = mutableListOf<Pair<String, Boolean>>()
     private val gate = CallerGate({ uid, _ -> uid == ATAK_UID }, listOf(ByteArray(PIN_BYTES)), RejectionLog { scheduler.now })
     private val dispatcher = PttDispatcher(scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
     private val plant =
@@ -110,6 +121,19 @@ class PlantTest {
             },
             alive = { listenerAlive },
             releaseAudio = { releases++ },
+            scan = { scans += it },
+            openPtt = { address, _ ->
+                opened += address
+                object : PttReader {
+                    override fun close() {
+                        closed += address
+                    }
+
+                    override fun bluetooth(on: Boolean) {
+                        adapterStates += address to on
+                    }
+                }
+            },
             now = { scheduler.now },
         )
 
@@ -142,6 +166,13 @@ class PlantTest {
     }
 
     private fun warnings(text: String) = Log.lines.count { it.startsWith("W/") && text in it }
+
+    /** Selects [address] and returns its reader's id, which the BLE cases act as. */
+    private fun select(address: String): Int {
+        plant.selectPtt(address)
+        scheduler.runUntilIdle()
+        return plant.readerId.also { assertTrue(it != 0, "no reader opened") }
+    }
 
     /** What every teardown leaves behind. */
     private fun assertTornDown() {
@@ -414,15 +445,6 @@ class PlantTest {
     }
 
     @Test
-    fun `scanPtt and selectPtt do nothing until S11`() {
-        attach()
-        plant.scanPtt(true)
-        plant.selectPtt("00:11:22:33:44:55")
-        plant.selectPtt(null)
-        assertEquals(0, scheduler.queued)
-    }
-
-    @Test
     fun `an attach without a listener starts nothing and leaves the gate detached`() {
         plant.attach(null, admit())
         scheduler.runUntilIdle()
@@ -551,5 +573,234 @@ class PlantTest {
         assertEquals(0, rig.link.holdersCount(), "SCO held after the teardown")
         assertFalse(gate.check(ATAK_UID))
         assertEquals(1, releases)
+    }
+
+    // PTT devices (plan §7 S11, §11.8).
+
+    @Test
+    fun `only the selected address is opened, and a new selection closes the old reader first`() {
+        attach()
+        plant.selectPtt(PTT_A)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PTT_A), opened)
+        plant.selectPtt(PTT_A) // the plugin's re-send after a re-attach of the same service
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PTT_A), opened, "the open reader stays")
+        plant.selectPtt(PTT_B)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PTT_A, PTT_B), opened)
+        assertEquals(listOf(PTT_A), closed)
+        plant.selectPtt(null)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PTT_A, PTT_B), closed)
+        assertEquals(listOf(PTT_A, PTT_B), opened)
+    }
+
+    @Test
+    fun `an address not in the platform's form opens nothing, with a rate-limited warning`() {
+        attach()
+        listOf("00:11:22:33:44:5g", "00:11:22:33:44:55:66", "", "aa:bb:cc:dd:ee:ff", "00-11-22-33-44-55").forEach(plant::selectPtt)
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), opened)
+        assertEquals(1, warnings("PTT device address refused"))
+        assertTrue(Log.lines.none { "00:11" in it || "aa:bb" in it }, "the caller's string is never logged")
+    }
+
+    @Test
+    fun `a scan opens nothing, and what it finds reaches the plugin`() {
+        val l = attach() as FakeListener
+        plant.scanPtt(true)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(false, true), scans, "the attach stops any scan first")
+        scheduler.execute { plant.pttFound("ptt", PTT_A) }
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), opened)
+        assertEquals(listOf(Triple<String?, String?, Boolean>("ptt", PTT_A, false)), l.devices)
+    }
+
+    @Test
+    fun `the selected device's link reaches the plugin, and a found device shows connected only while linked`() {
+        val l = attach() as FakeListener
+        val a = select(PTT_A)
+        plant.gattLink(a, true)
+        plant.gattLink(a + 1, true) // no open reader's: dropped
+        plant.gattLink(0, true)
+        scheduler.runUntilIdle()
+        scheduler.execute {
+            plant.pttFound("a", PTT_A)
+            plant.pttFound("b", PTT_B)
+        }
+        plant.gattLink(a, false)
+        scheduler.runUntilIdle()
+        assertEquals(
+            listOf<Triple<String?, String?, Boolean>>(
+                Triple(null, PTT_A, true),
+                Triple("a", PTT_A, true),
+                Triple("b", PTT_B, false),
+                Triple(null, PTT_A, false),
+            ),
+            l.devices,
+        )
+    }
+
+    @Test
+    fun `an edge only from the selected device reaches transmit`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.gatt(0, true) // nothing selected yet
+        plant.gatt(1, true)
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), rig.captures)
+        val a = select(PTT_A)
+        plant.gatt(a + 1, true) // another reader's
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), rig.captures)
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing)
+        plant.gatt(a, false)
+        scheduler.runUntilIdle()
+        assertNull(rig.capturing)
+    }
+
+    @Test
+    fun `a binder release of the BLE id during a BLE hold changes nothing`() {
+        attach()
+        plant.setCanTalk(true)
+        val a = select(PTT_A)
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing)
+        listOf(INPUT_GATT, INPUT_SCREEN, INPUT_KEY).forEach(plant::pttUp)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing, "the binder released a BLE hold")
+        plant.gatt(a, false)
+        scheduler.runUntilIdle()
+        assertNull(rig.capturing)
+    }
+
+    @Test
+    fun `a lost link releases a BLE hold, and only it`() {
+        attach()
+        plant.setCanTalk(true)
+        val a = select(PTT_A)
+        plant.gattLink(a, true)
+        plant.pttDown(INPUT_SCREEN)
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        plant.gattLink(a, false)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing, "the screen is still held")
+        plant.pttUp(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertNull(rig.capturing, "the BLE hold outlived its link")
+    }
+
+    @Test
+    fun `a new selection releases the old device's hold`() {
+        attach()
+        plant.setCanTalk(true)
+        val a = select(PTT_A)
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing)
+        val b = select(PTT_B)
+        assertNull(rig.capturing)
+        plant.gatt(a, false) // the old reader's late release finds nothing
+        scheduler.advance(1_000) // past the refractory time
+        plant.gatt(b, true)
+        scheduler.runUntilIdle()
+        assertNotNull(rig.capturing, "the new device presses afresh")
+    }
+
+    @Test
+    fun `an edge a closed reader queued does nothing, even when the same address is selected again`() {
+        attach()
+        plant.setCanTalk(true)
+        val old = select(PTT_A)
+        // The old reader's notification task ran on the audio thread while both selections waited behind it: its edge
+        // is queued after them.
+        plant.selectPtt(null)
+        plant.selectPtt(PTT_A)
+        plant.gatt(old, true)
+        plant.gattLink(old, false)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PTT_A, PTT_A), opened)
+        assertEquals(listOf(PTT_A), closed)
+        assertTrue(plant.readerId != old)
+        assertEquals(emptyList(), rig.captures, "the closed reader's down pressed for the new one")
+        plant.gatt(plant.readerId, true)
+        scheduler.runUntilIdle()
+        assertEquals(1, rig.capturing, "the new reader presses")
+    }
+
+    @Test
+    fun `the adapter's state goes to the open reader only`() {
+        attach()
+        plant.bluetooth(false) // no reader yet
+        scheduler.runUntilIdle()
+        select(PTT_A)
+        plant.bluetooth(false)
+        plant.bluetooth(true)
+        scheduler.runUntilIdle()
+        plant.selectPtt(null)
+        plant.bluetooth(false)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PTT_A to false, PTT_A to true), adapterStates)
+    }
+
+    @Test
+    fun `Bluetooth off ends the scan, so the next scan is new`() {
+        attach()
+        plant.scanPtt(true)
+        plant.bluetooth(true)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(false, true), scans, "on leaves the scan")
+        plant.bluetooth(false)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(false, true, false), scans)
+        plant.scanPtt(true)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(false, true, false, true), scans)
+    }
+
+    @Test
+    fun `the teardown stops the scan and closes the reader, and the device's edges do nothing after it`() {
+        attach()
+        plant.setCanTalk(true)
+        val a = select(PTT_A)
+        plant.scanPtt(true)
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        scheduler.execute { plant.unbound(gate.generation) }
+        scheduler.runUntilIdle()
+        assertTornDown()
+        assertEquals(listOf(PTT_A), closed)
+        assertEquals(false, scans.last())
+        assertEquals(0, plant.readerId)
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        assertNull(rig.capturing)
+    }
+
+    @Test
+    fun `selections and scans made before an attach do nothing`() {
+        plant.selectPtt(PTT_A)
+        plant.scanPtt(true)
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), opened)
+        assertEquals(emptyList(), scans)
+    }
+
+    @Test
+    fun `after ATAK's teardown with another client still bound, a BLE down gives the deny tone and never captures`() {
+        attach()
+        plant.setCanTalk(true)
+        val a = select(PTT_A)
+        plant.setCanTalk(false) // ATAK's teardown, step 3 without the device step; the other client keeps onUnbind away
+        plant.gatt(a, true)
+        scheduler.runUntilIdle()
+        assertEquals(PTT_DENIED, rig.ptt.last())
+        assertEquals(emptyList(), rig.captures)
     }
 }

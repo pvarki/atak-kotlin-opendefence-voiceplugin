@@ -90,9 +90,10 @@ androidComponents.onVariants { variant ->
 
 // Coverage floors in whole percent, fail-closed: plan §8.4 aims at 65%, and N16 measures :audio first. They hold
 // what the JVM tests measure. The Android shells run only on a device and count against them: VoiceService,
-// PermissionRequestActivity, GatedStub, MediaCodecOpus, the AudioRecord and AudioTrack wrappers and each class's
-// platform bindings (create). Open for the owner (N16).
-val instructionFloor = 62
+// PermissionRequestActivity, GatedStub, MediaCodecOpus, the AudioRecord and AudioTrack wrappers, the BLE PTT scanner
+// and reader shells (their state machines, PttScan and GattPttLink, are JVM-tested), and each class's platform
+// bindings (create). Open for the owner (N16).
+val instructionFloor = 61
 val branchFloor = 67
 
 // The floors measure the Kotlin compiler's output, which is all of our code and nothing else: AGP's generated R
@@ -123,7 +124,7 @@ tasks.named("check") { dependsOn(jacocoUnitTestCoverageVerification) }
 
 // The APK process's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
 // the merged manifest exports exactly the voice service and the permission activity, requests exactly these
-// permissions (never INTERNET), and declares no foreground-service type but microphone (never phoneCall).
+// permissions (never INTERNET), and declares no foreground-service type but microphone and connectedDevice (never phoneCall).
 extra["surfaceExported"] =
     setOf(
         "fi.opendefence.atak.voice.audio.service.VoiceService",
@@ -136,8 +137,10 @@ extra["surfacePermissions"] =
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_MICROPHONE",
         "BLUETOOTH_CONNECT",
+        "BLUETOOTH_SCAN",
+        "FOREGROUND_SERVICE_CONNECTED_DEVICE",
         "POST_NOTIFICATIONS",
     ).map { "android.permission.$it" }
         .toSet()
-extra["surfaceServiceTypes"] = setOf("microphone")
+extra["surfaceServiceTypes"] = setOf("microphone", "connectedDevice")
 extra["surfaceProcesses"] = emptyMap<String, String>() // every component in the APK's default process

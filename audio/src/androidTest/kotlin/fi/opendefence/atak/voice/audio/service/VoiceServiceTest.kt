@@ -6,8 +6,10 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.PLANT_ACTION
@@ -27,6 +29,12 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
+ * A PTT device address with no device behind it: its reader's connect does not finish within a test, so nothing but
+ * the test reports an edge or a link for it.
+ */
+private const val PTT_ADDRESS = "00:11:22:33:44:55"
+
+/**
  * The voice service on a device (plan §11.8 S8; the owner runs these). Which cases run depends on the test APK's
  * signer: with the takDebugKey settings it is the SDK development key, the debug pin, and the attached-caller cases
  * run; with the platform debug key (no settings, or -PforeignTestSigner=true) the service refuses this caller, and
@@ -43,6 +51,18 @@ class VoiceServiceTest {
     fun unbind() = rig.close()
 
     private fun plant(): IVoicePlant = checkNotNull(rig.bind().await()) { "no binder" }
+
+    /** The plant behind [plant], in this process: the BLE PTT cases act as the selected device's reader through it. */
+    private fun local(plant: IVoicePlant): Plant = (plant.asBinder() as VoiceService.PlantBinder).plant
+
+    /** Selects the BLE PTT device through [plant] and returns its reader's id, which the BLE cases act as. */
+    private fun selectReader(plant: IVoicePlant): Int {
+        val p = local(plant)
+        val before = p.readerId // ids only grow; an attach sets 0
+        plant.selectPtt(PTT_ADDRESS)
+        assertTrue("no PTT reader opened", rig.within { p.readerId > before })
+        return p.readerId
+    }
 
     /** A press on the screen with can-talk true, after an attach: the plugin's ordinary talk. */
     private fun attachAndPress(plant: IVoicePlant) {
@@ -198,5 +218,41 @@ class VoiceServiceTest {
         // The start was undone: with no client left the service is gone, and a bind that creates nothing finds none.
         val probe = rig.bind(flags = 0)
         assertNull("the start kept the service alive", probe.await(1_000))
+    }
+
+    @Test
+    fun aBinderReleaseOfTheBleIdDuringABleHoldChangesNothing() {
+        assumeTrue("the test APK is not signed with a pinned key", rig.pinned)
+        rig.grantMic()
+        val plant = plant()
+        plant.attach(listener)
+        plant.setCanTalk(true)
+        val reader = selectReader(plant)
+        local(plant).gatt(reader, true) // the selected device's PTT goes down
+        assertTrue("capture never started", rig.within { rig.recording })
+        listOf("gatt", INPUT_SCREEN, INPUT_KEY).forEach(plant::pttUp) // the binder's releases
+        SystemClock.sleep(500)
+        assertTrue("a binder release ended the BLE hold", rig.recording)
+        assertFalse(listener.ptt.contains(PTT_IDLE))
+        local(plant).gatt(reader, false) // the control: the device's own release ends it
+        assertTrue("capture outlived the BLE release", rig.within { !rig.recording })
+    }
+
+    @Test
+    fun aBleDownAfterAtaksTeardownWithASecondClientBoundGivesTheDenyToneAndNeverCaptures() {
+        assumeTrue("the test APK is not signed with a pinned key", rig.pinned)
+        rig.grantMic()
+        val atak = rig.bind()
+        val plugin = checkNotNull(atak.await())
+        val squatter = checkNotNull(rig.bind().await()) // keeps the plugin's intent bound, so onUnbind never runs
+        plugin.attach(listener)
+        plugin.setCanTalk(true)
+        val reader = selectReader(plugin)
+        plugin.setCanTalk(false) // ATAK's teardown (plan §11.5 f, step 3), with the device still selected
+        atak.unbind()
+        local(squatter).gatt(reader, true)
+        assertEquals(PTT_DENIED, listener.ptt.poll(WAIT_MS, TimeUnit.MILLISECONDS))
+        assertFalse("capture started without can-talk", rig.recording)
+        local(squatter).gatt(reader, false)
     }
 }

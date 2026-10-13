@@ -5,6 +5,7 @@ import android.os.DeadObjectException
 import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.gatt.PttReader
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
@@ -16,8 +17,14 @@ import fi.opendefence.atak.voice.audio.tx.TxController
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
 
-/** At most one WARNING this often for refused input ids, refused play packets and failed listener calls (§11.6). */
+/** At most one WARNING this often for refused input ids, addresses and play packets, and failed listener calls (§11.6). */
 internal const val REFUSED_WARN_EVERY_MS = 10_000L
+
+/** The BLE PTT's input id (plan §11.2): the APK's own, so the binder, which takes only screen and key, never sends it. */
+internal const val INPUT_GATT = "gatt"
+
+/** A Bluetooth address as the platform writes it, the only form selectPtt accepts. */
+private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 
 /**
  * The binder's side of root B (plan §2.4, §11.3, §11.5 a and f), apart from the platform: VoiceService gives it
@@ -26,10 +33,22 @@ internal const val REFUSED_WARN_EVERY_MS = 10_000L
  * Binder threads: [attach], [setCanTalk], [pttDown], [pttUp], [play], [scanPtt] and [selectPtt] check their
  * arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block. `pttDown`/`pttUp`
  * take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input of the APK's own, and `play`
- * drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. Refusals log a rate-limited WARNING
- * that never echoes the caller's string. `setCanTalk`, `pttDown` and `pttUp` run only while the attach the gate
- * admitted them under is still in force when their turn comes: a call that passed the gate just before a death or
- * unbind does nothing after the teardown.
+ * drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `selectPtt` takes only an address
+ * in the platform's form. Refusals log a rate-limited WARNING that never echoes the caller's string. `setCanTalk`,
+ * `pttDown`, `pttUp`, `scanPtt` and `selectPtt` run only while the attach the gate admitted them under is still in
+ * force when their turn comes: a call that passed the gate just before a death or unbind does nothing after the
+ * teardown.
+ *
+ * PTT devices (plan §11.2, P12): [scan] turns the scanner on or off, and found devices go to the plugin
+ * ([pttFound]). [openPtt] opens a reader for exactly the selected address, under a new reader id; a new selection
+ * closes the old reader first, and null selects none. The reader's edges and link changes ([gatt], [gattLink]) act
+ * only while their reader id is still the open reader's, so an edge already queued by a closed reader does nothing,
+ * even when the same address is selected again. They press and release the APK's own input, [INPUT_GATT], which the
+ * binder can never release. A lost link and a new selection release a BLE hold, and only it; a re-attach and the
+ * teardown release every input (PttDispatcher.releaseAll), and also stop the scan and close the reader, and the
+ * plugin selects its device again after each attach. The adapter's state ([bluetooth]) goes to the open reader, and
+ * Bluetooth off also ends the scan, so the next scan starts a new one: the platform drops an app's scan only when
+ * Bluetooth goes fully off and keeps it in LE-only mode (BLE_ON), so BlePttScanner stops it itself.
  *
  * Audio thread: everything else. Each attach comes with the gate's generation; its death link and its unbind carry
  * it, so a death or unbind of an older attach does nothing (plan §11.3), and an attach whose generation is no longer
@@ -43,9 +62,9 @@ internal const val REFUSED_WARN_EVERY_MS = 10_000L
  *
  * [ensureForeground] runs at attach and on a press while not in the foreground (TxController calls it): with no
  * listener attached it starts nothing; without RECORD_AUDIO it reports FAULT_MIC_PERMISSION and starts nothing;
- * otherwise [startForeground] starts the microphone type and says whether it did. A refusal reports
- * FAULT_NOT_FOREGROUND (the APK may not start a microphone foreground service now), or FAULT_MIC_PERMISSION if the
- * grant is gone by then.
+ * otherwise [startForeground] starts the microphone type (VoiceService adds connected-device) and says whether it
+ * did. A refusal reports FAULT_NOT_FOREGROUND (the APK may not start a microphone foreground service now), or
+ * FAULT_MIC_PERMISSION if the grant is gone by then.
  */
 internal class Plant(
     private val audio: Executor,
@@ -59,9 +78,12 @@ internal class Plant(
     private val linkToDeath: (IVoiceListener, onDeath: () -> Unit) -> (() -> Unit)?,
     private val alive: (IVoiceListener) -> Boolean,
     private val releaseAudio: () -> Unit,
+    private val scan: (on: Boolean) -> Unit,
+    private val openPtt: (address: String, reader: Int) -> PttReader,
     private val now: () -> Long,
 ) {
     private val lastInputWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
+    private val lastAddressWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
     private val lastPlayWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
     private val lastListenerWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
 
@@ -69,6 +91,16 @@ internal class Plant(
     private var listener: IVoiceListener? = null
     private var listenerGeneration = 0
     private var unlink: (() -> Unit)? = null
+    private var selected: String? = null
+    private var reader: PttReader? = null
+    private var lastReader = 0
+    private var linked = false
+    private var gattDown = false
+
+    /** The open reader's id, 0 for none. Written on the audio thread; the instrumented tests act as this reader. */
+    @Volatile
+    internal var readerId = 0
+        private set
 
     /**
      * Binder thread, right after the gate committed the attach as [generation]: the listener takes over from any
@@ -112,13 +144,50 @@ internal class Plant(
         playback(session, opus, last)
     }
 
-    /** PTT devices arrive in S11. */
-    @Suppress("UNUSED_PARAMETER")
-    fun scanPtt(on: Boolean) = Unit
+    fun scanPtt(on: Boolean) = postAttached { scan(on) }
 
-    /** PTT devices arrive in S11. */
-    @Suppress("UNUSED_PARAMETER")
-    fun selectPtt(address: String?) = Unit
+    /** The device whose reader alone is opened; null for none. */
+    fun selectPtt(address: String?) {
+        if (address != null && !BT_ADDRESS.matches(address)) {
+            warn(lastAddressWarning, "PTT device address refused")
+            return
+        }
+        postAttached { select(address) }
+    }
+
+    /** Any thread: a PTT edge from the reader [reader], acted on only while it is the open one. */
+    fun gatt(
+        reader: Int,
+        down: Boolean,
+    ) = post {
+        if (reader == 0 || reader != readerId) return@post
+        gattDown = down
+        if (down) dispatcher.down(INPUT_GATT) else dispatcher.up(INPUT_GATT)
+    }
+
+    /** Any thread: the link of the reader [reader] went up or down, while it is the open one; a loss releases a BLE hold. */
+    fun gattLink(
+        reader: Int,
+        connected: Boolean,
+    ) = post {
+        if (reader == 0 || reader != readerId) return@post
+        linked = connected
+        if (!connected) releaseGatt()
+        call { it.onPttDevice(null, selected, connected) }
+    }
+
+    /** Any thread: Bluetooth turned on, or is turning or turned off; for the open reader, and off ends the scan. */
+    fun bluetooth(on: Boolean) =
+        post {
+            if (!on) scan(false)
+            reader?.bluetooth(on)
+        }
+
+    /** Audio thread: the scanner found a device; connected only while it is the selected one and its link is up. */
+    fun pttFound(
+        name: String?,
+        address: String,
+    ) = call { it.onPttDevice(name, address, address == selected && linked) }
 
     /** Audio thread: TxController's way into the foreground; see the class comment. */
     fun ensureForeground() {
@@ -165,6 +234,7 @@ internal class Plant(
         // old attach may stay held or locked out into this one.
         tx.abort(withTone = false)
         dispatcher.releaseAll()
+        dropPtt()
         listener = l
         listenerGeneration = generation
         val link = linkToDeath(l) { post { died(generation) } }
@@ -187,10 +257,44 @@ internal class Plant(
         dropListener()
         tx.abort(withTone = false)
         dispatcher.releaseAll()
+        dropPtt()
         tx.canTalk = false
         tx.foreground = false
         releaseAudio()
         stopForeground()
+    }
+
+    private fun select(address: String?) {
+        if (address == selected) return
+        closePtt()
+        selected = address
+        if (address != null) {
+            Log.i(TAG, "PTT device selected")
+            readerId = ++lastReader
+            reader = openPtt(address, readerId)
+        }
+    }
+
+    // The selected device's reader goes, and a BLE hold with it.
+    private fun closePtt() {
+        reader?.close()
+        reader = null
+        readerId = 0
+        selected = null
+        linked = false
+        releaseGatt()
+    }
+
+    // No scan and no device: the teardown, and the start of every attach.
+    private fun dropPtt() {
+        scan(false)
+        closePtt()
+    }
+
+    private fun releaseGatt() {
+        if (!gattDown) return
+        gattDown = false
+        dispatcher.up(INPUT_GATT)
     }
 
     private fun dropListener() {
