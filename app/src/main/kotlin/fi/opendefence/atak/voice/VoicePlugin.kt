@@ -187,7 +187,7 @@ class VoicePlugin(
     // ATAK's window gained focus: ATAK is in front, so its start may arm the service.
     private val focus =
         object : ViewTreeObserver.OnWindowFocusChangeListener {
-            override fun onWindowFocusChanged(hasFocus: Boolean) = guarded("arm") { if (hasFocus) plant?.arm() }
+            override fun onWindowFocusChanged(hasFocus: Boolean) = guarded("arm") { if (hasFocus) arm() }
         }
 
     private val outputs =
@@ -258,6 +258,7 @@ class VoicePlugin(
                 guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
                 guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
                 main.removeCallbacks(readHost)
+                main.removeCallbacks(idleAfterDenial)
                 guarded("stop network") { watcher?.stop() }
                 guarded("stop arm") { focusView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
                 guarded("stop key") {
@@ -410,7 +411,7 @@ class VoicePlugin(
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
                 prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
                 plant?.setTones(prefs?.tones == true)
-                if (focusView?.hasWindowFocus() == true) plant?.arm()
+                if (focusView?.hasWindowFocus() == true) arm()
                 if (!attached) {
                     attached = true
                     rebuild(AtakIdentity.server())
@@ -429,7 +430,28 @@ class VoicePlugin(
     }
 
     // Main: the service's PTT state. A transmission clears the last fault: the microphone works again.
+    // Main: ATAK is in front, so the service is armed; a "not in the foreground" fault is stale from here on.
+    private fun arm() {
+        plant?.arm()
+        if (fault == IVoiceListener.FAULT_NOT_FOREGROUND) {
+            fault = 0
+            render()
+        }
+    }
+
+    // A denial stays on the PTT for DENIED_SHOWN_MS, with or without its tone: the IDLE right after it waits.
+    private val idleAfterDenial = guardedTask("ptt") { setPtt(IVoiceListener.PTT_IDLE) }
+
     private fun pttChanged(state: Int) {
+        main.removeCallbacks(idleAfterDenial)
+        if (state == IVoiceListener.PTT_IDLE && pttState == IVoiceListener.PTT_DENIED) {
+            main.postDelayed(idleAfterDenial, DENIED_SHOWN_MS)
+            return
+        }
+        setPtt(state)
+    }
+
+    private fun setPtt(state: Int) {
         pttState = state
         if (state == IVoiceListener.PTT_PERMIT || state == IVoiceListener.PTT_TALKING) fault = 0
         render()
@@ -571,11 +593,12 @@ class VoicePlugin(
         )
     }
 
+    // The link and the TAK server; the PTT card names the net.
     private fun statusOf(state: VoiceState): String =
         when (state.link) {
             Link.CLOSED -> context.getString(R.string.status_closed)
             Link.CONNECTING -> context.getString(R.string.status_connecting)
-            Link.SYNCED -> context.getString(R.string.status_synced, state.currentPath ?: context.getString(R.string.status_no_net))
+            Link.SYNCED -> context.getString(R.string.status_synced, server?.host.orEmpty())
             Link.BACKOFF, Link.REFUSED -> reasonOf(state)
         }
 
@@ -631,6 +654,7 @@ class VoicePlugin(
         // VoiceClient.disconnect and the core's shutdown each wait up to DRAIN_MS (1 s); main may be busy before
         // it gets here.
         const val STOP_WAIT_MS = 3_000L
+        const val DENIED_SHOWN_MS = 1_500L
     }
 }
 

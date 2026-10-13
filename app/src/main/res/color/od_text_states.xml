@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text on the pane's controls: dimmed while a control is disabled. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/od_text_dim" android:state_enabled="false" />
+    <item android:color="@color/od_text" />
+</selector>

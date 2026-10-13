@@ -5,7 +5,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 
-// What the pane shows for a state, kept pure for the JVM tests: the status dot, the PTT's label, the members and the
+// What the pane shows for a state, kept pure for the JVM tests: the status dot, the PTT's face, the members and the
 // listened nets.
 
 /** The status dot: green once synced with the audio service attached, amber on the way, red when refused, grey off. */
@@ -47,26 +47,57 @@ internal fun readyOf(
     }
 
 /**
- * The PTT's label: the service's PTT state while one is live, otherwise what [ready] says. A denial shows as such
- * only when nothing in [ready] explains it; otherwise the resting label names the cause (plan §11.6).
+ * What the PTT shows: its label and background, and dark text on the light fill. Each state an operator acts on
+ * looks different around a thumb, so no tone is needed to tell them apart: held but not yet on the air, on the air,
+ * the last seconds before the cap, and denied.
  */
-internal fun pttLabel(
+internal enum class PttFace(
+    val label: Int,
+    val background: Int,
+    val darkText: Boolean = false,
+) {
+    NO_AUDIO(R.string.ptt_no_audio, R.drawable.od_ptt_bg),
+    NO_MIC(R.string.ptt_no_mic, R.drawable.od_ptt_bg),
+    NOT_CONNECTED(R.string.ptt_not_connected, R.drawable.od_ptt_bg),
+    JOIN_NET(R.string.ptt_join_net, R.drawable.od_ptt_bg),
+    LISTEN_ONLY(R.string.ptt_listen_only, R.drawable.od_ptt_bg),
+    READY(R.string.ptt_hold, R.drawable.od_ptt_bg),
+
+    /** Held, and the microphone not live yet: speech before TRANSMITTING is not sent. */
+    WAIT(R.string.ptt_wait, R.drawable.od_ptt_bg),
+    TRANSMITTING(R.string.ptt_transmitting, R.drawable.od_button_tx_bg),
+    TIME_LIMIT(R.string.ptt_time_limit, R.drawable.od_ptt_warn_bg, darkText = true),
+    DENIED(R.string.ptt_denied, R.drawable.od_ptt_denied_bg),
+
+    /** Still held after a denial or the cap: the input starts nothing until it is released. */
+    RELEASE(R.string.ptt_release, R.drawable.od_ptt_denied_bg),
+}
+
+/**
+ * The PTT's face for the service's PTT state [code], [ready], the service's last [fault], whether the on-screen PTT
+ * is [held], and whether a denial came while it was ([deniedWhileHeld]). A live burst shows first; then why no press
+ * can go out, which also names the cause of a denial; then the hold and the denial.
+ */
+internal fun pttFaceOf(
     code: Int,
     ready: Ready,
-): Int =
+    fault: Int,
+    held: Boolean,
+    deniedWhileHeld: Boolean,
+): PttFace =
     when {
-        code == IVoiceListener.PTT_PERMIT || code == IVoiceListener.PTT_TALKING -> R.string.ptt_transmitting
-        code == IVoiceListener.PTT_TIMEOUT_WARNING -> R.string.ptt_time_limit
-        code == IVoiceListener.PTT_DENIED && ready == Ready.READY -> R.string.ptt_denied
-        ready == Ready.NOT_CONNECTED -> R.string.ptt_not_connected
-        ready == Ready.NO_NET -> R.string.ptt_join_net
-        ready == Ready.LISTEN_ONLY -> R.string.ptt_listen_only
-        else -> R.string.ptt_hold
+        code == IVoiceListener.PTT_PERMIT || code == IVoiceListener.PTT_TALKING -> PttFace.TRANSMITTING
+        code == IVoiceListener.PTT_TIMEOUT_WARNING -> PttFace.TIME_LIMIT
+        ready == Ready.OFF -> PttFace.NO_AUDIO
+        fault == IVoiceListener.FAULT_MIC_PERMISSION -> PttFace.NO_MIC
+        ready == Ready.NOT_CONNECTED -> PttFace.NOT_CONNECTED
+        ready == Ready.NO_NET -> PttFace.JOIN_NET
+        ready == Ready.LISTEN_ONLY -> PttFace.LISTEN_ONLY
+        held && deniedWhileHeld -> PttFace.RELEASE
+        code == IVoiceListener.PTT_DENIED -> PttFace.DENIED
+        held -> PttFace.WAIT
+        else -> PttFace.READY
     }
-
-/** The PTT shows as transmitting from the permit to the release. */
-internal fun transmitting(code: Int): Boolean =
-    code == IVoiceListener.PTT_PERMIT || code == IVoiceListener.PTT_TALKING || code == IVoiceListener.PTT_TIMEOUT_WARNING
 
 /** Who is in the joined net, by Murmur name; nobody without a net. */
 internal fun membersOf(voice: VoiceState?): List<String> = voice?.currentPath?.let { voice.members[it] }.orEmpty()

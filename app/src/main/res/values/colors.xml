@@ -11,4 +11,6 @@
     <color name="od_ok">#3DDC84</color>
     <color name="od_warn">#FFB300</color>
     <color name="od_err">#FF5252</color>
+    <!-- The transmitting PTT: deeper than od_err, so its light text reads at more than 4.5:1. -->
+    <color name="od_tx">#C62828</color>
 </resources>

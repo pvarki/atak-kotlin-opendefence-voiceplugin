@@ -6,8 +6,7 @@
     <string name="status_no_tak_server">Connect ATAK to the TAK server first</string>
     <string name="status_closed">Not connected</string>
     <string name="status_connecting">Connecting</string>
-    <string name="status_synced">Connected: %1$s</string>
-    <string name="status_no_net">no net</string>
+    <string name="status_synced">Connected · %1$s</string>
     <string name="status_reconnecting">Reconnecting</string>
     <string name="refused_tls">Voice server not trusted</string>
     <string name="refused_identity">Voice setup error: certificate</string>
@@ -41,6 +40,7 @@
     <string name="net_none">No net</string>
     <string name="net_offline">—</string>
     <string name="talking">● %1$s</string>
+    <string name="talking_desc">Talking: %1$s</string>
     <string name="listening">Listening: %1$s</string>
     <string name="members_count">👥\n%1$d</string>
     <string name="members_desc">Members of the net: %1$d</string>
@@ -51,6 +51,10 @@
     <string name="ptt_not_connected">NOT CONNECTED</string>
     <string name="ptt_join_net">JOIN A NET</string>
     <string name="ptt_listen_only">LISTEN ONLY</string>
+    <string name="ptt_no_audio">NO AUDIO</string>
+    <string name="ptt_no_mic">NO MIC</string>
+    <string name="ptt_wait">WAIT</string>
+    <string name="ptt_release">RELEASE</string>
     <!-- Nets. -->
     <string name="nets_title">Select net</string>
     <string name="nets_none">No nets</string>
@@ -77,5 +81,5 @@
     <!-- TX/RX. -->
     <string name="tones_section">Tones</string>
     <string name="ptt_tones">PTT tones</string>
-    <string name="ptt_tones_hint">Permit, deny and time-limit tones on every press. Off by default.</string>
+    <string name="ptt_tones_hint">Permit, deny and time-limit tones on every press. Off by default: then talk once the PTT shows TRANSMITTING.</string>
 </resources>

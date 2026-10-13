@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PTT in the last seconds before the cap: an amber fill, under dark text. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/od_warn" />
+    <corners android:radius="8dp" />
+</shape>

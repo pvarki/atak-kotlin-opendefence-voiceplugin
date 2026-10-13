@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -25,8 +26,8 @@ import fi.opendefence.atak.voice.core.identity.Username
  * and its pages (pane.xml), one page at a time:
  * - Main: the connection line and its status dot ([dotOf]); the service's faults, with "Allow microphone" on
  *   FAULT_MIC_PERMISSION; the PTT card: the joined net (a tap opens Nets), who is talking, the member count (a tap
- *   opens Members) and the PTT, whose label says whether a press can go out ([readyOf], [pttLabel]); then the nets we
- *   listen to.
+ *   opens Members) and the PTT, whose face says whether a press can go out and what the burst is doing ([pttFaceOf],
+ *   with a haptic tick when it goes on the air, nears the cap or is denied); then the nets we listen to.
  * - Nets: a heading per container, then each net with a join where Enter allows it and a listen toggle where it is
  *   listenable ([netTree]); a join returns to Main. [listen] reports a toggle; root A keeps the toggles in memory.
  * - Members: who is in the joined net, by callsign.
@@ -87,13 +88,16 @@ internal class VoicePane(
     private var shownMembers: Pair<String?, List<Pair<String, Boolean>>>? = null
     private var shownDevices: Pair<String?, List<PttDevice>>? = null
     private var pressed = false
+    private var deniedWhileHeld = false
+    private var lastCode = IVoiceListener.PTT_IDLE
+    private var lastReady = Ready.OFF
+    private var lastFault = 0
+    private var face: PttFace? = null
 
     init {
-        pttButton.setText(context.getString(R.string.ptt_hold))
         pttButton.textSize = PTT_TEXT_SP
         pttButton.setTypeface(null, Typeface.BOLD)
-        pttButton.setTextColor(context.getColor(R.color.od_text))
-        pttButton.setBackgroundResource(R.drawable.od_button_bg)
+        showPtt()
         view.findViewById<FrameLayout>(R.id.ptt_slot).addView(
             pttButton,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -120,6 +124,7 @@ internal class VoicePane(
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
                                 v.parent?.requestDisallowInterceptTouchEvent(true) // a drift is no scroll
+                                v.isPressed = true // the listener takes every event, so the button sets none itself
                                 press()
                             }
 
@@ -142,15 +147,44 @@ internal class VoicePane(
 
     /** Ends a press in progress: the pane closed or hid, Main was left, or the plugin stops. */
     fun release() {
+        pttButton.isPressed = false
         if (!pressed) return
         pressed = false
+        deniedWhileHeld = false
         ptt(false)
+        showPtt()
     }
 
     private fun press() {
         if (pressed) return
         pressed = true
         ptt(true)
+        showPtt()
+    }
+
+    // The PTT's face from the last rendered state and the hold; a new face sets the label, the look and the tick.
+    private fun showPtt() {
+        if (pressed && lastCode == IVoiceListener.PTT_DENIED) deniedWhileHeld = true
+        val next = pttFaceOf(lastCode, lastReady, lastFault, pressed, deniedWhileHeld)
+        val previous = face
+        if (next == previous) return
+        face = next
+        pttButton.setText(context.getString(next.label))
+        pttButton.setBackgroundResource(next.background)
+        if (next.darkText) {
+            pttButton.setTextColor(context.getColor(R.color.od_bg))
+        } else {
+            pttButton.setTextColor(context.getColorStateList(R.color.od_text_states))
+        }
+        val denial = setOf(PttFace.DENIED, PttFace.RELEASE)
+        val tick =
+            when {
+                next == PttFace.TRANSMITTING -> HapticFeedbackConstants.CONFIRM
+                next == PttFace.TIME_LIMIT -> HapticFeedbackConstants.LONG_PRESS
+                next in denial && previous !in denial -> HapticFeedbackConstants.REJECT
+                else -> null
+            }
+        if (previous != null && tick != null) pttButton.performHapticFeedback(tick)
     }
 
     /**
@@ -189,6 +223,7 @@ internal class VoicePane(
         val talkers = voice?.talkers.orEmpty()
         val talking = talkers.joinToString(", ", transform = Username::callsign)
         talker.setText(if (talkers.isEmpty()) "" else context.getString(R.string.talking, talking))
+        talker.contentDescription = if (talkers.isEmpty()) null else context.getString(R.string.talking_desc, talking)
         talker.visibility = visibleIf(talkers.isNotEmpty())
         val blocked = noAccess(voice, wanted)
         netReason.setText(blocked?.let { context.getString(R.string.net_no_access, it) }.orEmpty())
@@ -196,10 +231,12 @@ internal class VoicePane(
         val inNet = membersOf(voice)
         members.setText(context.getString(R.string.members_count, inNet.size))
         members.contentDescription = context.getString(R.string.members_desc, inNet.size)
-        pttButton.setText(context.getString(pttLabel(pttCode, readyOf(plant, voice))))
-        pttButton.setBackgroundResource(if (transmitting(pttCode)) R.drawable.od_button_tx_bg else R.drawable.od_button_bg)
+        lastCode = pttCode
+        lastReady = readyOf(plant, voice)
+        lastFault = fault
         pttButton.isEnabled = plant == PlantLink.ATTACHED
         if (plant != PlantLink.ATTACHED) release()
+        showPtt()
         val heard = listenedOf(voice)
         listening.setText(if (heard.isEmpty()) "" else context.getString(R.string.listening, heard.joinToString(", ")))
         listening.visibility = visibleIf(heard.isNotEmpty())
@@ -306,7 +343,10 @@ internal class VoicePane(
             val callsign = Username.callsign(name)
             val line = text(R.style.OdText, if (talking) context.getString(R.string.talking, callsign) else callsign)
             line.typeface = Typeface.MONOSPACE
-            if (talking) line.setTextColor(context.getColor(R.color.od_accent))
+            if (talking) {
+                line.setTextColor(context.getColor(R.color.od_accent))
+                line.contentDescription = context.getString(R.string.talking_desc, callsign)
+            }
             val pad = (ROW_PAD_DP * context.resources.displayMetrics.density).toInt()
             line.setPadding(0, pad, 0, pad)
             membersList.addView(line)
