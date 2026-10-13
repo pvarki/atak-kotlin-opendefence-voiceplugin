@@ -489,15 +489,18 @@ class VoicePlugin(
 
     // "Scan for PTT devices": the scan and the device's link need the APK's own Bluetooth grants, which only its
     // permission activity can ask for; with both, a new scan replaces the old finds, and the selected device stays.
-    private fun scanPtt() {
+    // A Bluetooth-off fault is stale until the scan finds Bluetooth still off. True when a scan started.
+    private fun scanPtt(): Boolean {
         val missing = !granted(Manifest.permission.BLUETOOTH_SCAN) || !granted(Manifest.permission.BLUETOOTH_CONNECT)
         if (missing) {
             askPermission()
-            return
+            return false
         }
+        if (fault == IVoiceListener.FAULT_BLUETOOTH_OFF) fault = 0
         pttDevices.clear(prefs?.pttAddress)
         plant?.scanPtt(true)
         render()
+        return plant != null
     }
 
     // The user's PTT device, or none: stored, then sent; the service opens only this address.

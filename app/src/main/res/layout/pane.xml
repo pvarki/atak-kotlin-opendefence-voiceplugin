@@ -404,6 +404,15 @@
                             android:text="@string/ptt_forget" />
                     </LinearLayout>
 
+                    <TextView
+                        android:id="@+id/scan_status"
+                        style="@style/OdDim"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+
                     <LinearLayout
                         android:id="@+id/ptt_devices"
                         android:layout_width="match_parent"

@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.atak.plugins.impl.PluginLayoutInflater
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import fi.opendefence.atak.voice.audio.ipc.redactedAddress
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
@@ -34,7 +35,8 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   listenable ([netTree]); a join returns to Main. [listen] reports a toggle; root A keeps the toggles in memory.
  * - Members: who is in the joined net, by callsign.
  * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
- *   ([scanPtt]), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
+ *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
+ *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
  *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]).
  *
  * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
@@ -53,7 +55,7 @@ internal class VoicePane(
     private val ptt: (down: Boolean) -> Unit,
     askPermission: () -> Unit,
     private val pickPtt: (address: String?) -> Unit,
-    scanPtt: () -> Unit,
+    scanPtt: () -> Boolean,
     tones: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
@@ -85,6 +87,7 @@ internal class VoicePane(
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
+    private val scanStatus: TextView = view.findViewById(R.id.scan_status)
     private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
     private var shownRows: List<NetRow>? = null
     private var shownMembers: Pair<String?, List<Pair<String, Boolean>>>? = null
@@ -95,6 +98,20 @@ internal class VoicePane(
     private var lastReady = Ready.OFF
     private var lastFault = 0
     private var face: PttFace? = null
+    private var scanning = false
+    private var scanned = false
+    private var found = 0
+
+    // The service stops a scan after PTT_SCAN_MS; the pane counts the same time.
+    private val scanEnded =
+        object : Runnable {
+            override fun run() =
+                guarded("scan end") {
+                    scanning = false
+                    scanned = true
+                    renderScan()
+                }
+        }
 
     init {
         pttButton.textSize = PTT_TEXT_SP
@@ -113,7 +130,14 @@ internal class VoicePane(
         allowMic.onClick("allow microphone") { askPermission() }
         tabDevices.onClick("devices") { showTab(devices = true) }
         tabTxRx.onClick("tx/rx") { showTab(devices = false) }
-        view.findViewById<View>(R.id.ptt_scan).onClick("ptt scan") { scanPtt() }
+        view.findViewById<View>(R.id.ptt_scan).onClick("ptt scan") {
+            if (scanPtt()) {
+                scanning = true
+                view.removeCallbacks(scanEnded)
+                view.postDelayed(scanEnded, IVoicePlant.PTT_SCAN_MS.toLong())
+                renderScan()
+            }
+        }
         pttForget.onClick("ptt forget") { pickPtt(null) }
         pttTones.onClick("ptt tones") { tones(pttTones.isChecked) }
         pttButton.setOnTouchListener(
@@ -243,7 +267,23 @@ internal class VoicePane(
         renderNets(netTree(voice, listens))
         renderMembers(voice?.currentPath, inNet.map { it to (it in talk.here) })
         renderDevices(selected, devices)
+        found = devices.count { it.address != selected }
+        renderScan()
         pttTones.isChecked = tonesOn
+    }
+
+    private fun renderScan() {
+        val status = scanStatusOf(lastFault, scanning, scanned, found)
+        scanStatus.visibility = visibleIf(status != null)
+        val (text, color) =
+            when (status) {
+                ScanStatus.BLUETOOTH_OFF -> R.string.fault_bluetooth_off to R.color.od_err
+                ScanStatus.SCANNING -> R.string.scan_running to R.color.od_text_dim
+                ScanStatus.NONE_FOUND -> R.string.scan_none to R.color.od_text_dim
+                null -> return
+            }
+        scanStatus.setText(context.getString(text))
+        scanStatus.setTextColor(context.getColor(color))
     }
 
     /** Back to Main: the pane opens there every time, as XVoice's does. */

@@ -26,6 +26,8 @@ interface IVoicePlant {
     void pttUp(String inputId);
     // Incoming voice of one speaker session; dropped over MAX_OPUS_BYTES or while the playback queue is full.
     oneway void play(int session, in byte[] opus, boolean last);
+    // How long a scan runs before it stops on its own, in milliseconds.
+    const int PTT_SCAN_MS = 10000;
     // A scan for the BLE PTT devices the APK knows; each one found arrives as onPttDevice.
     void scanPtt(boolean on);
     // The one BLE PTT device whose reader is opened, by its address; null clears. Its edges stay inside the APK.

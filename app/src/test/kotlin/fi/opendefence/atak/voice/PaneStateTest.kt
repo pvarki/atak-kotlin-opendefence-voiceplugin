@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice
 
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_BLUETOOTH_OFF
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
@@ -123,5 +124,14 @@ class PaneStateTest {
         assertEquals(listOf("Alpha---a1", "Ghost---g1"), talk.here)
         assertEquals(mapOf("Teams/Cyan" to listOf("Cyan---c1")), talk.listened)
         assertEquals(Talkers(emptyList(), emptyMap()), talkersOf(synced))
+    }
+
+    @Test
+    fun `the scan line says Bluetooth is off first, then that a scan runs, then that it found nothing`() {
+        assertEquals(ScanStatus.BLUETOOTH_OFF, scanStatusOf(FAULT_BLUETOOTH_OFF, scanning = true, scanned = true, found = 2))
+        assertEquals(ScanStatus.SCANNING, scanStatusOf(0, scanning = true, scanned = true, found = 0))
+        assertEquals(ScanStatus.NONE_FOUND, scanStatusOf(0, scanning = false, scanned = true, found = 0))
+        assertEquals(null, scanStatusOf(0, scanning = false, scanned = true, found = 1))
+        assertEquals(null, scanStatusOf(0, scanning = false, scanned = false, found = 0), "no scan yet: nothing to say")
     }
 }

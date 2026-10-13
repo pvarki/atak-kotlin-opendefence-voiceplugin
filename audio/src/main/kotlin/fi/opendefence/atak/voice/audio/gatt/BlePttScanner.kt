@@ -10,13 +10,14 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import java.util.UUID
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-/** A scan stops on its own after this long. */
-internal const val SCAN_MS = 10_000L
+/** A scan stops on its own after this long: the binder's figure, which the plugin's pane counts down too. */
+internal const val SCAN_MS = IVoicePlant.PTT_SCAN_MS.toLong()
 
 /** A scan reports at most this many devices, then stops: anyone in range can advertise a family's service or name. */
 internal const val MAX_FOUND = 16

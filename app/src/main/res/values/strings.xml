@@ -78,6 +78,8 @@
     <string name="ptt_device_label">%1$s (%2$s)</string>
     <string name="ptt_device_unnamed">Unnamed</string>
     <string name="ptt_scan">Scan for PTT devices</string>
+    <string name="scan_running">Scanning: press the button on the PTT device</string>
+    <string name="scan_none">No PTT device found</string>
     <string name="ptt_forget">Forget the PTT device</string>
     <string name="ptt_use">Use</string>
     <string name="ptt_use_desc">Use %1$s</string>

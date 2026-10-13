@@ -108,6 +108,26 @@ internal fun listenedOf(voice: VoiceState?): List<String> {
     return listening.filter { it != voice?.currentPath }.sorted()
 }
 
+/** The scan's line in Settings: why nothing is found, or that the scan is still on. */
+internal enum class ScanStatus { BLUETOOTH_OFF, SCANNING, NONE_FOUND }
+
+/**
+ * The scan's line for the service's last [fault], whether a scan is [scanning], whether one has [scanned] since the
+ * pane was built, and how many devices it [found] besides the selected one.
+ */
+internal fun scanStatusOf(
+    fault: Int,
+    scanning: Boolean,
+    scanned: Boolean,
+    found: Int,
+): ScanStatus? =
+    when {
+        fault == IVoiceListener.FAULT_BLUETOOTH_OFF -> ScanStatus.BLUETOOTH_OFF
+        scanning -> ScanStatus.SCANNING
+        scanned && found == 0 -> ScanStatus.NONE_FOUND
+        else -> null
+    }
+
 /** A join the user asked for and is not in yet (plan §11.6). */
 internal enum class Join { JOINING, NO_ACCESS }
 
