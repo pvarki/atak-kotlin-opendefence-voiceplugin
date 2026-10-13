@@ -9,7 +9,9 @@ import fi.opendefence.atak.voice.core.nets.desiredListens
 /**
  * Root A's auto-follow (plan §5.4, §11.2): recomputes `desiredListens` from the newest synced tree and the user's
  * team and role, and asks the client to listen, or stop, for each net that entered or left the result. Guard needs
- * no case of its own: `desiredListens` returns it. Nothing is sent when nothing changed.
+ * no case of its own: `desiredListens` returns it. A user's listen toggle overrides that for its net until the
+ * plugin starts again: the overrides live in memory only, so ATAK's clear content still has only the two stored
+ * values to remove (plan §11.7). Nothing is sent when nothing changed.
  *
  * [C] is the client: a new one starts with no listens asked, so the follower starts over for it. Only a SYNCED
  * state carries the tree, so a drop keeps the last one and asks for nothing. The client keeps its wanted listens
@@ -23,6 +25,7 @@ internal class ListenFollower<C : Any>(
     private var client: C? = null
     private var nets: List<Net>? = null // the client's last synced tree; null before it synced
     private var profile = AtakProfile(null, null)
+    private val overrides = HashMap<String, Boolean>() // the user's toggles, by path
 
     /** The nets asked of the current client. */
     var wanted: Set<String> = emptySet()
@@ -48,11 +51,23 @@ internal class ListenFollower<C : Any>(
         follow()
     }
 
+    /** The user turned listening to [path] on or off: that wins over auto-follow there until the next start. */
+    fun toggle(
+        path: String,
+        on: Boolean,
+    ) {
+        overrides[path] = on
+        follow()
+    }
+
     private fun follow() {
         val to = client ?: return
         val tree = nets ?: return
+        val paths = tree.mapTo(HashSet()) { it.path }
         val unknown = tree.filter { !it.answered && it.path in wanted }.map { it.path }
-        val next = desiredListens(tree, profile.team, profile.role) + unknown
+        val next = (desiredListens(tree, profile.team, profile.role) + unknown).filterTo(HashSet()) { overrides[it] != false }
+        // The core adds it once Listen allows; once asked, it stays asked while a new session's tree still lacks it.
+        overrides.forEach { (path, on) -> if (on && (path in paths || path in wanted)) next += path }
         if (next == wanted) return
         val was = wanted
         wanted = next

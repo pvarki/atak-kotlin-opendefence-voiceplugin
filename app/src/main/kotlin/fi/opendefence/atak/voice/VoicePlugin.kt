@@ -50,7 +50,8 @@ internal const val TAG = "ODVoice"
  * canSpeak reaches the service only from `odvoice-core` ([CanTalkMirror]), so the service always ends on the
  * newest value, and the last value goes again after every (re)attach (plan §11.3). Every state also feeds the
  * auto-follow ([ListenFollower], plan §5.4), with the team and role read from ATAK's preferences on start and on
- * every change, and posted to `odvoice-core`, which alone uses them.
+ * every change, and posted to `odvoice-core`, which alone uses them. The pane's listen toggles go there too, and
+ * live in memory until the plugin stops.
  *
  * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
  * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
@@ -73,6 +74,7 @@ class VoicePlugin(
     private var paneView: VoicePane? = null
     private var voiceStatus = ""
     private var voiceState: VoiceState? = null // the current client's last snapshot
+    private var listens: Set<String> = emptySet() // the listens the core asks of the client, for the toggles
     private var audio = PlantLink.UNBOUND
     private var pttState = IVoiceListener.PTT_IDLE
     private var fault = 0 // the service's last fault since the last attach or transmission; 0 for none
@@ -228,6 +230,7 @@ class VoicePlugin(
                 audio = PlantLink.UNBOUND
                 voiceStatus = ""
                 voiceState = null
+                listens = emptySet()
                 pttState = IVoiceListener.PTT_IDLE
                 fault = 0
                 Log.i(TAG, "stopped")
@@ -286,8 +289,37 @@ class VoicePlugin(
     // Main: the team and role as ATAK reports them now, for the auto-follow on the core thread.
     private fun readProfile() {
         val profile = AtakProfile.read(atakPrefs?.sharedPrefs ?: return)
+        follow("profile") { it.profile(profile) }
+    }
+
+    // Main: the user's listen toggle, for the auto-follow on the core thread.
+    private fun toggleListen(
+        path: String,
+        on: Boolean,
+    ) = follow("listen") { it.toggle(path, on) }
+
+    // Main: [change] goes to this start's follower on the core thread, then what the follower asks for goes to the
+    // pane's toggles, unless the plugin stopped or the client changed meanwhile.
+    private fun follow(
+        what: String,
+        change: (ListenFollower<VoiceClient>) -> Unit,
+    ) {
         val f = follower ?: return
-        scheduler?.execute(guardedTask("profile") { f.profile(profile) })
+        val c = client
+        scheduler?.execute(
+            guardedTask(what) {
+                change(f)
+                val asked = f.wanted
+                main.post(
+                    guardedTask("listens") {
+                        if (follower === f && client === c) {
+                            listens = asked
+                            render()
+                        }
+                    },
+                )
+            },
+        )
     }
 
     private fun hostMayHaveChanged() {
@@ -367,10 +399,12 @@ class VoicePlugin(
             guarded("voice state") {
                 canTalk.mirror(state.canSpeak)
                 guarded("follow") { f.state(created, state) } // listens go through the client's own queue
+                val asked = f.wanted
                 main.post(
                     guardedTask("voice state") {
                         if (client === created) {
                             voiceState = state
+                            listens = asked
                             show(statusOf(state))
                         }
                     },
@@ -391,6 +425,7 @@ class VoicePlugin(
         client = null
         server = null
         voiceState = null
+        listens = emptySet()
         old.disconnect()
         scheduler?.execute(guardedTask("can-talk") { canTalk.mirror(false) })
     }
@@ -401,7 +436,7 @@ class VoicePlugin(
     }
 
     private fun render() {
-        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, prefs?.netPath)
+        paneView?.render(voiceStatus, voiceState, audio, pttState, fault, prefs?.netPath, listens)
     }
 
     private fun statusOf(state: VoiceState): String =
@@ -441,6 +476,7 @@ class VoicePlugin(
                             prefs?.netPath = path
                             client?.join(path)
                         },
+                        listen = ::toggleListen,
                         ptt = ::ptt,
                         askPermission = ::askPermission,
                     )

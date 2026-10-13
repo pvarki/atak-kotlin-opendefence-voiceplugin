@@ -36,6 +36,11 @@
     <string name="ptt_denied_no_speak">No permission to talk in this net</string>
     <string name="talking">Talking: %1$s</string>
     <string name="nets">Nets</string>
-    <string name="nets_none">No nets to join</string>
+    <string name="nets_none">No nets</string>
+    <string name="net_join">Join</string>
+    <string name="net_join_desc">Join %1$s</string>
+    <string name="net_listen">Listen</string>
+    <string name="net_listen_desc">Listen to %1$s</string>
+    <string name="net_listening">%1$s (listening)</string>
     <string name="net_no_access">No access to %1$s</string>
 </resources>

@@ -114,4 +114,43 @@ class ListenFollowerTest {
         follower.state("B", synced())
         assertEquals(listOf("B +Missions/Alpha", "B +Missions/Guard", "B +Teams/Red"), takeSent())
     }
+
+    @Test
+    fun `a toggle wins over auto-follow for its net only, and outlives a new client`() {
+        follower.profile(AtakProfile("Red", null))
+        follower.state("A", synced())
+        takeSent()
+        follower.toggle("Missions/Guard", false)
+        follower.toggle("Units/1st", true)
+        assertEquals(listOf("A -Missions/Guard", "A +Units/1st"), takeSent())
+        follower.profile(AtakProfile("Cyan", null)) // auto-follow still runs for the other nets
+        assertEquals(listOf("A -Teams/Red", "A +Teams/Cyan"), takeSent())
+        follower.state("B", synced())
+        assertEquals(listOf("B +Missions/Alpha", "B +Teams/Cyan", "B +Units/1st"), takeSent())
+        follower.toggle("Missions/Guard", true)
+        assertEquals(listOf("B +Missions/Guard"), takeSent())
+    }
+
+    @Test
+    fun `a toggle on for a net the tree lacks asks nothing until the net is there`() {
+        follower.state("A", synced())
+        takeSent()
+        follower.toggle("Missions/Charlie", true)
+        follower.toggle("Missions/Alpha", true) // asked already: nothing new
+        assertEquals(emptyList(), takeSent())
+        follower.state("A", synced(tree + net("Missions/Charlie", open = false)))
+        assertEquals(listOf("A +Missions/Charlie"), takeSent())
+    }
+
+    @Test
+    fun `a toggled-on net stays asked while a new session's tree lacks it, and a toggle off still removes it`() {
+        follower.state("A", synced())
+        follower.toggle("Units/1st", true)
+        takeSent()
+        follower.state("A", VoiceState(link = Link.BACKOFF))
+        follower.state("A", synced(tree.filterNot { it.path == "Units/1st" })) // Units nets show once Enter is answered
+        assertEquals(emptyList(), takeSent())
+        follower.toggle("Units/1st", false)
+        assertEquals(listOf("A -Units/1st"), takeSent())
+    }
 }
