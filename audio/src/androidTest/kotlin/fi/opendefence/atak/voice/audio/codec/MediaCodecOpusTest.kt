@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.audio.codec
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -10,6 +11,7 @@ import org.junit.runner.RunWith
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /**
  * The platform Opus codec on a real handset or emulator (the owner runs these; plan §8.2). The JVM has no
@@ -41,6 +43,23 @@ class MediaCodecOpusTest {
         } finally {
             encoder.close()
             decoder.close()
+        }
+    }
+
+    @Test
+    fun everyPacketIsTheSameSize() {
+        // Silence, a tone and full-scale noise: at a variable bitrate their packet sizes would differ widely.
+        val random = Random(SEED)
+        val frames =
+            List(FRAMES) { ShortArray(FRAME_SAMPLES) } +
+                List(FRAMES) { tone(it) } +
+                List(FRAMES) { ShortArray(FRAME_SAMPLES) { random.nextInt().toShort() } }
+        val encoder = MediaCodecOpusEncoder()
+        try {
+            val sizes = frames.mapNotNull { encoder.encode(it)?.size }.toSet()
+            assertEquals(setOf(OPUS_BITRATE / Byte.SIZE_BITS * FRAME_MS / 1000), sizes)
+        } finally {
+            encoder.close()
         }
     }
 
@@ -111,6 +130,7 @@ class MediaCodecOpusTest {
 
     private companion object {
         const val FRAMES = 50
+        const val SEED = 7
         const val HELD_MAX = 3 // packets a codec may still hold at the end of a stream
         const val TONE_HZ = 440.0
         const val TONE_AMPLITUDE = 8_000.0

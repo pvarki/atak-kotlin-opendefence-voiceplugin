@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.audio.codec
 
 import android.media.MediaCodec
+import android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
 import android.media.MediaFormat
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import java.nio.ByteBuffer
@@ -27,7 +28,9 @@ internal const val SEEK_PRE_ROLL_NS = 80_000_000L
 private const val READY_MAX = 8
 
 /**
- * 48 kHz mono, [FRAME_MS] frames, a fixed [OPUS_BITRATE]. Packets are raw Opus, one per frame, as Mumble's legacy
+ * 48 kHz mono, [FRAME_MS] frames, [OPUS_BITRATE] at a constant bitrate, so every packet is the same size and packet
+ * sizes on the wire do not follow the speech (RFC 6562 §3). A codec that cannot hold a constant bitrate is refused
+ * with IllegalStateException, which denies the burst. Packets are raw Opus, one per frame, as Mumble's legacy
  * voice packet carries them; the codec's configuration output is skipped. [outputWaitUs] is how long one call
  * waits for a packet: when none arrives in time, encode returns null and the packet comes out of a later call.
  * Throws IllegalStateException when the codec takes no input, which only a stalled codec does.
@@ -37,9 +40,14 @@ internal class MediaCodecOpusEncoder(
 ) : OpusEncoder {
     private val codec: MediaCodec =
         MediaCodec.createEncoderByType(MIME).apply {
+            if (codecInfo.getCapabilitiesForType(MIME).encoderCapabilities?.isBitrateModeSupported(BITRATE_MODE_CBR) != true) {
+                release()
+                error("${codecInfo.name} has no constant bitrate")
+            }
             val format =
                 MediaFormat.createAudioFormat(MIME, SAMPLE_RATE_HZ, 1).apply {
                     setInteger(MediaFormat.KEY_BIT_RATE, OPUS_BITRATE)
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR)
                     setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_SAMPLES * Short.SIZE_BYTES)
                 }
             startOrRelease(format, MediaCodec.CONFIGURE_FLAG_ENCODE)
