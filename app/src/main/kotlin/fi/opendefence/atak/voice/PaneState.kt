@@ -32,13 +32,16 @@ internal fun dotOf(
     }
 
 /** Whether a press can go out, and if not why (plan §11.6): the PTT's resting label. */
-internal enum class Ready { OFF, NOT_CONNECTED, NO_NET, LISTEN_ONLY, READY }
+internal enum class Ready { VOICE_OFF, OFF, NOT_CONNECTED, NO_NET, LISTEN_ONLY, READY }
 
+/** [voiceOn] false: the user turned voice off, which unbinds the service too, so it explains everything else. */
 internal fun readyOf(
     plant: PlantLink,
     voice: VoiceState?,
+    voiceOn: Boolean = true,
 ): Ready =
     when {
+        !voiceOn -> Ready.VOICE_OFF
         plant != PlantLink.ATTACHED -> Ready.OFF
         voice?.link != Link.SYNCED -> Ready.NOT_CONNECTED
         voice.currentPath == null -> Ready.NO_NET
@@ -56,6 +59,7 @@ internal enum class PttFace(
     val background: Int,
     val darkText: Boolean = false,
 ) {
+    VOICE_OFF(R.string.ptt_voice_off, R.drawable.od_ptt_bg),
     NO_AUDIO(R.string.ptt_no_audio, R.drawable.od_ptt_bg),
     NO_MIC(R.string.ptt_no_mic, R.drawable.od_ptt_bg),
     NOT_CONNECTED(R.string.ptt_not_connected, R.drawable.od_ptt_bg),
@@ -88,6 +92,7 @@ internal fun pttFaceOf(
     when {
         code == IVoiceListener.PTT_PERMIT || code == IVoiceListener.PTT_TALKING -> PttFace.TRANSMITTING
         code == IVoiceListener.PTT_TIMEOUT_WARNING -> PttFace.TIME_LIMIT
+        ready == Ready.VOICE_OFF -> PttFace.VOICE_OFF
         ready == Ready.OFF -> PttFace.NO_AUDIO
         fault == IVoiceListener.FAULT_MIC_PERMISSION -> PttFace.NO_MIC
         ready == Ready.NOT_CONNECTED -> PttFace.NOT_CONNECTED
@@ -109,19 +114,22 @@ internal fun listenedOf(voice: VoiceState?): List<String> {
 }
 
 /** The scan's line in Settings: why nothing is found, or that the scan is still on. */
-internal enum class ScanStatus { BLUETOOTH_OFF, SCANNING, NONE_FOUND }
+internal enum class ScanStatus { VOICE_OFF, BLUETOOTH_OFF, SCANNING, NONE_FOUND }
 
 /**
- * The scan's line for the service's last [fault], whether a scan is [scanning], whether one has [scanned] since the
- * pane was built, and how many devices it [found] besides the selected one.
+ * The scan's line for [voiceOn], the service's last [fault], whether a scan is [scanning], whether one has
+ * [scanned] since the pane was built, and how many devices it [found] besides the selected one. With voice off no
+ * scan can run.
  */
 internal fun scanStatusOf(
     fault: Int,
     scanning: Boolean,
     scanned: Boolean,
     found: Int,
+    voiceOn: Boolean = true,
 ): ScanStatus? =
     when {
+        !voiceOn -> ScanStatus.VOICE_OFF
         fault == IVoiceListener.FAULT_BLUETOOTH_OFF -> ScanStatus.BLUETOOTH_OFF
         scanning -> ScanStatus.SCANNING
         scanned && found == 0 -> ScanStatus.NONE_FOUND

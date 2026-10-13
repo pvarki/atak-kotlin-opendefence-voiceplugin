@@ -352,6 +352,16 @@
                 android:layout_weight="1"
                 android:text="@string/tab_txrx"
                 android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/tab_server"
+                style="@style/OdButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/tab_server"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <ScrollView
@@ -419,6 +429,33 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/section_server"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/OdSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/voice_section" />
+
+                    <CheckBox
+                        android:id="@+id/voice_on"
+                        style="@style/OdText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/voice_on" />
+
+                    <TextView
+                        style="@style/OdDim"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/voice_hint" />
                 </LinearLayout>
 
                 <LinearLayout

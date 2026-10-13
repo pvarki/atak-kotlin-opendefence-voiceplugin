@@ -248,7 +248,8 @@ class VoicePlugin(
                                 onPtt = ::pttChanged,
                                 onDevice = ::deviceReported,
                                 onFault = ::faulted,
-                            ).also { it.bind() }
+                            )
+                    if (prefs?.voiceOff == true) show(context.getString(R.string.status_voice_off)) else plant?.bind()
                     Log.i(TAG, "started")
                 } catch (e: Throwable) {
                     // The type only: a message may carry identity details.
@@ -489,8 +490,10 @@ class VoicePlugin(
 
     // "Scan for PTT devices": the scan and the device's link need the APK's own Bluetooth grants, which only its
     // permission activity can ask for; with both, a new scan replaces the old finds, and the selected device stays.
-    // A Bluetooth-off fault is stale until the scan finds Bluetooth still off. True when a scan started.
+    // A Bluetooth-off fault is stale until the scan finds Bluetooth still off. True when a scan started, which needs
+    // the attached service: with voice off, or while the service is away, nothing scans and the finds stay.
     private fun scanPtt(): Boolean {
+        if (audio != PlantLink.ATTACHED) return false
         val missing = !granted(Manifest.permission.BLUETOOTH_SCAN) || !granted(Manifest.permission.BLUETOOTH_CONNECT)
         if (missing) {
             askPermission()
@@ -500,7 +503,7 @@ class VoicePlugin(
         pttDevices.clear(prefs?.pttAddress)
         plant?.scanPtt(true)
         render()
-        return plant != null
+        return true
     }
 
     // The user's PTT device, or none: stored, then sent; the service opens only this address.
@@ -508,6 +511,33 @@ class VoicePlugin(
         pttDevices.picked(prefs?.pttAddress, address)
         prefs?.pttAddress = address
         plant?.selectPtt(address)
+        render()
+    }
+
+    // "Voice on" in Settings, stored so it holds across restarts. Off releases any press, drops the voice client and
+    // unbinds the service as the stop does (can-talk false and no PTT device first), so no microphone service runs and
+    // nothing is heard or sent; on binds again, and the attach dials anew.
+    private fun voiceSwitch(on: Boolean) {
+        prefs?.voiceOff = !on
+        val p = plant ?: return
+        if (on) {
+            voiceStatus = ""
+            p.bind()
+        } else {
+            paneView?.release()
+            samsungKey?.release()
+            attached = false
+            dropClient()
+            guarded("voice off can-talk") { p.setCanTalk(false) }
+            guarded("voice off ptt device") { p.selectPtt(null) }
+            guarded("voice off ptt scan") { p.scanPtt(false) }
+            p.unbind()
+            audio = PlantLink.UNBOUND
+            pttState = IVoiceListener.PTT_IDLE
+            fault = 0
+            pttDevices.unlink()
+            voiceStatus = context.getString(R.string.status_voice_off)
+        }
         render()
     }
 
@@ -609,6 +639,7 @@ class VoicePlugin(
             selected,
             pttDevices.rows(selected),
             prefs?.tones == true,
+            prefs?.voiceOff != true,
         )
     }
 
@@ -656,6 +687,7 @@ class VoicePlugin(
                         pickPtt = ::pickPtt,
                         scanPtt = ::scanPtt,
                         tones = ::setTones,
+                        voiceSwitch = ::voiceSwitch,
                     )
                 paneView = view
                 render()

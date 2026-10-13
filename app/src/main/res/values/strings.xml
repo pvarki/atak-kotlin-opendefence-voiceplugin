@@ -7,6 +7,7 @@
     <string name="status_closed">Not connected</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_synced">Connected · %1$s</string>
+    <string name="status_voice_off">Voice off</string>
     <string name="status_reconnecting">Reconnecting</string>
     <string name="refused_tls">Voice server not trusted</string>
     <string name="refused_identity">Voice setup error: certificate</string>
@@ -33,6 +34,7 @@
     <string name="back_desc">Back</string>
     <string name="tab_devices">Devices</string>
     <string name="tab_txrx">TX/RX</string>
+    <string name="tab_server">Server</string>
     <!-- The PTT card. -->
     <string name="net_label">NET</string>
     <string name="pick_mark">▾</string>
@@ -56,6 +58,7 @@
     <string name="ptt_no_mic">NO MIC</string>
     <string name="ptt_wait">WAIT</string>
     <string name="ptt_release">RELEASE</string>
+    <string name="ptt_voice_off">VOICE OFF</string>
     <!-- Nets. -->
     <string name="nets_title">Select net</string>
     <string name="nets_none">No nets</string>
@@ -83,6 +86,10 @@
     <string name="ptt_forget">Forget the PTT device</string>
     <string name="ptt_use">Use</string>
     <string name="ptt_use_desc">Use %1$s</string>
+    <!-- Server. -->
+    <string name="voice_section">Voice</string>
+    <string name="voice_on">Voice on</string>
+    <string name="voice_hint">Off: nothing is heard or sent, and the PTT device is let go, until you turn it on again. On: connects again.</string>
     <!-- TX/RX. -->
     <string name="tones_section">Tones</string>
     <string name="ptt_tones">PTT tones</string>

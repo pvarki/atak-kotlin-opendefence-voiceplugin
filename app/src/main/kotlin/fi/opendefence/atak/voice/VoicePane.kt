@@ -37,7 +37,8 @@ import fi.opendefence.atak.voice.core.identity.Username
  * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
- *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]).
+ *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]); Server holds "Voice on" ([voiceSwitch]),
+ *   which XVoice's Server tab had as Connect and Disconnect.
  *
  * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
  * on Main every time ([home]).
@@ -57,6 +58,7 @@ internal class VoicePane(
     private val pickPtt: (address: String?) -> Unit,
     scanPtt: () -> Boolean,
     tones: (on: Boolean) -> Unit,
+    voiceSwitch: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val pages: Map<Page, View> =
@@ -80,14 +82,18 @@ internal class VoicePane(
     private val nets: LinearLayout = view.findViewById(R.id.nets)
     private val membersTitle: TextView = view.findViewById(R.id.members_title)
     private val membersList: LinearLayout = view.findViewById(R.id.members_list)
-    private val tabDevices: Button = view.findViewById(R.id.tab_devices)
-    private val tabTxRx: Button = view.findViewById(R.id.tab_txrx)
-    private val sectionDevices: View = view.findViewById(R.id.section_devices)
-    private val sectionTxRx: View = view.findViewById(R.id.section_txrx)
+    private val tabs: Map<Tab, Pair<Button, View>> =
+        mapOf(
+            Tab.DEVICES to (view.findViewById<Button>(R.id.tab_devices) to view.findViewById(R.id.section_devices)),
+            Tab.TXRX to (view.findViewById<Button>(R.id.tab_txrx) to view.findViewById(R.id.section_txrx)),
+            Tab.SERVER to (view.findViewById<Button>(R.id.tab_server) to view.findViewById(R.id.section_server)),
+        )
+    private val voiceOnBox: CheckBox = view.findViewById(R.id.voice_on)
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
     private val scanStatus: TextView = view.findViewById(R.id.scan_status)
+    private val pttScan: Button = view.findViewById(R.id.ptt_scan)
     private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
     private var shownRows: List<NetRow>? = null
     private var shownMembers: Pair<String?, List<Pair<String, Boolean>>>? = null
@@ -101,6 +107,7 @@ internal class VoicePane(
     private var scanning = false
     private var scanned = false
     private var found = 0
+    private var voiceShownOn = true
 
     // The service stops a scan after PTT_SCAN_MS; the pane counts the same time.
     private val scanEnded =
@@ -128,9 +135,9 @@ internal class VoicePane(
             view.findViewById<View>(back).onClick("back") { show(Page.MAIN) }
         }
         allowMic.onClick("allow microphone") { askPermission() }
-        tabDevices.onClick("devices") { showTab(devices = true) }
-        tabTxRx.onClick("tx/rx") { showTab(devices = false) }
-        view.findViewById<View>(R.id.ptt_scan).onClick("ptt scan") {
+        for ((tab, controls) in tabs) controls.first.onClick("tab") { showTab(tab) }
+        voiceOnBox.onClick("voice on") { voiceSwitch(voiceOnBox.isChecked) }
+        pttScan.onClick("ptt scan") {
             if (scanPtt()) {
                 scanning = true
                 view.removeCallbacks(scanEnded)
@@ -168,7 +175,7 @@ internal class VoicePane(
                 }
             },
         )
-        showTab(devices = true)
+        showTab(Tab.DEVICES)
     }
 
     /** Ends a press in progress: the pane closed or hid, Main was left, or the plugin stops. */
@@ -217,8 +224,8 @@ internal class VoicePane(
      * [voiceStatus] is the link line root A built; [voice] the client's last snapshot (null without a client),
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
      * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
-     * [devices] the picker's list, led by the selected PTT device [selected] (null for none), and [tonesOn] the
-     * stored tone setting.
+     * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
+     * stored tone setting, and [voiceOn] false while the user keeps voice off.
      */
     fun render(
         voiceStatus: String,
@@ -231,10 +238,11 @@ internal class VoicePane(
         selected: String?,
         devices: List<PttDevice>,
         tonesOn: Boolean,
+        voiceOn: Boolean,
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
-        val problem = audioText(plant, fault)
+        val problem = if (voiceOn) audioText(plant, fault) else "" // voice off unbinds the service on purpose
         faultText.setText(problem)
         faultRow.visibility = visibleIf(problem.isNotEmpty())
         allowMic.visibility = visibleIf(plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION)
@@ -252,7 +260,7 @@ internal class VoicePane(
         members.setText(context.getString(R.string.members_count, inNet.size))
         members.contentDescription = context.getString(R.string.members_desc, inNet.size)
         lastCode = pttCode
-        lastReady = readyOf(plant, voice)
+        lastReady = readyOf(plant, voice, voiceOn)
         lastFault = fault
         pttButton.isEnabled = plant == PlantLink.ATTACHED
         if (plant != PlantLink.ATTACHED) release()
@@ -268,15 +276,24 @@ internal class VoicePane(
         renderMembers(voice?.currentPath, inNet.map { it to (it in talk.here) })
         renderDevices(selected, devices)
         found = devices.count { it.address != selected }
+        if (!voiceOn && scanning) {
+            // Voice off stopped the service's scan: so ends the pane's.
+            view.removeCallbacks(scanEnded)
+            scanning = false
+        }
+        voiceShownOn = voiceOn
+        pttScan.isEnabled = voiceOn
         renderScan()
         pttTones.isChecked = tonesOn
+        voiceOnBox.isChecked = voiceOn
     }
 
     private fun renderScan() {
-        val status = scanStatusOf(lastFault, scanning, scanned, found)
+        val status = scanStatusOf(lastFault, scanning, scanned, found, voiceShownOn)
         scanStatus.visibility = visibleIf(status != null)
         val (text, color) =
             when (status) {
+                ScanStatus.VOICE_OFF -> R.string.status_voice_off to R.color.od_text_dim
                 ScanStatus.BLUETOOTH_OFF -> R.string.fault_bluetooth_off to R.color.od_err
                 ScanStatus.SCANNING -> R.string.scan_running to R.color.od_text_dim
                 ScanStatus.NONE_FOUND -> R.string.scan_none to R.color.od_text_dim
@@ -315,13 +332,14 @@ internal class VoicePane(
         pages.forEach { (p, v) -> v.visibility = visibleIf(p == page) }
     }
 
-    private fun showTab(devices: Boolean) {
-        sectionDevices.visibility = visibleIf(devices)
-        sectionTxRx.visibility = visibleIf(!devices)
-        for ((tab, on) in listOf(tabDevices to devices, tabTxRx to !devices)) {
-            tab.isSelected = on
-            tab.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
-            tab.setTextColor(context.getColor(if (on) R.color.od_bg else R.color.od_text))
+    private fun showTab(shown: Tab) {
+        for ((tab, controls) in tabs) {
+            val (button, section) = controls
+            val on = tab == shown
+            section.visibility = visibleIf(on)
+            button.isSelected = on
+            button.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
+            button.setTextColor(context.getColor(if (on) R.color.od_bg else R.color.od_text))
         }
     }
 
@@ -505,6 +523,8 @@ internal class VoicePane(
     )
 
     private enum class Page { MAIN, NETS, MEMBERS, SETTINGS }
+
+    private enum class Tab { DEVICES, TXRX, SERVER }
 
     /**
      * The PTT is a hold, not a click: the touch listener drives it, and reports the release as a click so that

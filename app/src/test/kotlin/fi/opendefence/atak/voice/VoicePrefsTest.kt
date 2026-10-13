@@ -32,6 +32,13 @@ class VoicePrefsTest {
     }
 
     @Test
+    fun `voice is on until turned off`() {
+        assertFalse(prefs.voiceOff)
+        prefs.voiceOff = true
+        assertTrue(VoicePrefs(sp).voiceOff)
+    }
+
+    @Test
     fun `clear removes the net and the device, synchronously, and nothing else`() {
         sp.values["someone_else"] = "kept"
         prefs.netPath = "Missions/Alpha"

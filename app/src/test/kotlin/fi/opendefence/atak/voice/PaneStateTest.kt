@@ -40,6 +40,8 @@ class PaneStateTest {
         assertEquals(Ready.NOT_CONNECTED, readyOf(PlantLink.ATTACHED, VoiceState(link = Link.CONNECTING)))
         assertEquals(Ready.NO_NET, readyOf(PlantLink.ATTACHED, synced.copy(currentPath = null)))
         assertEquals(Ready.LISTEN_ONLY, readyOf(PlantLink.ATTACHED, synced.copy(canSpeak = false)))
+        assertEquals(Ready.VOICE_OFF, readyOf(PlantLink.UNBOUND, null, voiceOn = false), "voice off unbinds on purpose")
+        assertEquals(Ready.VOICE_OFF, readyOf(PlantLink.ATTACHED, synced, voiceOn = false))
     }
 
     private fun face(
@@ -59,6 +61,7 @@ class PaneStateTest {
 
     @Test
     fun `at rest the PTT names why no press can go out, and a denial keeps that cause`() {
+        assertEquals(PttFace.VOICE_OFF, face(ready = Ready.VOICE_OFF))
         assertEquals(PttFace.NO_AUDIO, face(ready = Ready.OFF))
         assertEquals(PttFace.NO_MIC, face(fault = FAULT_MIC_PERMISSION))
         assertEquals(PttFace.NOT_CONNECTED, face(PTT_DENIED, Ready.NOT_CONNECTED))
@@ -133,5 +136,6 @@ class PaneStateTest {
         assertEquals(ScanStatus.NONE_FOUND, scanStatusOf(0, scanning = false, scanned = true, found = 0))
         assertEquals(null, scanStatusOf(0, scanning = false, scanned = true, found = 1))
         assertEquals(null, scanStatusOf(0, scanning = false, scanned = false, found = 0), "no scan yet: nothing to say")
+        assertEquals(ScanStatus.VOICE_OFF, scanStatusOf(FAULT_BLUETOOTH_OFF, scanning = true, scanned = true, found = 0, voiceOn = false))
     }
 }
