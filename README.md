@@ -43,7 +43,7 @@ See [AGENTS.md](AGENTS.md#commands).
 The owner runs `:audio`'s instrumented tests on a test handset or emulator, at S9, at S11 and before every release.
 Agents only compile them. The test APK carries the shipped APK's targetSdk (the catalog's `targetSdk`), so the platform
 applies the same rules to both. Each run skips the cases that belong to another run, with a message that says which,
-and still reports success, so it takes all four:
+and still reports success, so it takes runs 1 to 4, and before every release run 5 as well:
 
 1. With the four `takDebugKey*` settings, the test APK carries the debug pin, and the service cases attach as
    developer ATAK: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`. AGP installs the test APK without
@@ -62,6 +62,15 @@ and still reports success, so it takes all four:
    `service_start_foreground_anr_delay_ms`, pass their sum plus a margin as
    `-Pandroid.testInstrumentationRunnerArguments.n19WaitMs=<ms>`:
    `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.service.ForeignForegroundStartTest -Pandroid.testInstrumentationRunnerArguments.n19=true`.
+5. Before every release, against the release build type, whose `ATAK_SIGNERS` is empty, with the `takDebugKey*`
+   settings: `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. The switch
+   passes the SDK development key's digest to the test run, and `theReleaseBuildRefusesTheSdkSignedTestApk` and
+   `aCallerSignedWithAnotherKeyIsRefusedOnEveryCall` fail, rather than skip, when the test APK is not SDK-signed or
+   the release pins accept it. The service refuses every call (`adb logcat -s ODVoice` shows AUDIT
+   `caller_rejected`), `TlsOnDeviceTest` passes, and the cases that need a pinned caller skip. While `ATAK_SIGNERS`
+   is empty the refusal never reaches the package manager: until the release signer pins exist (plan Q10), this run
+   adds two checks to the JVM tests, that the test APK is SDK-signed and that the release build as built has no pin
+   that accepts it.
 
 ## Release
 

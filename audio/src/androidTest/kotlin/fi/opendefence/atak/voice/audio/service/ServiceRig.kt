@@ -32,6 +32,18 @@ private const val NO_MIC_ARGUMENT = "noMic"
  */
 internal fun noMicRun(): Boolean = InstrumentationRegistry.getArguments().getString(NO_MIC_ARGUMENT) == "true"
 
+/** The instrumentation argument that -PreleaseCandidateTest=true passes: the SDK development key's digest. */
+private const val SDK_KEY_ARGUMENT = "sdkKeySha256"
+
+/** The SDK development key's digest in the release-candidate run (README, Device tests, run 5); null otherwise. */
+internal fun sdkKeyArgument(): String? = InstrumentationRegistry.getArguments().getString(SDK_KEY_ARGUMENT)
+
+/**
+ * True in the release-candidate run: the release build type, or the argument that only its switch passes. Either
+ * one alone makes that run's case fail rather than skip.
+ */
+internal fun releaseCandidateRun(): Boolean = BuildConfig.BUILD_TYPE == "release" || sdkKeyArgument() != null
+
 /**
  * The real VoiceService, bound from the test APK the way the plugin binds it: with plantIntent, unless a test binds
  * another intent.
@@ -47,6 +59,14 @@ internal class ServiceRig : AutoCloseable {
         CallerGate
             .create(context, CallerGate.pins(BuildConfig.ATAK_SIGNERS), RejectionLog(SystemClock::elapsedRealtime))
             .mayAttach(Process.myUid())
+
+    /** True when this test APK is signed with the certificate of SHA-256 digest [sha256], in apksigner's form. */
+    fun signedWith(sha256: String): Boolean =
+        context.packageManager.hasSigningCertificate(
+            Process.myUid(),
+            CallerGate.pins(arrayOf(sha256)).single(),
+            PackageManager.CERT_INPUT_SHA256,
+        )
 
     val micGranted: Boolean
         get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

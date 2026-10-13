@@ -42,6 +42,14 @@ android {
     // -PforeignTestSigner=true, it is the platform debug key, and the service refuses every call. The owner's device
     // run takes both passes (README); VoiceServiceTest runs the cases that fit the signer.
     if (prop("foreignTestSigner") != "true") takDebugKey(signingConfigs.getByName("debug"))
+    // -PreleaseCandidateTest=true tests the release build type instead (connectedReleaseAndroidTest): its empty
+    // ATAK_SIGNERS must refuse the SDK-signed test APK on every call (README, Device tests, run 5). The digest goes
+    // to the test run as an instrumentation argument only, never into shipped code, so the run fails when the test
+    // APK is not SDK-signed or when the release pins accept it.
+    if (prop("releaseCandidateTest") == "true") {
+        testBuildType = "release"
+        defaultConfig.testInstrumentationRunnerArguments["sdkKeySha256"] = developerAtak
+    }
     buildFeatures {
         aidl = true // the binder contract, IVoicePlant and IVoiceListener (plan §2.4)
         buildConfig = true

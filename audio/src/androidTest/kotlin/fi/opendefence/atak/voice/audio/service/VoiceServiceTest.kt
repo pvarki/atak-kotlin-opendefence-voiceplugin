@@ -4,6 +4,7 @@ package fi.opendefence.atak.voice.audio.service
 import android.content.Intent
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import fi.opendefence.atak.voice.audio.BuildConfig
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
@@ -38,7 +39,8 @@ private const val PTT_ADDRESS = "00:11:22:33:44:55"
  * The voice service on a device (plan §11.8 S8; the owner runs these). Which cases run depends on the test APK's
  * signer: with the takDebugKey settings it is the SDK development key, the debug pin, and the attached-caller cases
  * run; with the platform debug key (no settings, or -PforeignTestSigner=true) the service refuses this caller, and
- * the foreign-signer case runs. Every case that attaches grants RECORD_AUDIO first, so none depends on the order the
+ * the foreign-signer case runs. Against the release build type (-PreleaseCandidateTest=true) the SDK-signed test APK
+ * must be refused: there the foreign-signer case and the release case fail instead of skipping. Every case that attaches grants RECORD_AUDIO first, so none depends on the order the
  * cases run in; the case without it runs only with the noMic argument. Each run skips the others' cases with a
  * message that says why: take all of them (README).
  */
@@ -73,7 +75,11 @@ class VoiceServiceTest {
 
     @Test
     fun aCallerSignedWithAnotherKeyIsRefusedOnEveryCall() {
-        assumeFalse("the test APK is signed with a pinned key", rig.pinned)
+        if (releaseCandidateRun()) {
+            assertFalse("the release pins accept this test APK", rig.pinned)
+        } else {
+            assumeFalse("the test APK is signed with a pinned key", rig.pinned)
+        }
         val plant = plant()
         assertThrows(SecurityException::class.java) { plant.attach(listener) }
         assertThrows(SecurityException::class.java) { plant.setCanTalk(true) }
@@ -84,6 +90,15 @@ class VoiceServiceTest {
         plant.play(1, ByteArray(10), false) // one-way: dropped without an exception
         assertThrows(SecurityException::class.java) { plant.attach(listener) } // and the service carries on
         assertFalse(rig.recording)
+    }
+
+    @Test
+    fun theReleaseBuildRefusesTheSdkSignedTestApk() {
+        assumeTrue("runs with -PreleaseCandidateTest=true only (README)", releaseCandidateRun())
+        assertEquals("not the release build type", "release", BuildConfig.BUILD_TYPE)
+        val sdkKey = checkNotNull(sdkKeyArgument()) { "no SDK key digest: run with -PreleaseCandidateTest=true" }
+        assertTrue("the test APK is not SDK-signed: add the takDebugKey settings", rig.signedWith(sdkKey))
+        assertFalse("the release pins accept the SDK-signed test APK", rig.pinned)
     }
 
     @Test
