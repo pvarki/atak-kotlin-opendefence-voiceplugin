@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Derived from TAK-XVoice app/src/main/res/drawable/xv_button_bg_transmitting.xml at odvoice-port-base (f0209df),
+     Copyright 2026 XV contributors; modified by OpenDefence. The PTT while it transmits. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/od_err" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/od_warn" />
+    <corners android:radius="8dp" />
+</shape>

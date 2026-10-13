@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Derived from TAK-XVoice app/src/main/res/drawable/xv_card_bg.xml at odvoice-port-base (f0209df), Copyright 2026 XV
+     contributors; modified by OpenDefence. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/od_surface" />
+    <corners android:radius="6dp" />
+</shape>

@@ -1,117 +1,455 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The voice pane (plan §7 S9 commit 6). VoicePane fills every text as plain text. Only the status and the
-     nets scroll: the PTT stays outside the ScrollView, so a hold that drifts never turns into a scroll. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Derived from TAK-XVoice app/src/main/res/layout/xv_main.xml, xv_channel_picker.xml, xv_channel_members.xml and
+     xv_settings.xml at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
+     The voice pane: four pages, of which VoicePane shows one. VoicePane fills every text as plain text. The main
+     page has no ScrollView, so a PTT hold that drifts never turns into a scroll. The pane sits in ATAK's pane
+     container, not in a window of this APK's theme, so no theme background lies under its own. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="@color/od_bg"
+    tools:ignore="Overdraw">
 
-    <ScrollView
+    <!-- Main: title bar, connection line, faults, the PTT card, what we listen to. -->
+    <LinearLayout
+        android:id="@+id/page_main"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/voice_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                style="@style/OdTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:letterSpacing="0.05"
+                android:text="@string/brand"
+                android:textSize="22sp" />
+
+            <Button
+                android:id="@+id/settings"
+                style="@style/OdButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:text="@string/settings" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+            <View
+                android:id="@+id/status_dot"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/od_dot" />
 
             <TextView
-                android:id="@+id/audio_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:id="@+id/status_text"
+                style="@style/OdDim"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:singleLine="true" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/fault_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/fault_text"
+                style="@style/OdDim"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/od_warn" />
 
             <Button
                 android:id="@+id/allow_microphone"
+                style="@style/OdButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/allow_microphone"
                 android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- The PTT card: the header picks the net, the body holds the members count and the PTT. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/od_card_bg"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <LinearLayout
+                android:id="@+id/net_header"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:importantForAccessibility="no"
+                    android:letterSpacing="0.1"
+                    android:minWidth="34dp"
+                    android:text="@string/net_label"
+                    android:textColor="@color/od_accent"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/net_name"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="start"
+                    android:fontFamily="monospace"
+                    android:singleLine="true"
+                    android:textColor="@color/od_text"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:importantForAccessibility="no"
+                    android:text="@string/pick_mark"
+                    android:textColor="@color/od_text_dim"
+                    android:textSize="18sp" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/talker"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-
-            <TextView
+                style="@style/OdDim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingTop="16dp"
-                android:text="@string/nets" />
+                android:ellipsize="end"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:singleLine="true"
+                android:textColor="@color/od_accent"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/net_reason"
+                style="@style/OdDim"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:textColor="@color/od_err"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="96dp"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:weightSum="1.0">
+
+                <Button
+                    android:id="@+id/members"
+                    style="@style/OdButton"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="0.18"
+                    android:gravity="center"
+                    android:maxLines="3"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:textSize="13sp" />
+
+                <!-- VoicePane adds the PTT button here. -->
+                <FrameLayout
+                    android:id="@+id/ptt_slot"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.82" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/listening"
+            style="@style/OdDim"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Nets: every net with its join and listen toggle. -->
+    <LinearLayout
+        android:id="@+id/page_nets"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
+
+            <Button
+                android:id="@+id/nets_back"
+                style="@style/OdBack"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp" />
+
+            <TextView
+                style="@style/OdTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="@string/nets_title" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
             <LinearLayout
                 android:id="@+id/nets"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:orientation="vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="12dp" />
+        </ScrollView>
+    </LinearLayout>
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingTop="16dp"
-                android:text="@string/ptt_devices" />
+    <!-- Members: who is in the joined net. -->
+    <LinearLayout
+        android:id="@+id/page_members"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:visibility="gone">
 
-            <TextView
-                android:id="@+id/ptt_device"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
 
-            <LinearLayout
-                style="?android:attr/buttonBarStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/ptt_scan"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/ptt_scan" />
-
-                <Button
-                    android:id="@+id/ptt_forget"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/ptt_forget" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/ptt_devices"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-
-            <CheckBox
-                android:id="@+id/ptt_tones"
+            <Button
+                android:id="@+id/members_back"
+                style="@style/OdBack"
                 android:layout_width="wrap_content"
+                android:layout_height="44dp" />
+
+            <TextView
+                android:id="@+id/members_title"
+                style="@style/OdTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:paddingTop="16dp"
-                android:text="@string/ptt_tones" />
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                tools:text="Missions/Guard" />
         </LinearLayout>
-    </ScrollView>
 
-    <TextView
-        android:id="@+id/ptt_state"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingTop="8dp" />
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
-    <!-- VoicePane adds the PTT button here. -->
-    <FrameLayout
-        android:id="@+id/ptt_slot"
+            <LinearLayout
+                android:id="@+id/members_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="12dp" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- Settings: the Devices and TX/RX tabs. -->
+    <LinearLayout
+        android:id="@+id/page_settings"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
+
+            <Button
+                android:id="@+id/settings_back"
+                style="@style/OdBack"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp" />
+
+            <TextView
+                style="@style/OdTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="@string/settings_title" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
+
+            <Button
+                android:id="@+id/tab_devices"
+                style="@style/OdButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="@string/tab_devices"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/tab_txrx"
+                style="@style/OdButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/tab_txrx"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="12dp">
+
+                <LinearLayout
+                    android:id="@+id/section_devices"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/OdSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ptt_devices" />
+
+                    <TextView
+                        android:id="@+id/ptt_device"
+                        style="@style/OdText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/ptt_scan"
+                            style="@style/OdButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/ptt_scan" />
+
+                        <Button
+                            android:id="@+id/ptt_forget"
+                            style="@style/OdButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="@string/ptt_forget" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/ptt_devices"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/section_txrx"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/OdSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tones_section" />
+
+                    <CheckBox
+                        android:id="@+id/ptt_tones"
+                        style="@style/OdText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ptt_tones" />
+
+                    <TextView
+                        style="@style/OdDim"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ptt_tones_hint" />
+                </LinearLayout>
+            </FrameLayout>
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>

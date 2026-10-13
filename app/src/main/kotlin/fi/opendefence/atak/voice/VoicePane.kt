@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.MotionEvent
@@ -17,25 +18,29 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.redactedAddress
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
+import fi.opendefence.atak.voice.core.identity.Username
 
 /**
- * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, §11.6): the voice status, the audio service's state and
- * faults, the current talkers, the PTT state, the on-screen PTT, and the net tree ([netTree]): each net with a
- * join where Enter allows it and a listen toggle where it is listenable. "Allow microphone" shows on
- * FAULT_MIC_PERMISSION and starts the service's permission activity. A net the user joined or asked to listen to
- * that the server blocks shows as "No access to <path>". [listen] reports a toggle; root A keeps the toggles in
- * memory only.
+ * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
+ * and its pages (pane.xml), one page at a time:
+ * - Main: the connection line and its status dot ([dotOf]); the service's faults, with "Allow microphone" on
+ *   FAULT_MIC_PERMISSION; the PTT card: the joined net (a tap opens Nets), who is talking, the member count (a tap
+ *   opens Members) and the PTT, whose label says whether a press can go out ([readyOf], [pttLabel]); then the nets we
+ *   listen to.
+ * - Nets: a heading per container, then each net with a join where Enter allows it and a listen toggle where it is
+ *   listenable ([netTree]); a join returns to Main. [listen] reports a toggle; root A keeps the toggles in memory.
+ * - Members: who is in the joined net, by callsign.
+ * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
+ *   ([scanPtt]), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
+ *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]).
  *
- * The PTT device picker (plan §7 S11 commit 3): the selected device and its link, "Scan for PTT devices" ([scanPtt])
- * and the devices found, each with a "Use" ([pickPtt] with its address), and "Forget the PTT device" ([pickPtt]
- * with null). Names come from the devices' own advertising and show as plain text; addresses show redacted. The
- * "PTT tones" toggle reports through [tones].
+ * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>".
  *
- * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7); server text
- * arrives cleaned by the core. [ptt] gets true on the press and false on the release, once each. Only lifting the
- * finger releases it: the PTT sits outside the pane's ScrollView, and on the press it asks every ancestor, ATAK's
- * pane container too, not to take the gesture over. A pane that closes or hides during a press releases it
- * ([release]).
+ * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
+ * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
+ * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: Main does
+ * not scroll, and on the press the PTT asks every ancestor, ATAK's pane container too, not to take the gesture over.
+ * A pane that closes or hides during a press releases it ([release]), and so does leaving Main.
  */
 internal class VoicePane(
     private val context: Context,
@@ -48,49 +53,63 @@ internal class VoicePane(
     tones: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
-    private val status: TextView = view.findViewById(R.id.voice_status)
-    private val audio: TextView = view.findViewById(R.id.audio_status)
+    private val pages: Map<Page, View> =
+        mapOf(
+            Page.MAIN to view.findViewById(R.id.page_main),
+            Page.NETS to view.findViewById(R.id.page_nets),
+            Page.MEMBERS to view.findViewById(R.id.page_members),
+            Page.SETTINGS to view.findViewById(R.id.page_settings),
+        )
+    private val statusDot: View = view.findViewById(R.id.status_dot)
+    private val status: TextView = view.findViewById(R.id.status_text)
+    private val faultRow: View = view.findViewById(R.id.fault_row)
+    private val faultText: TextView = view.findViewById(R.id.fault_text)
     private val allowMic: Button = view.findViewById(R.id.allow_microphone)
+    private val netHeader: View = view.findViewById(R.id.net_header)
+    private val netName: TextView = view.findViewById(R.id.net_name)
     private val talker: TextView = view.findViewById(R.id.talker)
-    private val pttState: TextView = view.findViewById(R.id.ptt_state)
-    private val pttButton = PttButton(context)
     private val netReason: TextView = view.findViewById(R.id.net_reason)
+    private val members: Button = view.findViewById(R.id.members)
+    private val pttButton = PttButton(context)
+    private val listening: TextView = view.findViewById(R.id.listening)
     private val nets: LinearLayout = view.findViewById(R.id.nets)
+    private val membersTitle: TextView = view.findViewById(R.id.members_title)
+    private val membersList: LinearLayout = view.findViewById(R.id.members_list)
+    private val tabDevices: Button = view.findViewById(R.id.tab_devices)
+    private val tabTxRx: Button = view.findViewById(R.id.tab_txrx)
+    private val sectionDevices: View = view.findViewById(R.id.section_devices)
+    private val sectionTxRx: View = view.findViewById(R.id.section_txrx)
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
     private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
     private var shownRows: List<NetRow>? = null
+    private var shownMembers: Pair<String?, List<Pair<String, Boolean>>>? = null
     private var shownDevices: Pair<String?, List<PttDevice>>? = null
     private var pressed = false
 
     init {
-        pttButton.setText(context.getString(R.string.ptt))
-        pttButton.minHeight = (PTT_MIN_HEIGHT_DP * context.resources.displayMetrics.density).toInt()
+        pttButton.setText(context.getString(R.string.ptt_hold))
+        pttButton.textSize = PTT_TEXT_SP
+        pttButton.setTypeface(null, Typeface.BOLD)
+        pttButton.setTextColor(context.getColor(R.color.od_text))
+        pttButton.setBackgroundResource(R.drawable.od_button_bg)
         view.findViewById<FrameLayout>(R.id.ptt_slot).addView(
             pttButton,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
-        allowMic.setOnClickListener(
-            object : View.OnClickListener {
-                override fun onClick(v: View) = guarded("allow microphone") { askPermission() }
-            },
-        )
-        view.findViewById<Button>(R.id.ptt_scan).setOnClickListener(
-            object : View.OnClickListener {
-                override fun onClick(v: View) = guarded("ptt scan") { scanPtt() }
-            },
-        )
-        pttForget.setOnClickListener(
-            object : View.OnClickListener {
-                override fun onClick(v: View) = guarded("ptt forget") { pickPtt(null) }
-            },
-        )
-        pttTones.setOnClickListener(
-            object : View.OnClickListener {
-                override fun onClick(v: View) = guarded("ptt tones") { tones(pttTones.isChecked) }
-            },
-        )
+        view.findViewById<View>(R.id.settings).onClick("settings") { show(Page.SETTINGS) }
+        netHeader.onClick("nets") { show(Page.NETS) }
+        members.onClick("members") { show(Page.MEMBERS) }
+        for (back in listOf(R.id.nets_back, R.id.members_back, R.id.settings_back)) {
+            view.findViewById<View>(back).onClick("back") { show(Page.MAIN) }
+        }
+        allowMic.onClick("allow microphone") { askPermission() }
+        tabDevices.onClick("devices") { showTab(devices = true) }
+        tabTxRx.onClick("tx/rx") { showTab(devices = false) }
+        view.findViewById<View>(R.id.ptt_scan).onClick("ptt scan") { scanPtt() }
+        pttForget.onClick("ptt forget") { pickPtt(null) }
+        pttTones.onClick("ptt tones") { tones(pttTones.isChecked) }
         pttButton.setOnTouchListener(
             object : View.OnTouchListener {
                 override fun onTouch(
@@ -118,9 +137,10 @@ internal class VoicePane(
                 }
             },
         )
+        showTab(devices = true)
     }
 
-    /** Ends a press in progress: the pane closed or hid, or the plugin stops. */
+    /** Ends a press in progress: the pane closed or hid, Main was left, or the plugin stops. */
     fun release() {
         if (!pressed) return
         pressed = false
@@ -152,23 +172,145 @@ internal class VoicePane(
         devices: List<PttDevice>,
         tonesOn: Boolean,
     ) {
+        statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
-        pttTones.isChecked = tonesOn
-        audio.setText(audioText(plant, fault))
-        allowMic.visibility = if (plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION) View.VISIBLE else View.GONE
-        talker.setText(
-            voice
-                ?.talkers
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { context.getString(R.string.talking, it.joinToString(", ")) }
-                .orEmpty(),
-        )
-        pttState.setText(pttText(pttCode, voice))
+        val problem = audioText(plant, fault)
+        faultText.setText(problem)
+        faultRow.visibility = visibleIf(problem.isNotEmpty())
+        allowMic.visibility = visibleIf(plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION)
+        val net =
+            if (voice?.link != Link.SYNCED) {
+                context.getString(R.string.net_offline)
+            } else {
+                voice.currentPath ?: context.getString(R.string.net_none)
+            }
+        netName.setText(net)
+        netHeader.contentDescription = context.getString(R.string.net_pick_desc, net)
+        val talkers = voice?.talkers.orEmpty()
+        val talking = talkers.joinToString(", ", transform = Username::callsign)
+        talker.setText(if (talkers.isEmpty()) "" else context.getString(R.string.talking, talking))
+        talker.visibility = visibleIf(talkers.isNotEmpty())
+        val blocked = noAccess(voice, wanted)
+        netReason.setText(blocked?.let { context.getString(R.string.net_no_access, it) }.orEmpty())
+        netReason.visibility = visibleIf(blocked != null)
+        val inNet = membersOf(voice)
+        members.setText(context.getString(R.string.members_count, inNet.size))
+        members.contentDescription = context.getString(R.string.members_desc, inNet.size)
+        pttButton.setText(context.getString(pttLabel(pttCode, readyOf(plant, voice))))
+        pttButton.setBackgroundResource(if (transmitting(pttCode)) R.drawable.od_button_tx_bg else R.drawable.od_button_bg)
         pttButton.isEnabled = plant == PlantLink.ATTACHED
         if (plant != PlantLink.ATTACHED) release()
-        netReason.setText(noAccess(voice, wanted)?.let { context.getString(R.string.net_no_access, it) }.orEmpty())
+        val heard = listenedOf(voice)
+        listening.setText(if (heard.isEmpty()) "" else context.getString(R.string.listening, heard.joinToString(", ")))
+        listening.visibility = visibleIf(heard.isNotEmpty())
         renderNets(netTree(voice, listens))
+        renderMembers(voice?.currentPath, inNet.map { it to (it in talkers) })
         renderDevices(selected, devices)
+        pttTones.isChecked = tonesOn
+    }
+
+    private fun show(page: Page) {
+        if (page != Page.MAIN) release()
+        pages.forEach { (p, v) -> v.visibility = visibleIf(p == page) }
+    }
+
+    private fun showTab(devices: Boolean) {
+        sectionDevices.visibility = visibleIf(devices)
+        sectionTxRx.visibility = visibleIf(!devices)
+        for ((tab, on) in listOf(tabDevices to devices, tabTxRx to !devices)) {
+            tab.isSelected = on
+            tab.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
+            tab.setTextColor(context.getColor(if (on) R.color.od_bg else R.color.od_text))
+        }
+    }
+
+    // A heading per container, then one row per net, indented by depth, with its name (and "listening" while the
+    // server reports our listener there, or "No access to <path>" while it blocks one we ask), a join where Enter
+    // allows it ("Joined" and disabled in the joined net) and a listen toggle where it is listenable. Rebuilt only
+    // when a row changed, or after a toggle, so the toggle shows what root A asks for rather than the tap.
+    private fun renderNets(rows: List<NetRow>) {
+        if (rows == shownRows) return
+        shownRows = rows
+        nets.removeAllViews()
+        if (rows.isEmpty()) {
+            nets.addView(text(R.style.OdDim, context.getString(R.string.nets_none)))
+            return
+        }
+        val indent = INDENT_DP * context.resources.displayMetrics.density
+        for (row in rows) {
+            if (row.depth == 0) {
+                nets.addView(text(R.style.OdSection, row.name)) // a container, never a net
+                continue
+            }
+            val line = LinearLayout(context)
+            line.orientation = LinearLayout.HORIZONTAL
+            line.gravity = Gravity.CENTER_VERTICAL
+            line.minimumHeight = (ROW_MIN_DP * context.resources.displayMetrics.density).toInt()
+            val name =
+                text(
+                    R.style.OdText,
+                    when {
+                        row.blocked -> context.getString(R.string.net_no_access, row.path)
+                        row.heard -> context.getString(R.string.net_listening, row.name)
+                        else -> row.name
+                    },
+                )
+            name.typeface = Typeface.MONOSPACE
+            name.setPaddingRelative(((row.depth - 1) * indent).toInt(), 0, 0, 0)
+            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (row.enter) line.addView(joinButton(row), spaced())
+            if (row.listenable) line.addView(listenToggle(row), spaced())
+            nets.addView(line)
+        }
+    }
+
+    private fun joinButton(row: NetRow): Button {
+        val button = Button(context, null, 0, R.style.OdButton)
+        button.setText(context.getString(if (row.joined) R.string.net_joined else R.string.net_join))
+        button.contentDescription = context.getString(R.string.net_join_desc, row.path) // names the net for TalkBack
+        button.isEnabled = !row.joined
+        button.onClick("join") {
+            join(row.path)
+            show(Page.MAIN)
+        }
+        return button
+    }
+
+    private fun listenToggle(row: NetRow): CheckBox {
+        val toggle = CheckBox(context) // the platform's style draws the box; OdText would replace it
+        toggle.setTextColor(context.getColor(R.color.od_text))
+        toggle.setText(context.getString(R.string.net_listen))
+        toggle.contentDescription = context.getString(R.string.net_listen_desc, row.path)
+        toggle.isChecked = row.listened
+        toggle.onClick("listen") {
+            shownRows = null // the next render shows what root A made of it
+            listen(row.path, toggle.isChecked)
+        }
+        return toggle
+    }
+
+    // The joined net's members by callsign, a talker marked; rebuilt only when the net or a row changed.
+    private fun renderMembers(
+        path: String?,
+        rows: List<Pair<String, Boolean>>,
+    ) {
+        if (shownMembers == path to rows) return
+        shownMembers = path to rows
+        membersTitle.setText(path ?: context.getString(R.string.net_none))
+        membersList.removeAllViews()
+        if (rows.isEmpty()) {
+            membersList.addView(text(R.style.OdDim, context.getString(R.string.members_none)))
+            return
+        }
+        for ((name, talking) in rows) {
+            val callsign = Username.callsign(name)
+            val line = text(R.style.OdText, if (talking) context.getString(R.string.talking, callsign) else callsign)
+            line.typeface = Typeface.MONOSPACE
+            if (talking) line.setTextColor(context.getColor(R.color.od_accent))
+            val pad = (ROW_PAD_DP * context.resources.displayMetrics.density).toInt()
+            line.setPadding(0, pad, 0, pad)
+            membersList.addView(line)
+        }
     }
 
     // The selected device and its link, then every device but the selected one with its "Use". Rebuilt only when
@@ -185,26 +327,19 @@ internal class VoicePane(
                 context.getString(if (it.connected) R.string.ptt_device_connected else R.string.ptt_device_not_connected, label(it))
             } ?: context.getString(R.string.ptt_device_none),
         )
-        pttForget.visibility = if (chosen != null) View.VISIBLE else View.GONE
+        pttForget.visibility = visibleIf(chosen != null)
         pttDevices.removeAllViews()
         for (device in devices) {
             if (device.address == selected) continue
             val line = LinearLayout(context)
             line.orientation = LinearLayout.HORIZONTAL
             line.gravity = Gravity.CENTER_VERTICAL
-            val name = TextView(context)
-            name.setText(label(device))
-            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val use = Button(context)
+            line.addView(text(R.style.OdText, label(device)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val use = Button(context, null, 0, R.style.OdButton)
             use.setText(context.getString(R.string.ptt_use))
             use.contentDescription = context.getString(R.string.ptt_use_desc, label(device))
-            use.isAllCaps = false
-            use.setOnClickListener(
-                object : View.OnClickListener {
-                    override fun onClick(v: View) = guarded("ptt use") { pickPtt(device.address) }
-                },
-            )
-            line.addView(use)
+            use.onClick("ptt use") { pickPtt(device.address) }
+            line.addView(use, spaced())
             pttDevices.addView(line)
         }
     }
@@ -244,37 +379,6 @@ internal class VoicePane(
             }
         }
 
-    // A denial names its cause when can-talk is false (plan §11.6): no link, the root ("no net"), or no Speak in the
-    // joined net. With can-talk true the service denied for its own reason, which the fault line carries.
-    private fun pttText(
-        code: Int,
-        voice: VoiceState?,
-    ): String =
-        when (code) {
-            IVoiceListener.PTT_PERMIT, IVoiceListener.PTT_TALKING -> {
-                context.getString(R.string.ptt_talking)
-            }
-
-            IVoiceListener.PTT_TIMEOUT_WARNING -> {
-                context.getString(R.string.ptt_timeout_warning)
-            }
-
-            IVoiceListener.PTT_DENIED -> {
-                context.getString(
-                    when {
-                        voice?.link != Link.SYNCED -> R.string.ptt_denied_not_connected
-                        voice.currentPath == null -> R.string.ptt_denied_no_net
-                        !voice.canSpeak -> R.string.ptt_denied_no_speak
-                        else -> R.string.ptt_denied
-                    },
-                )
-            }
-
-            else -> {
-                ""
-            }
-        }
-
     // The net the user last joined, while connected but not in it and it is gone or its join is blocked (plan
     // §11.6: denied, full, moved to the root). The core blocks such a path until a flush and keeps the request. A
     // blocked listen shows on its own row ([NetRow.blocked]).
@@ -286,73 +390,27 @@ internal class VoicePane(
             voice?.link == Link.SYNCED && path != voice.currentPath && voice.nets.none { it.path == path && it.enter }
         }
 
-    // The tree: a bold heading per container, then one row per net, indented by depth, with its name (and
-    // "listening" while the server reports our listener there, or "No access to <path>" while it blocks one we ask),
-    // a join where Enter allows it (disabled in the joined net) and a listen toggle where it is listenable. Rebuilt
-    // only when a row changed, or after a toggle, so the toggle shows what root A asks for rather than the tap.
-    private fun renderNets(rows: List<NetRow>) {
-        if (rows == shownRows) return
-        shownRows = rows
-        nets.removeAllViews()
-        if (rows.isEmpty()) {
-            nets.addView(TextView(context).apply { setText(context.getString(R.string.nets_none)) })
-            return
-        }
-        val indent = INDENT_DP * context.resources.displayMetrics.density
-        for (row in rows) {
-            val line = LinearLayout(context)
-            line.orientation = LinearLayout.HORIZONTAL
-            line.gravity = Gravity.CENTER_VERTICAL
-            val name = TextView(context)
-            name.setText(
-                when {
-                    row.blocked -> context.getString(R.string.net_no_access, row.path)
-                    row.heard -> context.getString(R.string.net_listening, row.name)
-                    else -> row.name
-                },
-            )
-            name.setPaddingRelative((row.depth * indent).toInt(), 0, 0, 0)
-            if (row.depth == 0) {
-                name.setTypeface(null, Typeface.BOLD) // a container heading, never a net
-                name.isAccessibilityHeading = true
-            }
-            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (row.enter) line.addView(joinButton(row))
-            if (row.listenable) line.addView(listenToggle(row))
-            nets.addView(line)
-        }
-    }
+    private fun text(
+        style: Int,
+        value: String,
+    ): TextView = TextView(context, null, 0, style).apply { setText(value) }
 
-    private fun joinButton(row: NetRow): Button {
-        val button = Button(context)
-        button.setText(context.getString(R.string.net_join))
-        button.contentDescription = context.getString(R.string.net_join_desc, row.path) // names the net for TalkBack
-        button.isAllCaps = false
-        button.isEnabled = !row.joined
-        button.setOnClickListener(
-            object : View.OnClickListener {
-                override fun onClick(v: View) = guarded("join") { join(row.path) }
-            },
-        )
-        return button
-    }
+    // A control after another in a row, set apart from it.
+    private fun spaced() =
+        LinearLayout
+            .LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = (ROW_GAP_DP * context.resources.displayMetrics.density).toInt() }
 
-    private fun listenToggle(row: NetRow): CheckBox {
-        val toggle = CheckBox(context)
-        toggle.setText(context.getString(R.string.net_listen))
-        toggle.contentDescription = context.getString(R.string.net_listen_desc, row.path)
-        toggle.isChecked = row.listened
-        toggle.setOnClickListener(
-            object : View.OnClickListener {
-                override fun onClick(v: View) =
-                    guarded("listen") {
-                        shownRows = null // the next render shows what root A made of it
-                        listen(row.path, toggle.isChecked)
-                    }
-            },
-        )
-        return toggle
-    }
+    private fun View.onClick(
+        what: String,
+        block: () -> Unit,
+    ) = setOnClickListener(
+        object : View.OnClickListener {
+            override fun onClick(v: View) = guarded(what, block)
+        },
+    )
+
+    private enum class Page { MAIN, NETS, MEMBERS, SETTINGS }
 
     /**
      * The PTT is a hold, not a click: the touch listener drives it, and reports the release as a click so that
@@ -365,7 +423,12 @@ internal class VoicePane(
     }
 
     private companion object {
-        const val PTT_MIN_HEIGHT_DP = 96
+        const val PTT_TEXT_SP = 18f
         const val INDENT_DP = 16
+        const val ROW_MIN_DP = 48
+        const val ROW_PAD_DP = 8
+        const val ROW_GAP_DP = 8
+
+        fun visibleIf(on: Boolean): Int = if (on) View.VISIBLE else View.GONE
     }
 }

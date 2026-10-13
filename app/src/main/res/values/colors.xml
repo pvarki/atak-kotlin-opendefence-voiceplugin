@@ -2,7 +2,12 @@
 <!-- Derived from TAK-XVoice app/src/main/res/values/colors.xml at odvoice-port-base (f0209df), Copyright 2026 XV
      contributors; modified by OpenDefence. The pane's palette: dark surfaces, one accent, and the status colours. -->
 <resources>
+    <color name="od_bg">#0E1216</color>
+    <color name="od_surface">#1A2028</color>
+    <color name="od_surface_alt">#252D38</color>
+    <color name="od_text">#E8ECF1</color>
     <color name="od_text_dim">#9AA5B3</color>
+    <color name="od_accent">#36C5FF</color>
     <color name="od_ok">#3DDC84</color>
     <color name="od_warn">#FFB300</color>
     <color name="od_err">#FF5252</color>
