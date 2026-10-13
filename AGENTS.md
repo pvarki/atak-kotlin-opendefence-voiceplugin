@@ -110,14 +110,15 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
 - Device steps are proposed, never run unasked. Only SDK-signed debug builds go on test handsets; a signer change
   needs an uninstall.
-- Logging: JUL logger `ODVoice` in `:core` with the AUDIT level for security events; `Log.e("ODVoice", "AUDIT …")`
-  in the edges. Never log keys, passwords, audio, positions, full MAC addresses, or callsigns in AUDIT lines.
+- Logging is settled: logcat through JUL (logger `ODVoice` in `:core`), with the AUDIT level for security events;
+  `Log.e("ODVoice", "AUDIT …")` in the edges. Never log keys, passwords, audio, positions, full MAC addresses, or
+  callsigns in AUDIT lines.
 - Dispatch the PR workflow from a branch: on `main` it fails `no-commit-to-branch`.
 - A Dependabot PR needs a version-bump commit before it can merge.
-- Deliberate deviations from the pvarki standards: no Dockerfile (the ATAK SDK cannot go in an image); logcat lines
-  are not ECS JSON (the AUDIT level stays); config-ci-library's `general-check` still runs its own actions by tag
-  and `validate-bumpversion@main`, and its `release-notes` runs `docker/login-action` by tag. Those two are fixed
-  upstream, not here.
+- Deliberate deviations from the pvarki standards: no Dockerfile (the ATAK SDK cannot go in an image; the
+  SDK-free build is pinned by the wrapper and dependency verification); and config-ci-library's `general-check`
+  still runs its own actions by tag and `validate-bumpversion@main`, and its `release-notes` runs
+  `docker/login-action` by tag. Those two are fixed upstream, not here.
 - Commit subjects of 50 characters or fewer are checked in review; the commit-msg hook checks the type only.
 
 ## Interim Kotlin rules (until the best-practices Kotlin guide lands)
