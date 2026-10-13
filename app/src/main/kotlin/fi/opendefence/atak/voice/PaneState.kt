@@ -107,3 +107,45 @@ internal fun listenedOf(voice: VoiceState?): List<String> {
     val listening = voice?.listening.orEmpty()
     return listening.filter { it != voice?.currentPath }.sorted()
 }
+
+/** A join the user asked for and is not in yet (plan §11.6). */
+internal enum class Join { JOINING, NO_ACCESS }
+
+/**
+ * The join to [wanted], the net the user last joined: none without a request or a link, or once in that net.
+ * JOINING while the net's permission answer is not in yet, as after every (re)connect, or while Enter allows it and
+ * the move is on its way; NO_ACCESS when the net is not listed (gone, or a Units net closed to the user) or its
+ * answer refuses Enter, which also covers a join the core blocks after a refusal.
+ */
+internal fun joinOf(
+    voice: VoiceState?,
+    wanted: String?,
+): Join? {
+    if (wanted == null || voice?.link != Link.SYNCED || wanted == voice.currentPath) return null
+    val net = voice.nets.firstOrNull { it.path == wanted } ?: return Join.NO_ACCESS
+    return if (net.enter || !net.answered) Join.JOINING else Join.NO_ACCESS
+}
+
+/** Who is talking, by Murmur name: in the joined net, and in each listened net by its path. */
+internal data class Talkers(
+    val here: List<String>,
+    val listened: Map<String, List<String>>,
+)
+
+/**
+ * [VoiceState.talkers] split by where each talker is: a talker in a listened net shows with that net, never as if in
+ * the joined one. One the member lists do not place yet shows with the joined net: speech is never hidden.
+ */
+internal fun talkersOf(voice: VoiceState?): Talkers {
+    val talkers = voice?.talkers.orEmpty()
+    if (talkers.isEmpty()) return Talkers(emptyList(), emptyMap())
+    val here = membersOf(voice).toSet()
+    val listened = listenedOf(voice)
+    val inNet = ArrayList<String>()
+    val elsewhere = LinkedHashMap<String, MutableList<String>>()
+    for (name in talkers) {
+        val net = if (name in here) null else listened.firstOrNull { name in voice?.members?.get(it).orEmpty() }
+        if (net == null) inNet += name else elsewhere.getOrPut(net) { ArrayList() } += name
+    }
+    return Talkers(inNet, elsewhere)
+}

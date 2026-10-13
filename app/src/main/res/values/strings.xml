@@ -41,6 +41,7 @@
     <string name="net_offline">—</string>
     <string name="talking">● %1$s</string>
     <string name="talking_desc">Talking: %1$s</string>
+    <string name="listened_talking">%1$s ● %2$s</string>
     <string name="listening">Listening: %1$s</string>
     <string name="members_count">👥\n%1$d</string>
     <string name="members_desc">Members of the net: %1$d</string>
@@ -61,6 +62,8 @@
     <string name="net_join">Join</string>
     <string name="net_joined">Joined</string>
     <string name="net_join_desc">Join %1$s</string>
+    <string name="net_joined_desc">Joined %1$s</string>
+    <string name="net_joining">Joining %1$s…</string>
     <string name="net_listen">Listen</string>
     <string name="net_listen_desc">Listen to %1$s</string>
     <string name="net_listening">%1$s · listening</string>

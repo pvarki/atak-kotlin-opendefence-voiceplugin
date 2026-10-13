@@ -24,10 +24,12 @@ import fi.opendefence.atak.voice.core.identity.Username
 /**
  * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
- * - Main: the connection line and its status dot ([dotOf]); the service's faults, with "Allow microphone" on
- *   FAULT_MIC_PERMISSION; the PTT card: the joined net (a tap opens Nets), who is talking, the member count (a tap
- *   opens Members) and the PTT, whose face says whether a press can go out and what the burst is doing ([pttFaceOf],
- *   with a haptic tick when it goes on the air, nears the cap or is denied); then the nets we listen to.
+ * - Main: the connection line and its status dot ([dotOf]); the PTT card: the joined net (a tap opens Nets), one
+ *   line for a join refused or on its way ([joinOf]) or else who talks in the joined net ([talkersOf]), the member
+ *   count (a tap opens Members) and the PTT, whose face says whether a press can go out and what the burst is doing
+ *   ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is denied); below the card the
+ *   service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION, and the nets we listen to, each with who
+ *   talks there. Nothing above the PTT changes height, so the PTT never moves.
  * - Nets: a heading per container, then each net with a join where Enter allows it and a listen toggle where it is
  *   listenable ([netTree]); a join returns to Main. [listen] reports a toggle; root A keeps the toggles in memory.
  * - Members: who is in the joined net, by callsign.
@@ -35,7 +37,8 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([scanPtt]), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
  *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]).
  *
- * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>".
+ * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
+ * on Main every time ([home]).
  *
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
@@ -68,8 +71,7 @@ internal class VoicePane(
     private val allowMic: Button = view.findViewById(R.id.allow_microphone)
     private val netHeader: View = view.findViewById(R.id.net_header)
     private val netName: TextView = view.findViewById(R.id.net_name)
-    private val talker: TextView = view.findViewById(R.id.talker)
-    private val netReason: TextView = view.findViewById(R.id.net_reason)
+    private val cardLine: TextView = view.findViewById(R.id.card_line)
     private val members: Button = view.findViewById(R.id.members)
     private val pttButton = PttButton(context)
     private val listening: TextView = view.findViewById(R.id.listening)
@@ -220,14 +222,8 @@ internal class VoicePane(
             }
         netName.setText(net)
         netHeader.contentDescription = context.getString(R.string.net_pick_desc, net)
-        val talkers = voice?.talkers.orEmpty()
-        val talking = talkers.joinToString(", ", transform = Username::callsign)
-        talker.setText(if (talkers.isEmpty()) "" else context.getString(R.string.talking, talking))
-        talker.contentDescription = if (talkers.isEmpty()) null else context.getString(R.string.talking_desc, talking)
-        talker.visibility = visibleIf(talkers.isNotEmpty())
-        val blocked = noAccess(voice, wanted)
-        netReason.setText(blocked?.let { context.getString(R.string.net_no_access, it) }.orEmpty())
-        netReason.visibility = visibleIf(blocked != null)
+        val talk = talkersOf(voice)
+        renderCardLine(joinOf(voice, wanted), wanted, talk.here)
         val inNet = membersOf(voice)
         members.setText(context.getString(R.string.members_count, inNet.size))
         members.contentDescription = context.getString(R.string.members_desc, inNet.size)
@@ -237,14 +233,42 @@ internal class VoicePane(
         pttButton.isEnabled = plant == PlantLink.ATTACHED
         if (plant != PlantLink.ATTACHED) release()
         showPtt()
-        val heard = listenedOf(voice)
+        val heard =
+            listenedOf(voice).map { path ->
+                val there = talk.listened[path].orEmpty()
+                if (there.isEmpty()) path else context.getString(R.string.listened_talking, path, callsigns(there))
+            }
         listening.setText(if (heard.isEmpty()) "" else context.getString(R.string.listening, heard.joinToString(", ")))
         listening.visibility = visibleIf(heard.isNotEmpty())
         renderNets(netTree(voice, listens))
-        renderMembers(voice?.currentPath, inNet.map { it to (it in talkers) })
+        renderMembers(voice?.currentPath, inNet.map { it to (it in talk.here) })
         renderDevices(selected, devices)
         pttTones.isChecked = tonesOn
     }
+
+    /** Back to Main: the pane opens there every time, as XVoice's does. */
+    fun home() = show(Page.MAIN)
+
+    // The card's one line: a join that is refused or on its way, else who talks in the joined net, else nothing.
+    private fun renderCardLine(
+        join: Join?,
+        wanted: String?,
+        here: List<String>,
+    ) {
+        val (text, color) =
+            when {
+                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, wanted) to R.color.od_err
+                join == Join.JOINING -> context.getString(R.string.net_joining, wanted) to R.color.od_text_dim
+                here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.od_accent
+                else -> "" to R.color.od_text_dim
+            }
+        cardLine.setText(text)
+        cardLine.setTextColor(context.getColor(color))
+        val talking = join == null && here.isNotEmpty()
+        cardLine.contentDescription = if (talking) context.getString(R.string.talking_desc, callsigns(here)) else null
+    }
+
+    private fun callsigns(names: List<String>): String = names.joinToString(", ", transform = Username::callsign)
 
     private fun show(page: Page) {
         if (page != Page.MAIN) release()
@@ -304,7 +328,8 @@ internal class VoicePane(
     private fun joinButton(row: NetRow): Button {
         val button = Button(context, null, 0, R.style.OdButton)
         button.setText(context.getString(if (row.joined) R.string.net_joined else R.string.net_join))
-        button.contentDescription = context.getString(R.string.net_join_desc, row.path) // names the net for TalkBack
+        // Names the net for TalkBack, and whether the user is in it.
+        button.contentDescription = context.getString(if (row.joined) R.string.net_joined_desc else R.string.net_join_desc, row.path)
         button.isEnabled = !row.joined
         button.onClick("join") {
             join(row.path)
@@ -417,17 +442,6 @@ internal class VoicePane(
                     else -> ""
                 }
             }
-        }
-
-    // The net the user last joined, while connected but not in it and it is gone or its join is blocked (plan
-    // §11.6: denied, full, moved to the root). The core blocks such a path until a flush and keeps the request. A
-    // blocked listen shows on its own row ([NetRow.blocked]).
-    private fun noAccess(
-        voice: VoiceState?,
-        wanted: String?,
-    ): String? =
-        wanted?.takeIf { path ->
-            voice?.link == Link.SYNCED && path != voice.currentPath && voice.nets.none { it.path == path && it.enter }
         }
 
     private fun text(

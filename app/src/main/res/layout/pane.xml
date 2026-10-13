@@ -69,34 +69,6 @@
                 android:singleLine="true" />
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/fault_row"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/fault_text"
-                style="@style/OdDim"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="@color/od_warn" />
-
-            <Button
-                android:id="@+id/allow_microphone"
-                style="@style/OdButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/allow_microphone"
-                android:visibility="gone" />
-        </LinearLayout>
-
         <!-- The PTT card: the header picks the net, the body holds the members count and the PTT. -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -152,8 +124,9 @@
                     android:textSize="18sp" />
             </LinearLayout>
 
+            <!-- One line, always laid out, so the PTT below never moves: a join's state, or who talks here. -->
             <TextView
-                android:id="@+id/talker"
+                android:id="@+id/card_line"
                 style="@style/OdDim"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -161,19 +134,7 @@
                 android:paddingStart="6dp"
                 android:paddingEnd="6dp"
                 android:singleLine="true"
-                android:textColor="@color/od_accent"
-                android:textSize="13sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/net_reason"
-                style="@style/OdDim"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:textColor="@color/od_err"
-                android:visibility="gone" />
+                android:textSize="13sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -202,6 +163,34 @@
                     android:layout_height="match_parent"
                     android:layout_weight="0.82" />
             </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/fault_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/fault_text"
+                style="@style/OdDim"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/od_warn" />
+
+            <Button
+                android:id="@+id/allow_microphone"
+                style="@style/OdButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/allow_microphone"
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView

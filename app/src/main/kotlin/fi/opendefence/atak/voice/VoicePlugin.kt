@@ -134,12 +134,22 @@ class VoicePlugin(
     // server list once they have all run, and coalesces a burst of updates.
     private val readHost = guardedTask("server update") { if (scheduler != null) rebuild(AtakIdentity.server()) }
 
-    // A press on the on-screen PTT ends when the pane hides or closes.
+    // A press on the on-screen PTT ends when the pane hides or closes, and the pane opens on Main again.
     private val paneLifecycle =
         object : IHostUIService.IPaneLifecycleListener {
-            override fun onPaneVisible(visible: Boolean) = guarded("pane") { if (!visible) paneView?.release() }
+            override fun onPaneVisible(visible: Boolean) =
+                guarded("pane") {
+                    if (!visible) {
+                        paneView?.release()
+                        paneView?.home()
+                    }
+                }
 
-            override fun onPaneClose() = guarded("pane") { paneView?.release() }
+            override fun onPaneClose() =
+                guarded("pane") {
+                    paneView?.release()
+                    paneView?.home()
+                }
         }
 
     // ATAK's clear content: the two stored values go (plan §7 S9 commit 7), the service lets the PTT device go and
@@ -429,14 +439,23 @@ class VoicePlugin(
         render()
     }
 
-    // Main: the service's PTT state. A transmission clears the last fault: the microphone works again.
-    // Main: ATAK is in front, so the service is armed; a "not in the foreground" fault is stale from here on.
+    // Main: ATAK is in front, so the service is armed. A "not in the foreground" fault is stale from here on, and so
+    // is a missing microphone grant once the user has granted it.
     private fun arm() {
         plant?.arm()
-        if (fault == IVoiceListener.FAULT_NOT_FOREGROUND) {
+        val stale =
+            fault == IVoiceListener.FAULT_NOT_FOREGROUND ||
+                (fault == IVoiceListener.FAULT_MIC_PERMISSION && granted(Manifest.permission.RECORD_AUDIO))
+        if (stale) {
             fault = 0
             render()
         }
+    }
+
+    // Whether the APK holds [permission]: the plugin's code runs as ATAK, so it asks the package manager.
+    private fun granted(permission: String): Boolean {
+        val pm = MapView.getMapView()?.context?.packageManager ?: return false
+        return pm.checkPermission(permission, context.packageName) == PackageManager.PERMISSION_GRANTED
     }
 
     // A denial stays on the PTT for DENIED_SHOWN_MS, with or without its tone: the IDLE right after it waits.
@@ -451,6 +470,7 @@ class VoicePlugin(
         setPtt(state)
     }
 
+    // Main: the service's PTT state. A transmission clears the last fault: the microphone works again.
     private fun setPtt(state: Int) {
         pttState = state
         if (state == IVoiceListener.PTT_PERMIT || state == IVoiceListener.PTT_TALKING) fault = 0
@@ -470,11 +490,7 @@ class VoicePlugin(
     // "Scan for PTT devices": the scan and the device's link need the APK's own Bluetooth grants, which only its
     // permission activity can ask for; with both, a new scan replaces the old finds, and the selected device stays.
     private fun scanPtt() {
-        val pm = MapView.getMapView()?.context?.packageManager ?: return
-        val missing =
-            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT).any {
-                pm.checkPermission(it, context.packageName) != PackageManager.PERMISSION_GRANTED
-            }
+        val missing = !granted(Manifest.permission.BLUETOOTH_SCAN) || !granted(Manifest.permission.BLUETOOTH_CONNECT)
         if (missing) {
             askPermission()
             return

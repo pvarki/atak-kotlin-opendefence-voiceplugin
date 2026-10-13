@@ -8,6 +8,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
 import fi.opendefence.atak.voice.core.Link
+import fi.opendefence.atak.voice.core.Net
 import fi.opendefence.atak.voice.core.VoiceState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,5 +95,33 @@ class PaneStateTest {
         val voice = synced.copy(listening = setOf("Teams/Cyan", "Missions/Guard", "Roles/Medic"))
         assertEquals(listOf("Roles/Medic", "Teams/Cyan"), listenedOf(voice))
         assertEquals(emptyList(), listenedOf(null))
+    }
+
+    @Test
+    fun `a join shows as on its way until the answer is in, and as refused only once it is`() {
+        val guard = Net("Missions/Guard", enter = true, listen = true, speak = true, whisper = false)
+        val red = Net("Teams/Red", enter = false, listen = true, speak = true, whisper = false, answered = false)
+        val voice = synced.copy(currentPath = "Missions/Guard", nets = listOf(guard, red))
+        assertEquals(null, joinOf(voice, null))
+        assertEquals(null, joinOf(voice, "Missions/Guard"), "in the net already")
+        assertEquals(null, joinOf(voice.copy(link = Link.CONNECTING), "Teams/Red"), "no link, no join state")
+        assertEquals(Join.JOINING, joinOf(voice, "Teams/Red"), "no answer yet: not a refusal")
+        assertEquals(Join.NO_ACCESS, joinOf(voice.copy(nets = listOf(guard, red.copy(answered = true))), "Teams/Red"))
+        assertEquals(Join.JOINING, joinOf(voice.copy(nets = listOf(guard, red.copy(enter = true))), "Teams/Red"))
+        assertEquals(Join.NO_ACCESS, joinOf(voice, "Units/Gone"), "not listed: gone, or closed to the user")
+    }
+
+    @Test
+    fun `talkers show with the net they talk in, and an unplaced one with the joined net`() {
+        val voice =
+            synced.copy(
+                listening = setOf("Teams/Cyan", "Roles/Medic"),
+                members = mapOf("Missions/Guard" to listOf("Alpha---a1"), "Teams/Cyan" to listOf("Cyan---c1")),
+                talkers = listOf("Cyan---c1", "Alpha---a1", "Ghost---g1"),
+            )
+        val talk = talkersOf(voice)
+        assertEquals(listOf("Alpha---a1", "Ghost---g1"), talk.here)
+        assertEquals(mapOf("Teams/Cyan" to listOf("Cyan---c1")), talk.listened)
+        assertEquals(Talkers(emptyList(), emptyMap()), talkersOf(synced))
     }
 }
