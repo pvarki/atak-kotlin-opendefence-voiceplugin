@@ -1,4 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.dsl.ApkSigningConfig
+import java.util.zip.ZipFile
+import javax.inject.Inject
 
 buildscript {
     // This block compiles on its own, without the imports or the script's other declarations.
@@ -149,7 +152,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging { jniLibs { useLegacyPackaging = true } } // takdev's lint fails release builds without it
+    packaging {
+        jniLibs { useLegacyPackaging = true } // takdev's lint fails release builds without it
+        // The protobuf lite runtime reads neither .proto sources nor descriptor sets: the generated classes are all.
+        resources { excludes += listOf("**/*.proto", "**/*.proto.bin") }
+    }
     bundle { storeArchive { enable = false } } // TAK's inner signing check needs it off
     // The JVM stand-in for logcat that the unit tests of :audio and :app share.
     sourceSets["test"].kotlin.srcDir(rootProject.file("testing/src"))
@@ -184,6 +191,77 @@ extra["surfaceServiceTypes"] = setOf("microphone", "connectedDevice")
 // The discovery stub runs in its own process (P5): a launch of the missing class crashes there, never where the
 // service and the permission activity run. Every other component stays in the default process.
 extra["surfaceProcesses"] = mapOf("com.atakmap.app.component" to ":atakstub")
+
+// The licence texts and NOTICE that the bundled code requires, shipped in the APK as assets/licenses/ (plan §3.4).
+abstract class LicenceAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val licences: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        fs.sync {
+            from(licences)
+            into(outputDir.dir("licenses"))
+        }
+    }
+}
+
+// The names that check<Variant>ApkContents requires, fixed here and not read from licenceAssets: dropping a text from
+// either list fails the check.
+val requiredLicences =
+    setOf("LICENSE", "NOTICE", "LICENSE-Mumble.txt", "LICENSE-protobuf.txt", "LICENSE-threetenbp.txt")
+
+val licenceAssets =
+    tasks.register<LicenceAssets>("licenceAssets") {
+        licences.from(
+            rootProject.file("LICENSE"),
+            rootProject.file("NOTICE"),
+            project(":core").file("src/main/proto/LICENSE-Mumble.txt"),
+            project(":core").file("LICENSE-protobuf.txt"),
+            file("LICENSE-threetenbp.txt"),
+        )
+    }
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(licenceAssets, LicenceAssets::outputDir)
+    // The built APK carries every licence text and no protobuf schema.
+    val apkDir = variant.artifacts.get(SingleArtifact.APK)
+    val apkLoader = variant.artifacts.getBuiltArtifactsLoader()
+    val checkApk =
+        tasks.register("check${variant.name.replaceFirstChar { it.uppercase() }}ApkContents") {
+            group = LifecycleBasePlugin.VERIFICATION_GROUP
+            description = "Checks the APK for the licence texts and for protobuf schemas."
+            inputs.dir(apkDir)
+            inputs.property("requiredLicences", requiredLicences)
+            doLast {
+                val apk =
+                    apkLoader
+                        .load(apkDir.get())!!
+                        .elements
+                        .single()
+                        .outputFile
+                val names = ZipFile(apk).use { zip -> zip.entries().toList().map { it.name } }
+                val bundled =
+                    licenceAssets
+                        .get()
+                        .licences
+                        .map { it.name }
+                        .toSet()
+                check(bundled == requiredLicences) { "licenceAssets bundles $bundled, not $requiredLicences" }
+                val missing = requiredLicences.map { "assets/licenses/$it" } - names.toSet()
+                check(missing.isEmpty()) { "$apk lacks $missing" }
+                val schemas = names.filter { it.endsWith(".proto") || it.endsWith(".proto.bin") }
+                check(schemas.isEmpty()) { "$apk carries $schemas" }
+            }
+        }
+    tasks.named("check") { dependsOn(checkApk) }
+}
 
 dependencies {
     implementation(project(":core"))

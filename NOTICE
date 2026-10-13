@@ -1,5 +1,8 @@
 OpenDefence Voice
 
+The APK carries this NOTICE, the Apache License 2.0 text (LICENSE) and each
+licence text named below under assets/licenses/.
+
 This product includes software derived from TAK-XVoice
 (https://github.com/TX-RX/TAK-XVoice), licensed under the Apache License,
 Version 2.0. The files taken from it name their origin in a "Derived from
@@ -11,13 +14,16 @@ and modified by OpenDefence. TAK-XVoice's NOTICE carries this attribution:
 
 core/src/main/proto/Mumble.proto is a reduced copy of Mumble's protocol schema
 (https://github.com/mumble-voip/mumble, src/Mumble.proto at v1.5.915), licensed
-under the BSD 3-Clause licence. Its text is core/src/main/proto/LICENSE-Mumble.txt:
+under the BSD 3-Clause licence. The APK carries only the classes generated from
+it. The licence text is core/src/main/proto/LICENSE-Mumble.txt
+(LICENSE-Mumble.txt):
 
   Copyright (C) 2005-2022 The Mumble Developers
 
 The plugin bundles protobuf-javalite 4.36.2
 (https://github.com/protocolbuffers/protobuf, release v36.2), licensed under the
-BSD 3-Clause licence. Its text, LICENSE at that tag, is core/LICENSE-protobuf.txt:
+BSD 3-Clause licence. Its text, LICENSE at that tag, is
+core/LICENSE-protobuf.txt (LICENSE-protobuf.txt):
 
   Copyright 2008 Google Inc.
 
@@ -30,6 +36,6 @@ at tag v2.2.0, carries this attribution:
 
 kotlin-stdlib's kotlin.time code is derived from ThreeTenBP, licensed under the
 BSD 3-Clause licence. Its text, license/third_party/threetenbp_license.txt at
-tag v2.2.0, is app/LICENSE-threetenbp.txt:
+tag v2.2.0, is app/LICENSE-threetenbp.txt (LICENSE-threetenbp.txt):
 
   Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos
