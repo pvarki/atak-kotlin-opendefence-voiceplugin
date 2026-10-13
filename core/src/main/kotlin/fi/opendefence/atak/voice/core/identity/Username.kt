@@ -35,4 +35,7 @@ object Username {
         require(!slot.startsWith(WEB_SLOT_PREFIX, ignoreCase = true)) { "web slot" }
         return callsign + SEPARATOR + slot
     }
+
+    /** The callsign in a Murmur [name], for display: what comes before the first "---", or the whole name. */
+    fun callsign(name: String): String = name.substringBefore(SEPARATOR).ifEmpty { name }
 }

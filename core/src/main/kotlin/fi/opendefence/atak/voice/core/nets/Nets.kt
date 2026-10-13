@@ -192,12 +192,12 @@ internal class Nets {
     fun listeningIds(self: Int): Set<Int> = users[self]?.listening?.toSet().orEmpty()
 
     /**
-     * [s] with the tree filled in: our net, the nets we listen to, the nets sorted by path, and `canSpeak`
-     * (SYNCED, in a net, Speak there, and not server-muted or deafened). A `Units/` net is listed only if it, or
-     * a net below it, has the Enter permission, so ancestors stay for context, as in the browser (PV
-     * `mumble/ui/src/voice/nets.ts`). A blocked net stays listed, with `enter` false while joining there is
-     * blocked and `listen` false and `listenBlocked` true while listening there is. A net with no answer yet this
-     * session, as every net is right after ServerSync, has `answered` false.
+     * [s] with the tree filled in: our net, the nets we listen to, who is in each net, the nets sorted by path, and
+     * `canSpeak` (SYNCED, in a net, Speak there, and not server-muted or deafened). A `Units/` net is listed only if
+     * it, or a net below it, has the Enter permission, so ancestors stay for context, as in the browser (PV
+     * `mumble/ui/src/voice/nets.ts`). A blocked net stays listed, with `enter` false while joining there is blocked
+     * and `listen` false and `listenBlocked` true while listening there is. A net with no answer yet this session, as
+     * every net is right after ServerSync, has `answered` false.
      */
     fun into(
         s: VoiceState,
@@ -213,12 +213,18 @@ internal class Nets {
                     val blocked = path in listenBlocked
                     Net(path, enter, !blocked && has(id, LISTEN), has(id, SPEAK), has(id, WHISPER), id in permissions, blocked)
                 }.sortedBy { it.path }
+        val members =
+            users.values
+                .mapNotNull { u -> u.name?.let { name -> u.channel?.let(::netOf)?.let { it to name } } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, names) -> names.sorted() }
         val current = currentPath(self)
         val me = users[self]
         val speak = current != null && idOf(current)?.let { has(it, SPEAK) } == true && me?.mute != true && me?.deaf != true
         return s.copy(
             currentPath = current,
             listening = listening(self),
+            members = members,
             nets = nets,
             canSpeak = s.link == Link.SYNCED && speak,
         )

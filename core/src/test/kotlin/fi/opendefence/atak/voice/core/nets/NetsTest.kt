@@ -356,6 +356,22 @@ class NetsTest {
     }
 
     @Test
+    fun `each net lists who is in it by name, sorted, and the root and containers list nobody`() {
+        tree()
+        apply(user(SELF, "Charlie---c1VS1", channel = 12))
+        apply(user(OTHER, "Bravo---b1VS1", channel = 12))
+        apply(user(9, "Delta---d1VS1", channel = 14))
+        apply(user(10, "Echo---e1VS1", channel = 3)) // a container
+        apply(user(11, "Fox---f1VS1", channel = 0)) // the root
+        apply(user(12, channel = 14)) // no name yet
+        val before = mapOf("Teams/Red" to listOf("Bravo---b1VS1", "Charlie---c1VS1"), "Missions/Guard" to listOf("Delta---d1VS1"))
+        assertEquals(before, synced().members)
+        apply(user(OTHER, channel = 14)) // a move
+        apply(userRemove(9))
+        assertEquals(mapOf("Teams/Red" to listOf("Charlie---c1VS1"), "Missions/Guard" to listOf("Bravo---b1VS1")), synced().members)
+    }
+
+    @Test
     fun `a new channel is returned for a query once, and a known one is not`() {
         assertEquals(listOf(3), apply(channel(3, 0, "Teams")))
         assertEquals(listOf(12), apply(channel(12, 3, "Red")))

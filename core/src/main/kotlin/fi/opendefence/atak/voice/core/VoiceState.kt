@@ -85,6 +85,8 @@ data class VoiceState(
     val listening: Set<String> = emptySet(),
     /** Sorted by full path. */
     val nets: List<Net> = emptyList(),
+    /** Murmur's names of the users in each net, by full path, sorted; a net nobody is in is absent. */
+    val members: Map<String, List<String>> = emptyMap(),
     /** Murmur's names of the users now sending into a channel we hear. */
     val talkers: List<String> = emptyList(),
     /** SYNCED, in a net, Speak granted there, and not server-muted or deafened. */

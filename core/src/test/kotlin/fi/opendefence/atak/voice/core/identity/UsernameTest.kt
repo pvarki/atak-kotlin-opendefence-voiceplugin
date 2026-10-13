@@ -18,6 +18,14 @@ class UsernameTest {
     fun `callsign and slot are joined by three dashes`() = assertEquals("Whiskey-1---a3f8b2VS1", Username.of("Whiskey-1", slot))
 
     @Test
+    fun `the callsign of a name is what comes before the slot, or the whole name`() {
+        assertEquals("Bravo_Six", Username.callsign("Bravo_Six---b1VS1"))
+        assertEquals("A-B--C", Username.callsign("A-B--C---x"))
+        assertEquals("Plain", Username.callsign("Plain"))
+        assertEquals("---x", Username.callsign("---x"))
+    }
+
+    @Test
     fun `every space in the CN becomes an underscore`() = assertEquals("Bravo_Six_Niner---$slot", Username.of("Bravo Six Niner", slot))
 
     @Test
