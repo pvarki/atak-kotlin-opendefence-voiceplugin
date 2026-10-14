@@ -75,7 +75,9 @@ private const val AUDIT_MARK_FILE = "audit-mark"
  *
  * Starts: ATAK arms the service with a start that carries the attach's token, while ATAK is in front (Plant): a
  * microphone foreground service needs the while-in-use grant, which that start carries and a bind from ATAK does not
- * (Android 14 QPR3 and later, at this APK's target SDK). No start asks to be restarted. Any other start is foreign:
+ * (Android 14 QPR3 and later, at this APK's target SDK). The first startForeground of the platform's record of the
+ * service keeps that grant only while the record is at most 10 s old; a refused arm is undone with stopSelf(startId),
+ * and the plugin binds anew for a new record (PlantClient). No start asks to be restarted. Any other start is foreign:
  * it logs AUDIT `foreign_start_ignored` (rate-limited across processes) and is undone with stopSelf(startId). A
  * foreign startService leaves a bound client untouched. A foreign startForegroundService does not, whenever the
  * service is not in the foreground already (N19, confirmed from the AOSP source; no workaround in code): with no
@@ -320,8 +322,9 @@ class VoiceService : Service() {
      * which keeps the BLE PTT link while ATAK is in the background; without the grant API 34 refuses that type.
      * True once in the foreground. Both refusals mean the APK may not start a microphone foreground service now:
      * ForegroundServiceStartNotAllowed from the background-start rules, SecurityException from the while-in-use
-     * rules (API 34+), which grant the microphone only to ATAK's arm start. Plant checks the grant again to tell the
-     * two faults apart.
+     * rules (API 34+), which grant the microphone only to ATAK's arm start, and to the record's first
+     * startForeground only within 10 s of the record's creation. Plant checks the grant again to tell the two faults
+     * apart.
      */
     private fun startForegroundTypes(): Boolean =
         try {

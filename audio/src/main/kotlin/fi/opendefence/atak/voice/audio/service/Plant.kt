@@ -7,6 +7,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.gatt.PttReader
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
@@ -68,11 +69,14 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * attach, over the gated binder, and the plugin starts the service with it while ATAK is in front ([start]), which
  * gives that start the while-in-use grant the microphone type needs. A start whose token is the attach in force's
  * arms: without RECORD_AUDIO it reports FAULT_MIC_PERMISSION, otherwise [startForeground] starts the microphone type
- * (VoiceService adds connected-device), and a refusal reports FAULT_NOT_FOREGROUND. Any other start is foreign:
- * [foreignStart] logs it and [stopSelf] undoes it. The foreground holds for the whole attach; the teardown leaves it
- * and undoes the starts handled so far, so a newer start still keeps the service started for its own turn. A press
- * while not in the foreground ([pressedUnarmed], from TxController) reports FAULT_NOT_FOREGROUND, or
- * FAULT_MIC_PERMISSION without the grant; the plugin arms again when ATAK is next in front.
+ * (VoiceService adds connected-device). A refusal undoes that start ([stopSelf]), then reports FAULT_ARM_REFUSED.
+ * Android refuses a record's first startForeground once the record is over 10 s old (it then checks the APK's own
+ * state), and the plugin binds anew for a new record (PlantClient): with the start undone first, that unbind ends
+ * this instance unless something else holds it. Any other start is foreign: [foreignStart] logs it and [stopSelf]
+ * undoes it. The foreground holds for the whole attach; the teardown leaves it and undoes the starts handled so far,
+ * so a newer start still keeps the service started for its own turn. A press while not in the foreground
+ * ([pressedUnarmed], from TxController) reports FAULT_NOT_FOREGROUND, or FAULT_MIC_PERMISSION without the grant; the
+ * plugin arms again when ATAK is next in front.
  */
 internal class Plant(
     private val audio: Executor,
@@ -145,7 +149,7 @@ internal class Plant(
             foreignStart()
             stopSelf(startId)
         } else if (!tx.foreground) {
-            arm()
+            arm(startId)
         }
     }
 
@@ -271,8 +275,10 @@ internal class Plant(
         tx.canTalk = false // until the plugin's core says otherwise, after every (re)attach
     }
 
-    // The plugin arms only with the grant: without it the platform ends this start (N19), as for a foreign one.
-    private fun arm() {
+    // The plugin arms only with the grant: without it the platform ends this start (N19), as for a foreign one. A
+    // refused startForeground still ended the platform's wait for it, so undoing the start is safe (no N19); it goes
+    // before the fault, so the plugin never acts on the refusal while this start is still in force.
+    private fun arm(startId: Int) {
         if (!hasMicPermission()) {
             Log.w(TAG, "no RECORD_AUDIO: the microphone foreground service is not started")
             fault(FAULT_MIC_PERMISSION)
@@ -281,7 +287,8 @@ internal class Plant(
         if (startForeground()) {
             tx.foreground = true
         } else {
-            fault(if (hasMicPermission()) FAULT_NOT_FOREGROUND else FAULT_MIC_PERMISSION)
+            stopSelf(startId)
+            fault(if (hasMicPermission()) FAULT_ARM_REFUSED else FAULT_MIC_PERMISSION)
         }
     }
 

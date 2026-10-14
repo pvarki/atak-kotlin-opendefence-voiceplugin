@@ -7,6 +7,7 @@ import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.gatt.PttReader
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
@@ -301,13 +302,14 @@ class PlantTest {
         assertEquals(listOf(FAULT_MIC_PERMISSION, FAULT_MIC_PERMISSION), l.faults, "the press tried again")
         assertEquals(PTT_DENIED, rig.ptt.last())
         assertEquals(emptyList(), rig.captures, "capture never started")
+        assertEquals(emptyList(), stopped, "the start is left to the platform's timeout (N19)")
     }
 
     @Test
-    fun `a refused arm with the grant reports FAULT_NOT_FOREGROUND, and the next arm tries again`() {
+    fun `a refused arm with the grant reports FAULT_ARM_REFUSED, and the next arm tries again`() {
         foregroundAllowed = false // the platform's background-start or while-in-use rules said no
         val l = attach() as FakeListener
-        assertEquals(listOf(FAULT_NOT_FOREGROUND), l.faults, "not FAULT_MIC_PERMISSION: nothing to ask for")
+        assertEquals(listOf(FAULT_ARM_REFUSED), l.faults, "not FAULT_MIC_PERMISSION: nothing to ask for")
         assertFalse(tx.foreground)
         foregroundAllowed = true // ATAK is in front again
         arm()
@@ -316,6 +318,24 @@ class PlantTest {
         scheduler.runUntilIdle()
         assertTrue(tx.foreground)
         assertEquals(1, rig.capturing)
+        assertEquals(listOf(1), stopped, "the refused arm's start is undone, the arm that worked keeps its own")
+    }
+
+    @Test
+    fun `a refused arm undoes its start before it reports FAULT_ARM_REFUSED, and the attach stays`() {
+        foregroundAllowed = false // the service's record is over 10 s old: Android checks the APK's own state
+        val faults = mutableListOf<Pair<Int, List<Int>>>() // each fault, with the starts undone when it came
+        val l =
+            object : IVoiceListener by FakeListener() {
+                override fun onFault(code: Int) {
+                    faults += code to stopped.toList()
+                }
+            }
+        attach(l)
+        assertEquals(listOf(FAULT_ARM_REFUSED to listOf(1)), faults, "the plugin's rebind must find no start left")
+        assertEquals(0, foreign)
+        assertTrue(gate.check(ATAK_UID), "only the start went: the attach and its death link stay")
+        assertEquals(0, unlinks)
     }
 
     @Test
@@ -325,6 +345,7 @@ class PlantTest {
         val l = attach() as FakeListener
         assertEquals(listOf(FAULT_MIC_PERMISSION), l.faults)
         assertFalse(tx.foreground)
+        assertEquals(listOf(1), stopped, "the refused arm's start is undone")
     }
 
     @Test

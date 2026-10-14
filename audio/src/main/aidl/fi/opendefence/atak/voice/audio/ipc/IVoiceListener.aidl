@@ -13,8 +13,10 @@ oneway interface IVoiceListener {
     const int FAULT_MIC_PERMISSION = 1;
     const int FAULT_CAPTURE = 2;
     const int FAULT_BLUETOOTH_OFF = 3;
-    // The service could not start its microphone foreground service.
+    // A press found the service out of its microphone foreground service.
     const int FAULT_NOT_FOREGROUND = 4;
+    // Android refused the arm's microphone foreground service; the plugin binds anew for a service it can arm.
+    const int FAULT_ARM_REFUSED = 5;
 
     // One encoded 20 ms frame of the operator's voice; an empty one with last = true ends the burst.
     void onTx(in byte[] opus, boolean last);
