@@ -2,12 +2,15 @@
 package fi.opendefence.atak.voice.audio.playback
 
 import android.media.AudioAttributes
+import android.media.AudioTrack
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +45,26 @@ class PcmTrackTest {
             val second = checkNotNull(pcm.track).audioSessionId
             assertTrue("session $first", first > 0)
             assertNotEquals("a new track, a new session: none is shared", first, second)
+        } finally {
+            pcm.close()
+        }
+    }
+
+    @Test
+    fun theTrackBuiltAheadIsTheOneThatStartsAndCloseReleasesOneNeverStarted() {
+        try {
+            pcm.prepare()
+            val built = checkNotNull(pcm.ready)
+            assertEquals(AudioTrack.PLAYSTATE_STOPPED, built.playState)
+            assertNotNull(pcm.open(overSco = false))
+            assertSame(built, pcm.track)
+            assertEquals(AudioTrack.PLAYSTATE_PLAYING, built.playState)
+            assertNull(pcm.ready)
+            pcm.prepare()
+            val unused = checkNotNull(pcm.ready)
+            pcm.close()
+            assertNull(pcm.ready)
+            assertEquals(AudioTrack.STATE_UNINITIALIZED, unused.state)
         } finally {
             pcm.close()
         }

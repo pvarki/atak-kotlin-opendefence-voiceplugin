@@ -48,6 +48,7 @@ class TrackSinkScoTest {
             },
             needsSco = { true },
             sco = { on -> clock.execute { if (on) acquire() else link.release(sink) } },
+            prepare = {},
             open = { _, pad ->
                 pads += pad
                 pads.size

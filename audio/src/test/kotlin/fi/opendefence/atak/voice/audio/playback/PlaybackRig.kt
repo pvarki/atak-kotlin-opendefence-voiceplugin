@@ -79,6 +79,7 @@ internal class PlaybackRig(
                     events += if (on) "sco" else "unsco"
                     if (on && scoAnswers) clock.execute { sink.onScoUp() }
                 },
+                prepare = {}, // the simulated device builds nothing
                 open = { overSco, pad ->
                     events += "open"
                     pads += pad

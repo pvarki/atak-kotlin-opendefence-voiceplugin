@@ -49,7 +49,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * track plays it, and the writer (Playout) fills the track.
  *
  * - IDLE: no track, no focus, no SCO.
- * - AWAITING_FOCUS: focus asked for; the mix buffers until [onFocus] answers.
+ * - AWAITING_FOCUS: focus asked for; the mix buffers until [onFocus] answers, and a track without SCO is built
+ *   meanwhile ([prepare]), so the grant only starts it.
  * - PENDING_SCO: focus held and SCO asked for; the mix buffers (up to [SCO_PENDING_MAX_SAMPLES] a speaker) until
  *   [onScoUp], for at most [SCO_PENDING_MAX_MS].
  * - ACTIVE: the track plays, silence while nobody talks.
@@ -72,10 +73,11 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * The parameters are the hardware: [schedule] runs a task on the playback thread after a delay and returns its
  * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link (focus
  * true is AudioController.enterRx, false is exitRx, which leaves a running transmit alone); [needsSco] says the route
- * is HFP-only Bluetooth; [open] builds and starts a track, over SCO behind the silence it is given, hands it to the
- * writer and returns its number (0 for none), and [close] takes it back and releases it; [queued] is the most audio
- * the mix holds for any speaker or the tone, and [discard] drops all of it; [routedType] is the device the track plays
- * on and [retarget] re-applies the router's choice to it.
+ * is HFP-only Bluetooth; [prepare] builds a track without SCO and leaves it stopped; [open] starts that one, or builds
+ * and starts another, over SCO behind the silence it is given, hands it to the writer and returns its number (0 for
+ * none), and [close] takes it back and releases it, a built one too; [queued] is the most audio the mix holds for any
+ * speaker or the tone, and [discard] drops all of it; [routedType] is the device the track plays on and [retarget]
+ * re-applies the router's choice to it.
  *
  * Every focus(true) is answered by one [onFocus] call, posted back to the playback thread with enterRx's result;
  * nothing plays before a grant, except in the warm window. The controller posts a focus loss to [onFocusLost], and
@@ -92,6 +94,7 @@ internal class TrackSink(
     private val focus: (on: Boolean) -> Unit,
     private val needsSco: () -> Boolean,
     private val sco: (on: Boolean) -> Unit,
+    private val prepare: () -> Unit,
     private val open: (overSco: Boolean, padSamples: Int) -> Int,
     private val close: () -> Unit,
     private val queued: () -> Int,
@@ -109,6 +112,7 @@ internal class TrackSink(
         get() = track != 0
 
     private var track = 0 // the open track's number
+    private var prepared = false // a track is built for the focus answer
     private var trackOverSco = false
     private var holdingSco = false
     private var focusAnswersDue = 0
@@ -226,7 +230,7 @@ internal class TrackSink(
         } else if (state == State.ACTIVE && focusAnswersDue > 0) {
             close()
             track = 0
-            state = State.AWAITING_FOCUS
+            await()
         }
     }
 
@@ -260,8 +264,9 @@ internal class TrackSink(
         cancelIdle?.invoke()
         cancelIdle = null
         cancelScoTimer()
-        if (track != 0) close()
+        if (track != 0 || prepared) close()
         track = 0
+        prepared = false
         if (holdingSco) {
             holdingSco = false
             sco(false)
@@ -274,8 +279,16 @@ internal class TrackSink(
     }
 
     private fun begin() {
-        state = State.AWAITING_FOCUS
         askFocus()
+        await()
+    }
+
+    /** Waits for focus, building a track meanwhile unless the route needs SCO, which opens its own once up. */
+    private fun await() {
+        state = State.AWAITING_FOCUS
+        if (needsSco()) return
+        prepare()
+        prepared = true
     }
 
     /**
@@ -304,6 +317,7 @@ internal class TrackSink(
         refusal: String,
     ) {
         val pad = if (overSco) (PREROLL_SAMPLES - queued()).coerceAtLeast(0) else 0
+        prepared = false // open starts it, or releases it for one over SCO
         val n = open(overSco, pad)
         if (n == 0) {
             Log.w(TAG, refusal)
@@ -353,8 +367,8 @@ internal class TrackSink(
  * The playback AudioTrack: voice communication and speech, 48 kHz mono 16-bit, with [TRACK_CAPACITY_FRAMES] of
  * capacity, of which the writer keeps only the effective size filled (Playout). It starts once that is full, which
  * the writer's first writes do at once. No app may capture it (ALLOW_CAPTURE_BY_NONE), and it has an audio session of
- * its own. [open] and [close] run on the playback thread, after the writer let go of the previous track and before it
- * takes the new one; the writer makes every call in between, through the [OutTrack] [open] returns.
+ * its own. [prepare], [open] and [close] run on the playback thread, after the writer let go of the previous track and
+ * before it takes the new one; the writer makes every call in between, through the [OutTrack] [open] returns.
  *
  * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
  * and the type of the device it is routed to (-1 for none); each write once it returns, with its start position in
@@ -368,9 +382,61 @@ internal class PcmTrack(
     internal var track: AudioTrack? = null
         private set
 
-    /** A new track, playing; null when none opens. Over SCO it has no explicit device: ScoLink's pin routes it. */
+    /** The track [prepare] built, not started yet; read by the device tests. */
+    internal var ready: AudioTrack? = null
+        private set
+
+    /** Builds a track without SCO and leaves it stopped, so that [open] only has to start it. */
+    fun prepare() {
+        ready?.release()
+        ready = build(overSco = false)
+    }
+
+    /**
+     * A track, playing: the one [prepare] built unless this one is over SCO, or a new one; null when none opens. Over
+     * SCO it has no explicit device: ScoLink's pin routes it.
+     */
     fun open(overSco: Boolean): OutTrack? {
+        val built = ready.takeUnless { overSco }
+        if (built != null) ready = null
         close()
+        val t = built?.apply { preferredDevice = preferred() } ?: build(overSco) ?: return null
+        try {
+            t.play()
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "AudioTrack did not start", e)
+            t.release()
+            return null
+        }
+        track = t
+        if (Timing.on) {
+            Timing.event(
+                "rx.track perf=%d cap=%d size=%d dev=%d",
+                t.performanceMode.toLong(),
+                t.bufferCapacityInFrames.toLong(),
+                t.bufferSizeInFrames.toLong(),
+                t.routedDevice?.type?.toLong() ?: -1L,
+            )
+        }
+        return Out(t)
+    }
+
+    /** Releases the open track and the one [prepare] built. */
+    fun close() {
+        ready?.release()
+        ready = null
+        val t = track ?: return
+        track = null
+        if (Timing.on) Timing.event("rx.close underruns=%d", t.underrunCount.toLong())
+        try {
+            t.stop()
+        } catch (_: IllegalStateException) {
+            // Never played.
+        }
+        t.release()
+    }
+
+    private fun build(overSco: Boolean): AudioTrack? {
         val bytes =
             AudioTrack
                 .getMinBufferSize(SAMPLE_RATE_HZ, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -400,37 +466,8 @@ internal class PcmTrack(
                 Log.e(TAG, "AudioTrack refused the format", e)
                 return null
             }
-        try {
-            t.preferredDevice = if (overSco) null else preferred()
-            t.play()
-        } catch (e: IllegalStateException) {
-            Log.e(TAG, "AudioTrack did not start", e)
-            t.release()
-            return null
-        }
-        track = t
-        if (Timing.on) {
-            Timing.event(
-                "rx.track perf=%d cap=%d size=%d dev=%d",
-                t.performanceMode.toLong(),
-                t.bufferCapacityInFrames.toLong(),
-                t.bufferSizeInFrames.toLong(),
-                t.routedDevice?.type?.toLong() ?: -1L,
-            )
-        }
-        return Out(t)
-    }
-
-    fun close() {
-        val t = track ?: return
-        track = null
-        if (Timing.on) Timing.event("rx.close underruns=%d", t.underrunCount.toLong())
-        try {
-            t.stop()
-        } catch (_: IllegalStateException) {
-            // Never played.
-        }
-        t.release()
+        t.preferredDevice = if (overSco) null else preferred()
+        return t
     }
 
     fun routedType(): Int? = track?.routedDevice?.type

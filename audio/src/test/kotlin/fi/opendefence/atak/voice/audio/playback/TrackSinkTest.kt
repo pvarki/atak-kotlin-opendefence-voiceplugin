@@ -42,6 +42,7 @@ class TrackSinkTest {
                 events += if (on) "sco" else "unsco"
                 if (on && scoFails) clock.execute { sink.onScoDown() }
             },
+            prepare = { events += "prepare" },
             open = { overSco, pad ->
                 events += "open"
                 opened += "$overSco $pad"
@@ -94,25 +95,26 @@ class TrackSinkTest {
     fun `a burst without Bluetooth gets focus and a track without a pad, the idle gives focus back and the give-back the track`() {
         audio()
         audio()
-        assertEquals(listOf("focus"), events, "nothing opens before focus is granted")
+        assertEquals(listOf("focus", "prepare"), events, "the track is built while focus is asked for")
         assertEquals(TrackSink.State.AWAITING_FOCUS, sink.state)
+        assertFalse(sink.playing, "nothing plays before focus is granted")
         clock.runUntilIdle()
-        assertEquals(listOf("focus", "open"), events)
+        assertEquals(listOf("focus", "prepare", "open"), events)
         assertEquals(listOf("false 0"), opened, "no pre-roll without SCO; the router places the track")
         assertEquals(TrackSink.State.ACTIVE, sink.state)
         clock.advance(TRACK_IDLE_MS * 10)
         assertEquals(TrackSink.State.ACTIVE, sink.state, "only the writer's report ends it")
         idle()
-        assertEquals(listOf("focus", "open", "unfocus"), events, "the track plays on")
+        assertEquals(listOf("focus", "prepare", "open", "unfocus"), events, "the track plays on")
         assertEquals(TrackSink.State.WARM, sink.state)
         assertTrue(sink.playing)
         sink.onIdle(tracks) // the writer's next silence changes nothing
         sink.onFocusReturned() // the controller's cool-down ended
-        assertEquals(listOf("focus", "open", "unfocus", "close"), events)
+        assertEquals(listOf("focus", "prepare", "open", "unfocus", "close"), events)
         assertEquals(TrackSink.State.IDLE, sink.state)
         assertFalse(sink.playing)
         sink.onFocusReturned() // nothing left to close
-        assertEquals(4, events.size)
+        assertEquals(5, events.size)
         assertEquals(0, clock.queued)
     }
 
@@ -147,10 +149,10 @@ class TrackSinkTest {
         sink.onFocusReturned()
         assertEquals(TrackSink.State.AWAITING_FOCUS, sink.state)
         assertFalse(sink.playing)
-        assertEquals(listOf("retarget", "focus", "close"), events)
+        assertEquals(listOf("retarget", "focus", "close", "prepare"), events)
         clock.runUntilIdle() // the answer to what is now a new request
         assertEquals(TrackSink.State.ACTIVE, sink.state)
-        assertEquals(listOf("retarget", "focus", "close", "open"), events)
+        assertEquals(listOf("retarget", "focus", "close", "prepare", "open"), events)
         assertEquals(FRAME_SAMPLES, queued, "the mix kept the audio for the new track")
     }
 
@@ -218,7 +220,7 @@ class TrackSinkTest {
         opens = false
         sink.prewarm()
         assertEquals(TrackSink.State.IDLE, sink.state)
-        assertEquals(listOf("focus", "unfocus", "discard", "open"), events)
+        assertEquals(listOf("focus", "prepare", "close", "unfocus", "discard", "open"), events)
         assertEquals(0, warnings(), "transmit is not playback's to warn about")
     }
 
@@ -257,6 +259,23 @@ class TrackSinkTest {
         clock.runUntilIdle()
         sink.onScoUp()
         assertEquals(listOf("true 0"), opened)
+    }
+
+    @Test
+    fun `a route that turned to SCO during the focus wait leaves the built track to the SCO open or the teardown`() {
+        audio()
+        hfpOnly = true
+        clock.runUntilIdle()
+        sink.onScoUp()
+        assertEquals(listOf("focus", "prepare", "sco", "open"), events, "the open over SCO releases it")
+        assertEquals(listOf("true ${PREROLL_SAMPLES - FRAME_SAMPLES}"), opened)
+        sink.teardown()
+        hfpOnly = false
+        audio()
+        hfpOnly = true
+        clock.runUntilIdle()
+        sink.onScoDown()
+        assertEquals(listOf("focus", "prepare", "sco", "close", "unsco", "unfocus", "discard"), events.takeLast(7))
     }
 
     @Test
@@ -354,7 +373,7 @@ class TrackSinkTest {
             audio()
             clock.advance(FRAME_MS.toLong())
         }
-        assertEquals(listOf("focus", "open", "unfocus"), events.filter { it != "discard" }, "one second of audio, one attempt")
+        assertEquals(listOf("focus", "prepare", "open", "unfocus"), events.filter { it != "discard" }, "one second of audio, one attempt")
         assertEquals(1, Log.lines.count { it.startsWith("W/ODVoice: no playback track") })
         assertEquals(TrackSink.State.FAILED, sink.state)
         clock.advance(TRACK_IDLE_MS)
@@ -381,7 +400,8 @@ class TrackSinkTest {
             audio()
             clock.advance(FRAME_MS.toLong())
         }
-        assertEquals(listOf("focus", "unfocus"), events.filter { it != "discard" }, "one request per burst, and no track")
+        val held = events.filter { it != "discard" }
+        assertEquals(listOf("focus", "prepare", "close", "unfocus"), held, "one request per burst, and no track started")
         assertEquals(0, queued)
         assertEquals(TrackSink.State.FAILED, sink.state)
         clock.advance(TRACK_IDLE_MS)
@@ -425,7 +445,7 @@ class TrackSinkTest {
         assertEquals(TrackSink.State.ACTIVE, sink.state)
         sink.onWriteFailed(tracks)
         assertEquals(TrackSink.State.FAILED, sink.state)
-        assertEquals(listOf("focus", "open", "close", "unfocus", "discard"), events)
+        assertEquals(listOf("focus", "prepare", "open", "close", "unfocus", "discard"), events)
         assertEquals(1, Log.lines.count { it.startsWith("W/ODVoice: the playback track stopped taking audio") })
         sink.onWriteFailed(tracks)
         assertEquals(1, warnings())
@@ -479,7 +499,7 @@ class TrackSinkTest {
         sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) // already playing there
         assertEquals("retarget", events.last())
         sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
-        assertEquals(listOf("close", "unfocus", "focus"), events.takeLast(3), "the mix still holds audio")
+        assertEquals(listOf("close", "unfocus", "focus", "prepare"), events.takeLast(4), "the mix still holds audio")
         clock.runUntilIdle()
         assertEquals(TrackSink.State.ACTIVE, sink.state)
         routed = AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
