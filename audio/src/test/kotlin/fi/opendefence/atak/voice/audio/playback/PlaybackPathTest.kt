@@ -212,6 +212,23 @@ class PlaybackPathTest {
     }
 
     @Test
+    fun `after a stall the trim catches playout up with live, with no underrun`() {
+        val rig = PlaybackRig()
+        // 100 packets, of which the network holds the 30th to the 70th back 800 ms and then hands them over at once.
+        val released = 70 * FRAME_MS.toLong()
+        for (i in 0 until 100) {
+            rig.later(if (i in 30 until 70) released else i * FRAME_MS.toLong()) { rig.playback.play(1, byteArrayOf(1), false) }
+        }
+        rig.later(99 * FRAME_MS.toLong()) { rig.playback.play(1, ByteArray(0), true) }
+        rig.run(99 * FRAME_MS + 300L)
+        val played = rig.track.voice
+        rig.run(1_000)
+        assertEquals(played, rig.track.voice, "300 ms after the last packet nothing is left to play")
+        assertTrue(played < 100 * FRAME_SAMPLES, "the backlog went")
+        assertEquals(0, rig.track.allUnderruns)
+    }
+
+    @Test
     fun `a 150 ms tone on a fresh track plays whole before the track goes`() {
         val rig = PlaybackRig()
         val done = mutableListOf<Boolean>()

@@ -6,6 +6,7 @@ import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -636,7 +637,7 @@ class AudioPlaybackTest {
                     val cancel: () -> Unit = { future.cancel(false) }
                     cancel
                 },
-                trackOpen = { true },
+                trackOpen = { false }, // so no trim drops a sample the writer fell behind on
                 demand = {},
             )
         val taken = AtomicLong()
@@ -682,6 +683,46 @@ class AudioPlaybackTest {
         val kept = SPEAKER_BACKLOG_SAMPLES / FRAME_SAMPLES
         assertEquals(kept - 128, heard.count { it == 1000 } / 2, "the oldest frames, all of level 1, went")
         assertEquals(128, heard.count { it == 2000 } / 2)
+    }
+
+    @Test
+    fun `a playing speaker more than the cushion and TRIM_ABOVE_MS behind drops its oldest audio down to the cushion`() {
+        trackOpen = true
+        packets(3)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(1000, 1000), List(2) { pull() })
+        val keep = CUSHION_START_MS * SAMPLE_RATE_HZ / 1000
+        val bound = keep + TRIM_ABOVE_MS * SAMPLE_RATE_HZ / 1000
+        packets((bound - 2 * FRAME_SAMPLES) / FRAME_SAMPLES, level = 3) // a stall's packets, all at once
+        scheduler.runUntilIdle()
+        assertEquals(bound, playback.queued(), "at the bound: nothing dropped yet")
+        packets(1, level = 3)
+        scheduler.runUntilIdle()
+        assertEquals(keep, playback.queued(), "down to the cushion, the newest audio kept")
+        playback.pull(out)
+        assertEquals(1000, out[0].toInt(), "the cut fades from the audio that would have played next")
+        assertTrue(out.take(240).zipWithNext().all { (a, b) -> b >= a }, "a 5 ms ramp, no step")
+        assertTrue(out.drop(240).all { it.toInt() == 3000 })
+    }
+
+    @Test
+    fun `audio that came before the track played is never trimmed, and a speaker that ran empty is trimmed again`() {
+        packets(20) // 400 ms while no track played: a cold start
+        scheduler.runUntilIdle()
+        trackOpen = true
+        pull()
+        packets(10, level = 2) // the speaker is far past the bound, and keeps playing behind
+        scheduler.runUntilIdle()
+        val heard = List(300) { pull() }
+        assertEquals(20 * 2 - 1, heard.count { it == 1000 }, "every cold frame")
+        assertEquals(10 * 2, heard.count { it == 2000 })
+        packets(1) // after a dry run, the speaker holds no cold audio
+        scheduler.runUntilIdle()
+        pull()
+        val keep = (CUSHION_START_MS + CUSHION_UP_MS) * SAMPLE_RATE_HZ / 1000 // the dry run grew the cushion
+        packets((keep + TRIM_ABOVE_MS * SAMPLE_RATE_HZ / 1000 - PULL_SAMPLES) / FRAME_SAMPLES + 1)
+        scheduler.runUntilIdle()
+        assertEquals(keep, playback.queued(), "trimmed")
     }
 
     @Test

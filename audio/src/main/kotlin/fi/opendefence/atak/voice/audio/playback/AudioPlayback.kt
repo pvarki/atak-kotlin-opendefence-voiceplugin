@@ -50,6 +50,12 @@ internal const val CUSHION_DOWN_MS = 2
 
 private const val SAMPLES_PER_MS = SAMPLE_RATE_HZ / 1000
 
+/** D13: a playing speaker that holds this much more than the cushion drops its oldest audio down to the cushion. */
+internal const val TRIM_ABOVE_MS = 140
+
+/** The trim's crossfade at the cut: 5 ms. */
+internal const val TRIM_FADE_SAMPLES = 5 * SAMPLES_PER_MS
+
 /**
  * Incoming voice and tones, from Opus packets to the mix the writer pulls (Playout).
  *
@@ -82,10 +88,16 @@ private const val SAMPLES_PER_MS = SAMPLE_RATE_HZ / 1000
  * burst begins with the first audio from then on, as that packet's decode may put out none, and that is when the burst
  * before it counts as played out.
  *
+ * D13's trim is the backstop that catches a speaker up after a stall: one that plays and holds more than the cushion
+ * and [TRIM_ABOVE_MS] drops its oldest audio down to the cushion, cross-fading the cut over [TRIM_FADE_SAMPLES]. Audio
+ * that came while no track played (a cold start, a reopen) is never trimmed: a speaker that holds any is left alone
+ * until its queue has run empty, so a cold burst loses no words.
+ *
  * Timing (M2, [Timing]): each packet's arrival and decode; a speaker's start, logged between the pull that mixed it
  * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the cushion in
- * ms; and a playing speaker that ran dry before its burst ended, logged when the burst's next audio comes. No line
- * names the speaker: its session number, with Murmur's session-to-name map, would tell who talked when.
+ * ms; a playing speaker that ran dry before its burst ended, logged when the burst's next audio comes; and each trim,
+ * with the ms it dropped. No line names the speaker: its session number, with Murmur's session-to-name map, would tell
+ * who talked when.
  */
 internal class AudioPlayback(
     private val newDecoder: () -> OpusDecoder,
@@ -345,26 +357,26 @@ internal class AudioPlayback(
             return false
         }
         val open = trackOpen()
-        var need = 0
-        var resumed =
+        val need = synchronized(lock) { if (s.fits(pcm.size)) 0 else s.queued + pcm.size }
+        val bigger = if (need > 0) ShortArray(maxOf(need, 2 * s.ring.size).coerceAtMost(SPEAKER_BACKLOG_SAMPLES)) else null
+        var cut = 0
+        val resumed =
             synchronized(lock) {
-                if (s.fits(pcm.size)) {
-                    add(s, pcm, last, open, t)
-                } else {
-                    need = s.queued + pcm.size
-                    false
-                }
+                bigger?.let { s.moveTo(it) }
+                add(s, pcm, last, open, t).also { cut = trim(s) }
             }
-        if (need > 0) {
-            val bigger = ShortArray(maxOf(need, 2 * s.ring.size).coerceAtMost(SPEAKER_BACKLOG_SAMPLES))
-            resumed =
-                synchronized(lock) {
-                    s.moveTo(bigger)
-                    add(s, pcm, last, open, t)
-                }
-        }
         if (resumed) Timing.event("rx.dry")
+        if (cut > 0) Timing.event("rx.trim ms=%d", (cut / SAMPLES_PER_MS).toLong())
         return true
+    }
+
+    /** Under [lock]: D13's trim of [s] (see the class); returns the samples it dropped. */
+    private fun trim(s: Speaker): Int {
+        val keep = cushionMs * SAMPLES_PER_MS
+        if (!s.playing || s.cold || s.queued <= keep + TRIM_ABOVE_MS * SAMPLES_PER_MS) return 0
+        val cut = s.queued - keep
+        s.skip(cut)
+        return cut
     }
 
     /**
@@ -537,6 +549,18 @@ internal class AudioPlayback(
             head = at
             queued -= n
             return n
+        }
+
+        /** Drops the oldest [n] samples, the [TRIM_FADE_SAMPLES] that would have played next fading into the kept. */
+        fun skip(n: Int) {
+            val to = (head + n) % ring.size
+            for (i in 0 until TRIM_FADE_SAMPLES) {
+                val gone = ring[(head + i) % ring.size]
+                val k = (to + i) % ring.size
+                ring[k] = ((gone * (TRIM_FADE_SAMPLES - i) + ring[k] * i) / TRIM_FADE_SAMPLES).toShort()
+            }
+            head = to
+            queued -= n
         }
 
         fun moveTo(bigger: ShortArray) {

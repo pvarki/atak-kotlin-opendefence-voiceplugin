@@ -17,8 +17,8 @@ import kotlin.test.assertTrue
 
 /**
  * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
- * start with whether the track was open already and the link's cushion, a dry run mid-burst, and a track over SCO's
- * silent pad, which tells where its voice starts. They change nothing that is played.
+ * start with whether the track was open already and the link's cushion, a dry run mid-burst, a trim, and a track over
+ * SCO's silent pad, which tells where its voice starts. They change nothing that is played.
  */
 class PlaybackTimingTest {
     @BeforeTest
@@ -115,6 +115,19 @@ class PlaybackTimingTest {
             listOf(0, 1, 1, 0).mapIndexed { i, warm -> "rx.mix warm=$warm cushion=${CUSHION_START_MS - i * CUSHION_DOWN_MS}" },
             timings().filter { it.startsWith("rx.mix") },
         )
+    }
+
+    @Test
+    fun `a trim logs the ms it dropped`() {
+        Timing.on = true
+        val scheduler = ManualScheduler()
+        val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { true }, {})
+        repeat(3) { playback.play(1, byteArrayOf(1), false) }
+        scheduler.runUntilIdle()
+        playback.pull(ShortArray(PULL_SAMPLES)) // it plays, 50 ms left
+        repeat(9) { playback.play(1, byteArrayOf(1), false) } // 50 + 160 ms: past 60 + 140 at the 8th
+        scheduler.runUntilIdle()
+        assertEquals(listOf("rx.trim ms=150"), timings().filter { it.startsWith("rx.trim") }, "210 ms down to 60")
     }
 
     @Test
