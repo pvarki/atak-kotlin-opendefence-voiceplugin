@@ -100,7 +100,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - takdev 3.5.3 blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x patches, which run
   on JDK 17 to 24 only.
 - No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,
-  capture and playback threads (plan §11.3).
+  capture and playback threads (plan §11.3). `odvoice-audio`, `odvoice-capture` and `odvoice-play` run at
+  `THREAD_PRIORITY_URGENT_AUDIO`: each blocks between turns, a turn waits only with a bound, and nothing re-posts
+  itself without a delay except the mixer's catch-up, bounded by `MAX_LAG_MS`.
 - Gradle never verifies `files()`, `fileTree()` or `apply(from)`; the fences refuse them, apart from takdev's
   hash-checked jar.
 - Use `object :`, never SAM lambdas, in ATAK callbacks. Never add `proguard-android-optimize.txt`.

@@ -15,6 +15,7 @@ import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
@@ -263,6 +264,7 @@ internal class AudioCapture(
             return
         }
         Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             if (r.loop.pump(r::read) { reopen(r) }) teardown(r)
         }, THREAD).start()
     }

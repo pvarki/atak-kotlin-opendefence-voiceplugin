@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.Process
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
@@ -52,6 +53,7 @@ import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
 import java.io.File
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 
 private const val CHANNEL_ID = "odvoice"
@@ -69,7 +71,9 @@ private const val AUDIT_MARK_FILE = "audit-mark"
  *
  * Threads: odvoice-audio (a single-thread scheduler) owns transmit, the dispatcher, the router, the SCO link, audio
  * focus, the PTT scanner and reader; odvoice-play (a HandlerThread) owns playback and its track; binder threads
- * only check and post.
+ * only check and post. odvoice-audio, odvoice-play and the capture thread run at THREAD_PRIORITY_URGENT_AUDIO, as
+ * WebRTC's and Humla's audio threads do, so each blocks between turns, on its delay queue, its Looper or its read:
+ * a turn waits only with a bound, and only the mixer, catching up at most MAX_LAG_MS, re-posts itself without a delay.
  *
  * Binds: only the plugin's one intent, [plantIntent], gets the binder, and only its unbind ends the attach. The
  * platform calls onBind and onUnbind once per filter-equal bind intent, not once per service, so any app could
@@ -117,14 +121,21 @@ class VoiceService : Service() {
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.voice_channel_name), NotificationManager.IMPORTANCE_LOW),
         )
+        val urgent =
+            ThreadFactory { task ->
+                Thread({
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                    task.run()
+                }, "odvoice-audio")
+            }
         // After shutdown, work is discarded rather than refused: a late platform callback (focus, devices, SCO) that
         // posts here must not throw on the platform's thread.
         audio =
-            ScheduledThreadPoolExecutor(1, { Thread(it, "odvoice-audio") }, ThreadPoolExecutor.DiscardPolicy()).apply {
+            ScheduledThreadPoolExecutor(1, urgent, ThreadPoolExecutor.DiscardPolicy()).apply {
                 executeExistingDelayedTasksAfterShutdownPolicy = false // no timer outlives onDestroy
                 removeOnCancelPolicy = true
             }
-        playThread = HandlerThread("odvoice-play").apply { start() }
+        playThread = HandlerThread("odvoice-play", Process.THREAD_PRIORITY_URGENT_AUDIO).apply { start() }
         playHandler = Handler(playThread.looper)
         val playSchedule = { delayMs: Long, task: Runnable ->
             playHandler.postDelayed(task, delayMs)
