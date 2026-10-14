@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.tx
 
-import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
@@ -11,9 +10,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-
-/** Frames held back as the release tail before any goes out. */
-private val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
 
 /** Transmit with the tones off, the plugin's default: no tone ever plays, and no audio waits for one. */
 class TxTonesOffTest {
@@ -31,8 +27,8 @@ class TxTonesOffTest {
         press()
         assertEquals(TxController.State.TALKING, tx.state)
         assertEquals(listOf(PTT_PERMIT, PTT_TALKING), rig.ptt)
-        rig.feedMany(TAIL_FRAMES + 2)
-        assertEquals(2, rig.voiceFrames, "every frame past the release tail goes out: no tone gate")
+        rig.feedMany(2)
+        assertEquals(2, rig.voiceFrames, "every frame goes out: no tone gate")
         assertTrue(rig.tones.isEmpty())
     }
 
@@ -48,7 +44,7 @@ class TxTonesOffTest {
     @Test
     fun `an abort mid-burst ends at IDLE at once, with the terminator and no tone`() {
         press()
-        rig.feedMany(TAIL_FRAMES + 2)
+        rig.feedMany(2)
         tx.abort(withTone = true) // the cap, can-talk lost, a capture fault
         assertEquals(listOf(PTT_DENIED, PTT_IDLE), rig.ptt.takeLast(2))
         assertEquals(1, rig.terminators)
@@ -62,7 +58,7 @@ class TxTonesOffTest {
         tx.warn()
         assertEquals(TxController.State.WARNING, tx.state)
         assertEquals(PTT_TIMEOUT_WARNING, rig.ptt.last())
-        rig.feedMany(TAIL_FRAMES + 2)
+        rig.feedMany(2)
         assertEquals(2, rig.voiceFrames)
         assertTrue(rig.tones.isEmpty())
     }

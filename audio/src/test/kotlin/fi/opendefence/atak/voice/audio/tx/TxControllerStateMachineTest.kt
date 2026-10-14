@@ -8,6 +8,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
@@ -57,7 +59,7 @@ class TxControllerStateMachineTest {
         repeat(10) { rig.feed(burst = oldBurst) }
         assertEquals(before, rig.delivered.size, "no frame of the stopped burst is encoded")
         val fresh = rig.feedMany(4)
-        assertTrue(rig.delivered.last() === fresh.first(), "the new burst's frames flow")
+        assertTrue(rig.delivered.last() === fresh.last(), "the new burst's frames flow")
     }
 
     @Test
@@ -136,7 +138,7 @@ class TxControllerStateMachineTest {
         assertTrue(rig.delivered.isEmpty(), "capture delivers nothing before the second tone ends")
         rig.toneDone(second)
         rig.scheduler.advance(rig.gateMs())
-        rig.feedMany(4)
+        rig.feed()
         assertEquals(1, rig.delivered.size, "frames flow once the second tone ended")
     }
 
@@ -936,8 +938,24 @@ class TxControllerStateMachineTest {
     }
 
     @Test
-    fun `talking holds back TAIL_MS and the release drops it before the terminator`() {
-        rig.talk()
+    fun `a burst the screen or the key began sends each frame as it is captured, and the release drops none`() {
+        for (input in listOf(INPUT_SCREEN, INPUT_KEY)) {
+            val r = TxRig()
+            r.talk(input)
+            repeat(5) {
+                val f = r.feed()
+                assertEquals(it + 1, r.voiceFrames, "$input: a frame goes out as it is captured")
+                assertTrue(r.delivered.last() === f, input)
+            }
+            r.tx.stop()
+            assertEquals(5, r.voiceFrames, "$input: nothing was held back")
+            assertEquals(1, r.terminators)
+        }
+    }
+
+    @Test
+    fun `a burst the BLE button began holds back TAIL_MS, and the release drops it before the terminator`() {
+        rig.talk(INPUT_GATT)
         val frames = rig.feedMany(3)
         assertTrue(rig.emitted.isEmpty(), "TAIL_MS (three frames) is held back")
         rig.feed()
@@ -955,6 +973,17 @@ class TxControllerStateMachineTest {
             "deliver(empty, last = true)",
         )
         assertEquals(listOf(PTT_PERMIT, PTT_TALKING, PTT_IDLE), rig.ptt)
+    }
+
+    @Test
+    fun `the release tail is the burst's own, so a screen burst after a BLE burst holds nothing back`() {
+        rig.talk(INPUT_GATT)
+        rig.feedMany(4)
+        tx.stop()
+        rig.scheduler.advance(REFRACTORY_COLD_MS)
+        rig.talk(INPUT_SCREEN)
+        val f = rig.feed()
+        assertTrue(rig.delivered.last() === f, "the screen burst's frame goes out as it is captured")
     }
 
     @Test

@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.tx
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.timings
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -34,17 +35,18 @@ class TxTimingTest {
         val emitted = rig.emitted.map { it.first.toList() to it.second }
     }
 
-    // A press, frames, the warning (whose tone closes the gate when tones are on), frames, then the release.
+    // A press of [input], frames, the warning (whose tone closes the gate when tones are on), frames, then the release.
     private fun burst(
         timing: Boolean,
         tones: Boolean,
+        input: String = INPUT_SCREEN,
     ): Burst {
         Timing.on = timing
         val rig = TxRig().also { it.tx.tones = tones }
         if (tones) {
-            rig.talk()
+            rig.talk(input)
         } else {
-            assertTrue(rig.tx.start())
+            assertTrue(rig.tx.start(input))
             rig.feed(level = 1_000)
         }
         val fed = rig.feedMany(8).toMutableList()
@@ -62,22 +64,29 @@ class TxTimingTest {
     @Test
     fun `the timing hooks never change the frames delivered, the packets emitted or their order`() {
         for (tones in listOf(false, true)) {
-            val timed = burst(timing = true, tones = tones)
-            val plain = burst(timing = false, tones = tones)
-            assertTrue(timed.delivered.isNotEmpty())
-            assertEquals(plain.delivered, timed.delivered, "tones=$tones")
-            assertEquals(plain.emitted, timed.emitted, "tones=$tones")
+            for (input in listOf(INPUT_SCREEN, INPUT_GATT)) {
+                val timed = burst(timing = true, tones = tones, input)
+                val plain = burst(timing = false, tones = tones, input)
+                assertTrue(timed.delivered.isNotEmpty())
+                assertEquals(plain.delivered, timed.delivered, "tones=$tones $input")
+                assertEquals(plain.emitted, timed.emitted, "tones=$tones $input")
+            }
         }
     }
 
     @Test
     fun `each emit names the capture index of the frame it encodes, across the warning tone's gap`() {
-        val b = burst(timing = true, tones = true)
-        val expected = b.rig.delivered.map { d -> b.fed.indexOfFirst { it === d } + 1L }
-        assertEquals(listOf<Long>(1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15), expected, "frames 9 to 12 fell under the warning tone")
-        val emits = timings().filter { it.startsWith("tx.emit ") }
-        assertEquals(expected + -1L, emits.map { Regex("f=(-?\\d+)").find(it)!!.groupValues[1].toLong() }, "then the terminator")
-        assertTrue(emits.all { Regex("tx.emit b=1 f=-?\\d+ enc=\\d+ out=1").matches(it) }, "$emits")
+        // Frames 9 to 12 fall under the warning tone; the BLE button's tail holds three back and drops them at the release.
+        val frames = mapOf(INPUT_SCREEN to (1L..8L) + (13L..18L), INPUT_GATT to (1L..8L) + (13L..15L))
+        for ((input, indices) in frames) {
+            Log.lines.clear()
+            val b = burst(timing = true, tones = true, input)
+            val expected = b.rig.delivered.map { d -> b.fed.indexOfFirst { it === d } + 1L }
+            assertEquals(indices, expected, input)
+            val emits = timings().filter { it.startsWith("tx.emit ") }
+            assertEquals(expected + -1L, emits.map { Regex("f=(-?\\d+)").find(it)!!.groupValues[1].toLong() }, "then the terminator")
+            assertTrue(emits.all { Regex("tx.emit b=1 f=-?\\d+ enc=\\d+ out=1").matches(it) }, "$emits")
+        }
     }
 
     @Test
@@ -96,7 +105,7 @@ class TxTimingTest {
         assertTrue(rig.tx.start())
         rig.feed(level = 1_000)
         rig.encoders.single().throwNext = true // a fresh encoder takes the next frame
-        rig.feedMany(5)
+        rig.feedMany(2)
         val emits = timings().filter { it.startsWith("tx.emit ") }.map { it.replace(Regex(" enc=\\d+"), "") }
         assertEquals(listOf("tx.emit b=1 f=1 out=0", "tx.emit b=1 f=2 out=1"), emits)
         assertEquals(1, rig.voiceFrames)

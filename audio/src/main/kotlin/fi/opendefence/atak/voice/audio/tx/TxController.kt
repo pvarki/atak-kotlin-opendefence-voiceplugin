@@ -22,7 +22,11 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
-/** The PCM held back while talking: the release click lands in it, and it is dropped at the release. */
+/**
+ * The PCM held back while talking on a burst the BLE button ([INPUT_GATT]) began: its release click lands in it, and
+ * it is dropped at the release. Only that button clicks by XVoice's data, so any other input's frames go out as soon
+ * as they are encoded (VOICE-ROADMAP M3; M10's click check decides the key's).
+ */
 internal const val TAIL_MS = 60L
 
 /** A press this soon after the last stop is ignored while SCO is up (warm), and [REFRACTORY_COLD_MS] otherwise. */
@@ -187,6 +191,7 @@ internal class TxController(
     private val held = ArrayDeque<ShortArray>()
     private val heldIndex = ArrayDeque<Long>() // with timing only, as it boxes: each held frame's capture index
     private var heldSamples = 0
+    private var tailSamples = 0 // TAIL_SAMPLES on a burst the BLE button began, 0 otherwise
     private var primeFrames = 0
     private var primeLiveFrames = 0
 
@@ -196,8 +201,11 @@ internal class TxController(
         scoLink.addStateListener(scoListener)
     }
 
-    /** A press. True when it began a burst; false when it was denied or ignored, or a burst is still ending. */
-    fun start(): Boolean {
+    /**
+     * A press of [input], the burst's first. True when it began a burst; false when it was denied or ignored, or a
+     * burst is still ending.
+     */
+    fun start(input: String): Boolean {
         if (state != State.IDLE) {
             Log.i(TAG, "press while $state: ignored")
             return false
@@ -209,6 +217,7 @@ internal class TxController(
         }
         burst++
         captured = 0L
+        tailSamples = if (input == INPUT_GATT) TAIL_SAMPLES else 0
         Timing.event("tx.start b=%d", burst.toLong())
         if (!foreground) ensureForeground()
         if (!canTalk || !foreground) {
@@ -484,7 +493,7 @@ internal class TxController(
         held.addLast(pcm)
         if (timed) heldIndex.addLast(captured - 1)
         heldSamples += pcm.size
-        while (heldSamples > TAIL_SAMPLES) {
+        while (heldSamples > tailSamples) {
             val oldest = held.removeFirst()
             heldSamples -= oldest.size
             deliver(oldest, last = false, if (timed) heldIndex.removeFirst() else -1)

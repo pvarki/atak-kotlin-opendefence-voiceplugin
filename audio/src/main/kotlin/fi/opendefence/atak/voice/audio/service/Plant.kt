@@ -13,6 +13,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
+import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
 import java.security.MessageDigest
@@ -22,9 +23,6 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** At most one WARNING this often for refused input ids, addresses and play packets, and failed listener calls (§11.6). */
 internal const val REFUSED_WARN_EVERY_MS = 10_000L
-
-/** The BLE PTT's input id (plan §11.2): the APK's own, so the binder, which takes only screen and key, never sends it. */
-internal const val INPUT_GATT = "gatt"
 
 /** An arm token's length: 128 random bits, new for every attach. */
 private const val ARM_TOKEN_BYTES = 16

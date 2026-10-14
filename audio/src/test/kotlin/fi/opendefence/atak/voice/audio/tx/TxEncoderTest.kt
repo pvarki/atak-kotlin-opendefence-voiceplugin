@@ -132,6 +132,19 @@ class TxEncoderTest {
         assertEquals(listOf(terminator), rig.out())
     }
 
+    @Test
+    fun `a release while the BLE button's tail still holds every frame sends the terminator alone`() {
+        val rig =
+            TxRig().also {
+                it.tx.tones = false
+                it.encoderTail = TAIL
+            }
+        assertTrue(rig.tx.start(INPUT_GATT))
+        rig.feedMany(2)
+        rig.tx.stop()
+        assertEquals(listOf(terminator), rig.out())
+    }
+
     // ---- One fresh encoder per burst, built ahead of the press ----
 
     @Test

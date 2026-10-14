@@ -13,12 +13,14 @@ import kotlin.test.assertEquals
 class PttDispatcherTest {
     private val scheduler = ManualScheduler()
     private val calls = mutableListOf<String>()
+    private val starts = mutableListOf<String>() // the input each start was for
     private var startAccepted = true
     private val dispatcher =
         PttDispatcher(
             scheduler = scheduler,
             start = {
                 calls += "start"
+                starts += it
                 startAccepted
             },
             stop = { calls += "stop" },
@@ -44,6 +46,16 @@ class PttDispatcherTest {
         assertEquals(listOf("start"), calls, "releasing one input does not release the other")
         dispatcher.up(KEY)
         assertEquals(listOf("start", "stop"), calls)
+    }
+
+    @Test
+    fun `transmit is told the input that began the burst, never one that joined it`() {
+        dispatcher.down(KEY)
+        dispatcher.down(GATT)
+        dispatcher.up(KEY)
+        dispatcher.up(GATT)
+        dispatcher.down(GATT)
+        assertEquals(listOf(KEY, GATT), starts)
     }
 
     @Test

@@ -8,6 +8,7 @@ import fi.opendefence.atak.voice.audio.codec.OpusEncoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.focus.AudioController
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.playback.PREROLL_SAMPLES
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import kotlin.test.assertEquals
@@ -96,6 +97,9 @@ internal class FakeEncoder(
 
     private fun out(): List<ByteArray> = held.toList().also { held.clear() }
 }
+
+/** A press of the screen button, the input most cases press: no release tail. */
+internal fun TxController.start() = start(INPUT_SCREEN)
 
 /** One tone request: what, under which id, and whether its cancel handle ran. */
 internal class ToneCall(
@@ -238,9 +242,12 @@ internal class TxRig(
         scheduler.advance(READINESS_MS)
     }
 
-    /** A press on a ready route through to TALKING with the tone's tail behind it: frames are delivered from here. */
-    fun talk() {
-        assertTrue(tx.start())
+    /**
+     * A press of [input] on a ready route through to TALKING with the tone's tail behind it: frames are delivered from
+     * here.
+     */
+    fun talk(input: String = INPUT_SCREEN) {
+        assertTrue(tx.start(input))
         feed(level = 1_000) // speech level: priming completes on the first frame
         assertEquals(TxController.State.PERMIT, tx.state)
         scheduler.advance(TptToneGenerator.durationMs(TptTone.PERMIT))

@@ -35,7 +35,7 @@ class TxControllerSmokeTest {
         rig.tx.stop()
         assertEquals(listOf(PTT_PERMIT, PTT_TALKING, PTT_IDLE), rig.ptt)
         assertEquals(listOf(TptTone.PERMIT), rig.tones.map { it.tone })
-        assertEquals(7, rig.voiceFrames, "ten frames less the three held back at the release")
+        assertEquals(10, rig.voiceFrames, "every frame: the screen button holds none back")
         assertTrue(rig.delivered.indices.all { rig.delivered[it] === frames[it] }, "in capture order")
         assertEquals(
             listOf(false),
@@ -63,7 +63,7 @@ class TxControllerSmokeTest {
         rig.scheduler.advance(rig.gateMs())
         rig.feedMany(8)
         rig.tx.stop()
-        assertEquals(5, rig.voiceFrames)
+        assertEquals(8, rig.voiceFrames)
         assertEquals(1, rig.terminators)
         rig.assertIdleAndReleased()
     }

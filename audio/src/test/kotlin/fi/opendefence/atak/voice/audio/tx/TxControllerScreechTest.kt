@@ -46,7 +46,7 @@ class TxControllerScreechTest {
     fun `an encoder that throws is closed and replaced, and the next frame encodes on the fresh one`() {
         val rig = TxRig()
         rig.talk()
-        rig.feedMany(4) // the fourth frame pushes the first out
+        rig.feed()
         val broken = rig.encoders.single()
         assertEquals(1, broken.inputs.size)
         broken.throwNext = true
@@ -57,7 +57,7 @@ class TxControllerScreechTest {
         val next = rig.feed()
         val fresh = rig.encoders.last()
         assertEquals(1, fresh.inputs.size, "the next frame encodes on the fresh encoder")
-        assertTrue(fresh.inputs.single() !== next, "frames still leave in order, behind the held tail")
+        assertTrue(fresh.inputs.single() === next, "the frame captured after the failure")
         assertEquals(2, rig.voiceFrames)
         assertEquals(TxController.State.TALKING, rig.tx.state)
     }
@@ -67,7 +67,7 @@ class TxControllerScreechTest {
         val rig = TxRig()
         rig.encodersThrow = true
         rig.talk()
-        rig.feedMany(3 + 10) // the held tail, then ten frames to encode
+        rig.feedMany(10)
         assertEquals(ENCODE_FAILURES_MAX, rig.encoders.size, "one encoder per failure, never one per frame")
         assertTrue(rig.encoders.all { it.closed })
         assertEquals(TxController.State.DENYING, rig.tx.state)

@@ -14,6 +14,9 @@ internal const val TX_CAP_MS = 30_000L
 /** The warning tone plays this long before the cap. */
 internal const val WARN_LEAD_MS = 5_000L
 
+/** The BLE PTT's input id (plan §11.2): the APK's own, so the binder, which takes only screen and key, never sends it. */
+internal const val INPUT_GATT = "gatt"
+
 /**
  * Every PTT input reaches transmit through here: the binder's screen and key ids, and later the APK's own inputs
  * (the BLE id). Input ids are opaque strings that carry no flags.
@@ -27,13 +30,13 @@ internal const val WARN_LEAD_MS = 5_000L
  *   cannot start transmit again.
  *
  * Transmit is reached through functions so that the dispatcher holds no reference to the controller's other
- * calls: [start] begins a burst and says whether one began (false while it is refused, ignored or still ending),
- * [stop] ends it, [warn] plays the warning, [cap] aborts with the deny tone. Every call, and every timer, runs on the
- * audio thread, which [scheduler] is.
+ * calls: [start] begins a burst for the id that went down first and says whether one began (false while it is
+ * refused, ignored or still ending), [stop] ends it, [warn] plays the warning, [cap] aborts with the deny tone. Every
+ * call, and every timer, runs on the audio thread, which [scheduler] is.
  */
 internal class PttDispatcher(
     private val scheduler: ScheduledExecutorService,
-    private val start: () -> Boolean,
+    private val start: (inputId: String) -> Boolean,
     private val stop: () -> Unit,
     private val warn: () -> Unit,
     private val cap: () -> Unit,
@@ -48,7 +51,7 @@ internal class PttDispatcher(
         if (inputId in lockedOut || inputId in held) return
         val first = held.isEmpty()
         held += inputId
-        if (first && start()) arm()
+        if (first && start(inputId)) arm()
     }
 
     /** [inputId] went up. Transmit stops once no id is held; an up also ends that id's lock-out. */
