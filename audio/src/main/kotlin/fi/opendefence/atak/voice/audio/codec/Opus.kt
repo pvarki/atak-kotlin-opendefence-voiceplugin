@@ -20,8 +20,17 @@ internal const val OPUS_BITRATE = 32_000
  * the transmit tests use (plan §11.8).
  */
 internal interface OpusEncoder {
-    /** Encodes one [FRAME_SAMPLES] frame. Returns the next packet, or null while the codec still holds its output. */
-    fun encode(pcm: ShortArray): ByteArray?
+    /**
+     * Encodes one [FRAME_SAMPLES] frame. Returns every packet the codec has ready, oldest first: this frame's, after
+     * any an earlier call could not wait for. Empty while the codec still holds its output.
+     */
+    fun encode(pcm: ShortArray): List<ByteArray>
+
+    /**
+     * Ends the stream: one more packet carrying the audio the codec still holds back, after any still due; none for
+     * an encoder never given a frame. Only close may follow.
+     */
+    fun finish(): List<ByteArray>
 
     /** Releases the codec. The encoder is unusable afterwards. */
     fun close()

@@ -13,7 +13,7 @@ import java.nio.ByteOrder
 
 private const val MIME = MediaFormat.MIMETYPE_AUDIO_OPUS
 
-/** How long encode and decode wait for an input buffer and for the first output buffer. */
+/** How long encode and decode wait for an input buffer, and for output. */
 private const val CODEC_WAIT_US = 10_000L
 
 private const val FRAME_US = FRAME_MS * 1_000L
@@ -24,16 +24,16 @@ internal const val PRE_SKIP_SAMPLES = 312
 /** RFC 7845 §4.6: the recommended seek pre-roll. */
 internal const val SEEK_PRE_ROLL_NS = 80_000_000L
 
-/** Packets the encoder may hold for later calls; more means the codec emits faster than it is fed. */
-private const val READY_MAX = 8
-
 /**
  * 48 kHz mono, [FRAME_MS] frames, [OPUS_BITRATE] at a constant bitrate, so every packet is the same size and packet
  * sizes on the wire do not follow the speech (RFC 6562 §3). A codec that cannot hold a constant bitrate is refused
  * with IllegalStateException, which denies the burst. Packets are raw Opus, one per frame, as Mumble's legacy
- * voice packet carries them; the codec's configuration output is skipped. [outputWaitUs] is how long one call
- * waits for a packet: when none arrives in time, encode returns null and the packet comes out of a later call.
- * Throws IllegalStateException when the codec takes no input, which only a stalled codec does.
+ * voice packet carries them. A call waits up to [outputWaitUs] in all until the codec has put out a packet for every
+ * frame given so far, then returns every packet it has: one too late for its own call comes out of the next. The
+ * codec's configuration output is skipped and never ends the wait. [finish] pushes libopus's last [PRE_SKIP_SAMPLES]
+ * samples out with one frame of silence, in one more packet, on every Android version (END_OF_STREAM drains them on
+ * some only); an encoder never given a frame returns none. Throws IllegalStateException when the codec takes no
+ * input, which only a stalled codec does.
  */
 internal class MediaCodecOpusEncoder(
     private val outputWaitUs: Long = CODEC_WAIT_US,
@@ -53,10 +53,11 @@ internal class MediaCodecOpusEncoder(
             startOrRelease(format, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
     private val info = MediaCodec.BufferInfo()
-    private val ready = ArrayDeque<ByteArray>()
     private var ptsUs = 0L
+    private var frames = 0L // given to the codec
+    private var packets = 0L // put out by it
 
-    override fun encode(pcm: ShortArray): ByteArray? {
+    override fun encode(pcm: ShortArray): List<ByteArray> {
         require(pcm.size == FRAME_SAMPLES) { "expected $FRAME_SAMPLES samples, got ${pcm.size}" }
         val index = codec.dequeueInputBuffer(CODEC_WAIT_US)
         check(index >= 0) { "the encoder took no input" }
@@ -65,14 +66,33 @@ internal class MediaCodecOpusEncoder(
         input.order(ByteOrder.nativeOrder()).asShortBuffer().put(pcm)
         codec.queueInputBuffer(index, 0, pcm.size * Short.SIZE_BYTES, ptsUs, 0)
         ptsUs += FRAME_US
-        codec.drain(info, outputWaitUs) { out ->
-            if (ready.size == READY_MAX) ready.removeFirst()
-            ready.addLast(out.toByteArray())
-        }
-        return ready.removeFirstOrNull()
+        frames++
+        return output { packets >= frames }
     }
 
+    override fun finish(): List<ByteArray> = if (frames == 0L) emptyList() else encode(ShortArray(FRAME_SAMPLES))
+
     override fun close() = codec.stopAndRelease()
+
+    /** Every packet the codec has, oldest first, once [done] or once [outputWaitUs] has passed. */
+    private inline fun output(done: () -> Boolean): List<ByteArray> {
+        val out = ArrayList<ByteArray>(1)
+        val deadline = System.nanoTime() + outputWaitUs * 1_000
+        while (true) {
+            val waitUs = if (done()) 0L else ((deadline - System.nanoTime()) / 1_000).coerceAtLeast(0)
+            val index = codec.dequeueOutputBuffer(info, waitUs)
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return out
+            if (index < 0) continue // the output format changed: nothing to read yet
+            try {
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                    packets++
+                    out += codec.outputAt(index, info).toByteArray()
+                }
+            } finally {
+                codec.releaseOutputBuffer(index, false)
+            }
+        }
+    }
 }
 
 /**
@@ -145,17 +165,22 @@ private inline fun MediaCodec.drain(
         if (index < 0) continue // the output format changed: nothing to read yet
         waitUs = 0
         try {
-            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
-                val out = checkNotNull(getOutputBuffer(index))
-                out.position(info.offset)
-                out.limit(info.offset + info.size)
-                take(out)
-            }
+            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) take(outputAt(index, info))
         } finally {
             releaseOutputBuffer(index, false)
         }
     }
 }
+
+/** The output buffer at [index], set to the data [info] describes. */
+private fun MediaCodec.outputAt(
+    index: Int,
+    info: MediaCodec.BufferInfo,
+): ByteBuffer =
+    checkNotNull(getOutputBuffer(index)).apply {
+        position(info.offset)
+        limit(info.offset + info.size)
+    }
 
 private fun MediaCodec.stopAndRelease() {
     try {

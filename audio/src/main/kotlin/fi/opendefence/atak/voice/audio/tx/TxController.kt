@@ -117,7 +117,7 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  *
  * Timing (M2, [Timing]): the burst's start, TALKING with the encoder's creation time, and each frame given to the
  * encoder with its capture index (the burst's frames counted from 0, as capture counts them), the encode call's
- * duration and whether a packet came out and was emitted.
+ * duration and how many packets it emitted, the terminator counted with the packets ahead of it.
  */
 internal class TxController(
     private val scoLink: ScoLink,
@@ -476,8 +476,9 @@ internal class TxController(
     }
 
     /**
-     * The one place captured audio leaves transmit (plan §2.6 rule 2, §11.9). An empty frame is the terminator.
-     * [index] is the frame's capture index, -1 for the terminator.
+     * The one place captured audio leaves transmit (plan §2.6 rule 2, §11.9): every packet the encoder hands back,
+     * oldest first. The empty frame with [last] ends the stream: what the encoder still holds goes out, then the
+     * terminator, always the burst's last packet. [index] is the frame's capture index, -1 for the terminator.
      */
     private fun deliver(
         pcm: ShortArray,
@@ -485,19 +486,20 @@ internal class TxController(
         index: Long = -1,
     ) {
         val fed = System.nanoTime()
-        val opus = if (pcm.isEmpty()) EMPTY else encode(pcm)
-        Timing.event("tx.emit b=%d f=%d enc=%d out=%d", burst.toLong(), index, System.nanoTime() - fed, if (opus == null) 0 else 1)
-        if (opus == null) return
-        if (pcm.isNotEmpty()) sent = true
-        emit(opus, last)
+        val packets = if (last) finish() else encode(pcm)
+        val out = packets.size + if (last) 1L else 0L
+        Timing.event("tx.emit b=%d f=%d enc=%d out=%d", burst.toLong(), index, System.nanoTime() - fed, out)
+        if (packets.isNotEmpty()) sent = true
+        for (opus in packets) emit(opus, false)
+        if (last) emit(EMPTY, true)
     }
 
     /**
      * A codec that throws is replaced, so the next frame encodes on fresh state. The [ENCODE_FAILURES_MAX]th failure
      * in a burst, or a codec that cannot be replaced, ends the burst instead.
      */
-    private fun encode(pcm: ShortArray): ByteArray? {
-        val enc = encoder ?: return null
+    private fun encode(pcm: ShortArray): List<ByteArray> {
+        val enc = encoder ?: return emptyList()
         return try {
             enc.encode(pcm)
         } catch (e: RuntimeException) {
@@ -506,7 +508,7 @@ internal class TxController(
             if (++encodeFailures >= ENCODE_FAILURES_MAX) {
                 Log.e(TAG, "opus encode failed $encodeFailures times: ending the burst", e)
                 abortLater()
-                return null
+                return emptyList()
             }
             Log.w(TAG, "opus encode failed: a fresh encoder takes the next frame", e)
             encoder =
@@ -517,9 +519,18 @@ internal class TxController(
                     abortLater()
                     null
                 }
-            null
+            emptyList()
         }
     }
+
+    /** The end of the stream: the packets the encoder still holds. A codec that fails here loses only those. */
+    private fun finish(): List<ByteArray> =
+        try {
+            encoder?.finish().orEmpty()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "opus end of stream failed", e)
+            emptyList()
+        }
 
     /** Ends this burst with the deny tone once the frame being handled is done with. */
     private fun abortLater() {
@@ -527,7 +538,7 @@ internal class TxController(
         scheduler.execute { if (b == burst) abort(withTone = true) }
     }
 
-    /** Stops what a burst runs, for an abort: the terminator goes out only if voice did. */
+    /** Stops what a burst runs, for an abort: the end of the stream and the terminator go out only if voice did. */
     private fun windDown() {
         cancelTimer()
         cancelPendingTone()

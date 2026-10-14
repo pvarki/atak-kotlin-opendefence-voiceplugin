@@ -3,7 +3,6 @@ package fi.opendefence.atak.voice.audio.codec
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,8 +31,8 @@ class MediaCodecOpusTest {
         val encoder = MediaCodecOpusEncoder()
         val decoder = MediaCodecOpusDecoder()
         try {
-            val packets = (0 until FRAMES).mapNotNull { encoder.encode(tone(it)) }
-            assertTrue("the encoder emitted ${packets.size} of $FRAMES packets", packets.size >= FRAMES - HELD_MAX)
+            val packets = (0 until FRAMES).flatMap { encoder.encode(tone(it)) } + encoder.finish()
+            assertTrue("the encoder emitted ${packets.size} packets for $FRAMES frames", packets.size >= FRAMES)
             packets.forEach { assertTrue("a ${it.size}-byte packet", it.size in 1..MAX_OPUS_BYTES) }
             val pcm = packets.flatMap { decoder.decode(it).asList() }
             assertTrue("decoded ${pcm.size} samples", pcm.size >= (packets.size - HELD_MAX) * FRAME_SAMPLES)
@@ -56,8 +55,49 @@ class MediaCodecOpusTest {
                 List(FRAMES) { ShortArray(FRAME_SAMPLES) { random.nextInt().toShort() } }
         val encoder = MediaCodecOpusEncoder()
         try {
-            val sizes = frames.mapNotNull { encoder.encode(it)?.size }.toSet()
-            assertEquals(setOf(OPUS_BITRATE / Byte.SIZE_BITS * FRAME_MS / 1000), sizes)
+            val sizes = frames.flatMap { encoder.encode(it) }.map { it.size }.toSet()
+            assertEquals(setOf(CBR_BYTES), sizes)
+        } finally {
+            encoder.close()
+        }
+    }
+
+    @Test
+    fun everyFrameComesOutOfItsOwnCall() {
+        val encoder = MediaCodecOpusEncoder()
+        try {
+            // The configuration output comes first and must not end the first call's wait (M2: one frame late).
+            assertEquals(1, encoder.encode(tone(0)).size)
+            val packets = (1 until FRAMES).sumOf { encoder.encode(tone(it)).size }
+            assertEquals(FRAMES - 1, packets)
+        } finally {
+            encoder.close()
+        }
+    }
+
+    @Test
+    fun everyPacketTheCodecHeldComesOutOfTheNextCall() {
+        val encoder = MediaCodecOpusEncoder(outputWaitUs = 0)
+        try {
+            // No wait: the codec falls behind, then catches up while nothing takes its output.
+            val early = (0 until 3).sumOf { encoder.encode(tone(it)).size }
+            Thread.sleep(CATCH_UP_MS)
+            val late = encoder.encode(tone(3)).size
+            assertTrue("$early packets early, then $late from one call", early + late >= 3)
+        } finally {
+            encoder.close()
+        }
+    }
+
+    @Test
+    fun theEndOfTheStreamGivesTheHeldAudio() {
+        val encoder = MediaCodecOpusEncoder()
+        try {
+            val packets = (0 until FRAMES).sumOf { encoder.encode(tone(it)).size }
+            val tail = encoder.finish()
+            assertEquals(FRAMES, packets)
+            assertTrue("${tail.size} packets at the end of the stream", tail.isNotEmpty())
+            assertEquals(setOf(CBR_BYTES), tail.map { it.size }.toSet())
         } finally {
             encoder.close()
         }
@@ -87,7 +127,7 @@ class MediaCodecOpusTest {
         val encoder = MediaCodecOpusEncoder()
         val decoder = MediaCodecOpusDecoder()
         try {
-            val packets = (0 until FRAMES).mapNotNull { encoder.encode(tone(it)) }
+            val packets = (0 until FRAMES).flatMap { encoder.encode(tone(it)) }
             // More refusals than a codec has input buffers: a refused packet must never hold one.
             repeat(OVERSIZED_REPEATS) {
                 assertThrows(IllegalArgumentException::class.java) { decoder.decode(ByteArray(MAX_OPUS_BYTES + 1)) }
@@ -101,17 +141,17 @@ class MediaCodecOpusTest {
     }
 
     @Test
-    fun encodeReturnsNullWhileTheCodecHoldsItsOutput() {
+    fun aPacketTooLateForItsCallComesOutOfTheNext() {
         val encoder = MediaCodecOpusEncoder(outputWaitUs = 0)
         try {
             // No wait: the codec cannot have encoded the first frame yet, and its configuration output is skipped.
-            assertNull(encoder.encode(tone(0)))
+            assertEquals(0, encoder.encode(tone(0)).size)
             var packets = 0
             for (frame in 1 until FRAMES) {
                 Thread.sleep(FRAME_MS.toLong())
-                if (encoder.encode(tone(frame)) != null) packets++
+                packets += encoder.encode(tone(frame)).size
             }
-            assertTrue("$packets packets once the codec had time", packets >= FRAMES - 1 - HELD_MAX)
+            assertTrue("$packets packets once the codec had time", packets >= FRAMES - 1)
             assertThrows(IllegalArgumentException::class.java) { encoder.encode(ShortArray(FRAME_SAMPLES / 2)) }
         } finally {
             encoder.close()
@@ -123,6 +163,7 @@ class MediaCodecOpusTest {
         val encoder = MediaCodecOpusEncoder()
         encoder.close()
         assertThrows(IllegalStateException::class.java) { encoder.encode(tone(0)) }
+        assertTrue("never given a frame, it has nothing to end", encoder.finish().isEmpty())
         val decoder = MediaCodecOpusDecoder()
         decoder.close()
         assertThrows(IllegalStateException::class.java) { decoder.decode(ByteArray(1)) }
@@ -131,9 +172,11 @@ class MediaCodecOpusTest {
     private companion object {
         const val FRAMES = 50
         const val SEED = 7
-        const val HELD_MAX = 3 // packets a codec may still hold at the end of a stream
+        const val HELD_MAX = 3 // packets a decoder may still hold at the end of a stream
         const val TONE_HZ = 440.0
         const val TONE_AMPLITUDE = 8_000.0
+        const val CBR_BYTES = OPUS_BITRATE / Byte.SIZE_BITS * FRAME_MS / 1000
+        const val CATCH_UP_MS = 200L
         const val MAX_OPUS_BYTES = 1000 // the binder's limit (plan §2.4)
         const val OVERSIZED_PACKET = 1 shl 20
         const val OVERSIZED_REPEATS = 64

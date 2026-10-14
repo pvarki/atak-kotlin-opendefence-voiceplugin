@@ -46,28 +46,51 @@ internal class FakeAudioController : AudioController {
     override fun shutdown() = returnToIdle()
 }
 
-/** The OpusEncoder seam: one byte per frame, the frames it took kept by identity; it throws when told to. */
+/**
+ * The OpusEncoder seam: one byte per frame, its number, and the frames it took kept by identity; it throws when told
+ * to. With [holdFirst] the first frame's packet comes out with the second's, as from a codec late for its first call.
+ * [finish] hands back what is still held, then [tail]: the packets a codec puts out at the end of the stream; none
+ * from an encoder never given a frame.
+ */
 internal class FakeEncoder(
     private val throwAlways: Boolean = false,
+    private val holdFirst: Boolean = false,
+    private val tail: List<ByteArray> = emptyList(),
 ) : OpusEncoder {
     val inputs = mutableListOf<ShortArray>()
     var throwNext = false
     var closed = false
         private set
+    var finished = false
+        private set
+    private val held = mutableListOf<ByteArray>()
 
-    override fun encode(pcm: ShortArray): ByteArray {
-        check(!closed) { "encode after close" }
-        if (throwAlways || throwNext) {
-            throwNext = false
-            throw IllegalStateException("simulated codec error")
-        }
+    override fun encode(pcm: ShortArray): List<ByteArray> {
+        check(!closed && !finished) { "encode after the end of the stream" }
+        fail()
         inputs += pcm
-        return byteArrayOf(inputs.size.toByte())
+        held += byteArrayOf(inputs.size.toByte())
+        return if (holdFirst && inputs.size == 1) emptyList() else out()
+    }
+
+    override fun finish(): List<ByteArray> {
+        check(!closed && !finished) { "a second end of the stream" }
+        finished = true
+        fail()
+        return if (inputs.isEmpty()) emptyList() else out() + tail
     }
 
     override fun close() {
         closed = true
     }
+
+    private fun fail() {
+        if (!throwAlways && !throwNext) return
+        throwNext = false
+        throw IllegalStateException("simulated codec error")
+    }
+
+    private fun out(): List<ByteArray> = held.toList().also { held.clear() }
 }
 
 /** One tone request: what, under which id, and whether its cancel handle ran. */
@@ -111,6 +134,8 @@ internal class TxRig(
     val encoders = mutableListOf<FakeEncoder>()
     var encoderFails = false
     var encodersThrow = false
+    var encodersHoldFirst = false
+    var encoderTail = emptyList<ByteArray>()
     val emitted = mutableListOf<Pair<ByteArray, Boolean>>()
     val ptt = mutableListOf<Int>()
     var onEnsureForeground: () -> Unit = {}
@@ -137,7 +162,7 @@ internal class TxRig(
             },
             newEncoder = {
                 check(!encoderFails) { "simulated codec creation failure" }
-                FakeEncoder(encodersThrow).also { encoders += it }
+                FakeEncoder(encodersThrow, encodersHoldFirst, encoderTail).also { encoders += it }
             },
             emit = { opus, last -> emitted += opus to last },
             onPtt = {

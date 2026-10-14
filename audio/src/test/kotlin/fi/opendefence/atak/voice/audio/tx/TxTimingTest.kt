@@ -103,6 +103,23 @@ class TxTimingTest {
     }
 
     @Test
+    fun `out counts the packets each emit sent, the terminator with the end of the stream ahead of it`() {
+        Timing.on = true
+        val rig =
+            TxRig().also {
+                it.tx.tones = false
+                it.encodersHoldFirst = true
+                it.encoderTail = listOf(byteArrayOf(-1))
+            }
+        assertTrue(rig.tx.start())
+        rig.feed(level = 1_000)
+        while (rig.delivered.size < 2) rig.feed()
+        rig.tx.stop()
+        val emits = timings().filter { it.startsWith("tx.emit ") }.map { it.replace(Regex(" enc=\\d+"), "") }
+        assertEquals(listOf("tx.emit b=1 f=1 out=0", "tx.emit b=1 f=2 out=2", "tx.emit b=1 f=-1 out=2"), emits)
+    }
+
+    @Test
     fun `with timing off, transmit logs no timing line`() {
         assertTrue(burst(timing = false, tones = true).delivered.isNotEmpty())
         assertTrue(burst(timing = false, tones = false).delivered.isNotEmpty())
