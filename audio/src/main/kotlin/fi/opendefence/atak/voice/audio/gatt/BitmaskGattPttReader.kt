@@ -14,6 +14,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import java.util.UUID
 import java.util.concurrent.ScheduledExecutorService
 
@@ -229,10 +230,15 @@ internal class BitmaskGattPttReader(
                 characteristic: BluetoothGattCharacteristic,
             ) = notified(g, characteristic, characteristic.value?.copyOf())
 
+            // Every notification's arrival is logged for the M2 timing (Timing), before the post, so a press's edge time
+            // always comes ahead of the burst it starts.
             private fun notified(
                 g: BluetoothGatt,
                 characteristic: BluetoothGattCharacteristic,
                 value: ByteArray?,
-            ) = onAudio { if (isSubscribed(characteristic)) link.notified(g, value) }
+            ) {
+                Timing.event("tx.ble")
+                onAudio { if (isSubscribed(characteristic)) link.notified(g, value) }
+            }
         }
 }

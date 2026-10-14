@@ -19,6 +19,14 @@ object Log {
         return 0
     }
 
+    /** What [isLoggable] answers for every tag and level: true, as with `log.tag.ODVoice` set to DEBUG. */
+    @Volatile var loggable = true
+
+    @JvmStatic fun isLoggable(
+        tag: String?,
+        level: Int,
+    ): Boolean = loggable
+
     @JvmStatic fun d(
         tag: String?,
         msg: String,

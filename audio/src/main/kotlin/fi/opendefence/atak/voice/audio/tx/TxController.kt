@@ -4,6 +4,7 @@ package fi.opendefence.atak.voice.audio.tx
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.OpusEncoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
@@ -113,6 +114,10 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * burst uses the link. A press whose SCO does not come up is denied: capture would still prefer the headset's SCO
  * input, which carries no audio without the link. A repeated CONNECTED, or CONNECTING during a re-selection,
  * changes nothing; DISCONNECTED or SUSPENDED ends a burst that used the link.
+ *
+ * Timing (M2, [Timing]): the burst's start, TALKING with the encoder's creation time, and each frame given to the
+ * encoder with its capture index (the burst's frames counted from 0, as capture counts them), the encode call's
+ * duration and whether a packet came out and was emitted.
  */
 internal class TxController(
     private val scoLink: ScoLink,
@@ -165,7 +170,10 @@ internal class TxController(
     private var encodeFailures = 0
     private var sent = false // a voice frame went out in this burst
     private var gateOpen = false // the last tone can no longer be heard
+    private val timed = Timing.on // fixed for the controller's life, so held and heldIndex never fall out of step
+    private var captured = 0L // frames of this burst so far, for the timing line
     private val held = ArrayDeque<ShortArray>()
+    private val heldIndex = ArrayDeque<Long>() // with timing only, as it boxes: each held frame's capture index
     private var heldSamples = 0
     private var primeFrames = 0
     private var primeLiveFrames = 0
@@ -188,6 +196,8 @@ internal class TxController(
             return false
         }
         burst++
+        captured = 0L
+        Timing.event("tx.start b=%d", burst.toLong())
         if (!foreground) ensureForeground()
         if (!canTalk || !foreground) {
             Log.i(TAG, "press denied (canTalk=$canTalk, foreground=$foreground)")
@@ -294,6 +304,7 @@ internal class TxController(
         pcm: ShortArray,
     ) {
         if (burst != this.burst) return
+        captured++
         when (state) {
             State.PRIMING -> primeFrame(pcm)
             State.TALKING, State.WARNING -> talkFrame(pcm)
@@ -417,6 +428,7 @@ internal class TxController(
     /** TALKING; the gate opens once the permit tone's [queuedMs] and tail have played, or at once without a tone. */
     private fun talk(queuedMs: Long?) {
         encodeFailures = 0
+        val made = System.nanoTime()
         encoder =
             try {
                 newEncoder()
@@ -426,6 +438,7 @@ internal class TxController(
                 return
             }
         state = State.TALKING
+        Timing.event("tx.talking b=%d enc_new=%d", burst.toLong(), System.nanoTime() - made)
         sent = false
         if (queuedMs == null) {
             cancelTimer()
@@ -453,20 +466,28 @@ internal class TxController(
     private fun talkFrame(pcm: ShortArray) {
         if (!gateOpen) return // a tone may still be heard
         held.addLast(pcm)
+        if (timed) heldIndex.addLast(captured - 1)
         heldSamples += pcm.size
         while (heldSamples > TAIL_SAMPLES) {
             val oldest = held.removeFirst()
             heldSamples -= oldest.size
-            deliver(oldest, last = false)
+            deliver(oldest, last = false, if (timed) heldIndex.removeFirst() else -1)
         }
     }
 
-    /** The one place captured audio leaves transmit (plan §2.6 rule 2, §11.9). An empty frame is the terminator. */
+    /**
+     * The one place captured audio leaves transmit (plan §2.6 rule 2, §11.9). An empty frame is the terminator.
+     * [index] is the frame's capture index, -1 for the terminator.
+     */
     private fun deliver(
         pcm: ShortArray,
         last: Boolean,
+        index: Long = -1,
     ) {
-        val opus = if (pcm.isEmpty()) EMPTY else encode(pcm) ?: return
+        val fed = System.nanoTime()
+        val opus = if (pcm.isEmpty()) EMPTY else encode(pcm)
+        Timing.event("tx.emit b=%d f=%d enc=%d out=%d", burst.toLong(), index, System.nanoTime() - fed, if (opus == null) 0 else 1)
+        if (opus == null) return
         if (pcm.isNotEmpty()) sent = true
         emit(opus, last)
     }
@@ -639,6 +660,7 @@ internal class TxController(
 
     private fun dropHeld() {
         held.clear()
+        heldIndex.clear()
         heldSamples = 0
     }
 

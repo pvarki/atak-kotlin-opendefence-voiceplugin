@@ -11,12 +11,14 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.AudioRouting
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
@@ -216,7 +218,21 @@ internal class AudioCapture(
             }
         }
 
-        fun read(frame: ShortArray): Int = record?.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING) ?: -1
+        fun read(frame: ShortArray): Int {
+            val r = record ?: return -1
+            val n = r.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
+            if (Timing.on) {
+                // The record's latest (position, time) pair places this frame, which starts at position f x FRAME_SAMPLES.
+                val stamp = AudioTimestamp()
+                try {
+                    r.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC)
+                } catch (_: IllegalStateException) {
+                    // stop() released the record under this read, whose frame is never delivered: the stamp stays 0.
+                }
+                Timing.event("tx.cap b=%d f=%d pos=%d ts=%d", loop.burst.toLong(), loop.frames, stamp.framePosition, stamp.nanoTime)
+            }
+            return n
+        }
     }
 
     @Volatile private var run: Run? = null
@@ -294,6 +310,7 @@ internal class AudioCapture(
             fault(r, FAULT_MIC_PERMISSION)
             return null
         }
+        val building = System.nanoTime()
         val record =
             try {
                 AudioRecord
@@ -313,6 +330,7 @@ internal class AudioCapture(
                 fault(r, FAULT_CAPTURE)
                 return null
             }
+        Timing.event("tx.rec.build b=%d dur=%d", r.loop.burst.toLong(), System.nanoTime() - building)
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             Log.e(TAG, "AudioRecord did not initialise (state=${record.state})")
             record.release()
@@ -334,6 +352,7 @@ internal class AudioCapture(
             unregisterRecording(r, record)
             return false
         }
+        val starting = System.nanoTime()
         try {
             record.startRecording()
         } catch (e: IllegalStateException) {
@@ -341,6 +360,7 @@ internal class AudioCapture(
             fault(r, FAULT_CAPTURE)
             return false
         }
+        Timing.event("tx.rec.start b=%d dur=%d", r.loop.burst.toLong(), System.nanoTime() - starting)
         record.addOnRoutingChangedListener(r.routing, main)
         main.post {
             r.resetWatch(record)

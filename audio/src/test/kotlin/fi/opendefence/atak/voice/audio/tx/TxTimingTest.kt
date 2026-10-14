@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.tx
+
+import android.util.Log
+import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.timings
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Transmit's M2 timing lines (VOICE-ROADMAP M2): they change nothing about a burst, and each emit names the captured
+ * frame it encodes, across the warning tone's gap too.
+ */
+class TxTimingTest {
+    @BeforeTest
+    fun clearLog() = Log.lines.clear()
+
+    private val initial = Timing.on // JUnit makes an instance per test: each leaves the value it found
+
+    @AfterTest
+    fun restore() {
+        Timing.on = initial
+    }
+
+    /** One burst: the rig after it, and the frames fed after the priming frame, which is capture index 0. */
+    private class Burst(
+        val rig: TxRig,
+        val fed: List<ShortArray>,
+    ) {
+        val delivered = rig.delivered.map { it.toList() }
+        val emitted = rig.emitted.map { it.first.toList() to it.second }
+    }
+
+    // A press, frames, the warning (whose tone closes the gate when tones are on), frames, then the release.
+    private fun burst(
+        timing: Boolean,
+        tones: Boolean,
+    ): Burst {
+        Timing.on = timing
+        val rig = TxRig().also { it.tx.tones = tones }
+        if (tones) {
+            rig.talk()
+        } else {
+            assertTrue(rig.tx.start())
+            rig.feed(level = 1_000)
+        }
+        val fed = rig.feedMany(8).toMutableList()
+        rig.tx.warn()
+        fed += rig.feedMany(4)
+        if (tones) {
+            rig.toneDone()
+            rig.scheduler.advance(rig.gateMs())
+        }
+        fed += rig.feedMany(6)
+        rig.tx.stop()
+        return Burst(rig, fed)
+    }
+
+    @Test
+    fun `the timing hooks never change the frames delivered, the packets emitted or their order`() {
+        for (tones in listOf(false, true)) {
+            val timed = burst(timing = true, tones = tones)
+            val plain = burst(timing = false, tones = tones)
+            assertTrue(timed.delivered.isNotEmpty())
+            assertEquals(plain.delivered, timed.delivered, "tones=$tones")
+            assertEquals(plain.emitted, timed.emitted, "tones=$tones")
+        }
+    }
+
+    @Test
+    fun `each emit names the capture index of the frame it encodes, across the warning tone's gap`() {
+        val b = burst(timing = true, tones = true)
+        val expected = b.rig.delivered.map { d -> b.fed.indexOfFirst { it === d } + 1L }
+        assertEquals(listOf<Long>(1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15), expected, "frames 9 to 12 fell under the warning tone")
+        val emits = timings().filter { it.startsWith("tx.emit ") }
+        assertEquals(expected + -1L, emits.map { Regex("f=(-?\\d+)").find(it)!!.groupValues[1].toLong() }, "then the terminator")
+        assertTrue(emits.all { Regex("tx.emit b=1 f=-?\\d+ enc=\\d+ out=1").matches(it) }, "$emits")
+    }
+
+    @Test
+    fun `the burst's start and TALKING with the encoder's creation time are logged`() {
+        burst(timing = true, tones = false)
+        val lines = timings()
+        assertEquals("tx.start b=1", lines.first())
+        assertTrue(Regex("tx.talking b=1 enc_new=\\d+").matches(lines[1]), lines[1])
+        assertEquals(lines.size, 2 + lines.count { it.startsWith("tx.emit ") }, "$lines")
+    }
+
+    @Test
+    fun `a frame that yields no packet is logged with out=0, and nothing is emitted for it`() {
+        Timing.on = true
+        val rig = TxRig().also { it.tx.tones = false }
+        assertTrue(rig.tx.start())
+        rig.feed(level = 1_000)
+        rig.encoders.single().throwNext = true // a fresh encoder takes the next frame
+        rig.feedMany(5)
+        val emits = timings().filter { it.startsWith("tx.emit ") }.map { it.replace(Regex(" enc=\\d+"), "") }
+        assertEquals(listOf("tx.emit b=1 f=1 out=0", "tx.emit b=1 f=2 out=1"), emits)
+        assertEquals(1, rig.voiceFrames)
+    }
+
+    @Test
+    fun `with timing off, transmit logs no timing line`() {
+        assertTrue(burst(timing = false, tones = true).delivered.isNotEmpty())
+        assertTrue(burst(timing = false, tones = false).delivered.isNotEmpty())
+        assertEquals(emptyList(), timings())
+    }
+}
