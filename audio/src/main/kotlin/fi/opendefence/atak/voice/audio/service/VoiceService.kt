@@ -174,7 +174,7 @@ class VoiceService : Service() {
                 },
                 onSilenced = { burst, silenced -> onAudio { tx.onCaptureSilenced(burst, silenced) } },
             )
-        track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })
+        track = PcmTrack(preferred = { router.preferredDevice() })
         playbackSco = PlaybackSco(scoLink) { up -> onPlay { if (up) sink.onScoUp() else sink.onScoDown() } }
         sink =
             TrackSink(
