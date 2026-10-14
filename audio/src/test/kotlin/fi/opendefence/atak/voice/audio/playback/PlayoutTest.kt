@@ -79,6 +79,148 @@ class PlayoutTest {
     }
 
     @Test
+    fun `never more than the effective size is queued`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(5_000) // the tuner lowers it on the way
+        assertTrue(track.most <= OUT_START_FRAMES, "held ${track.most}")
+        assertTrue(track.sizes.all { it <= OUT_START_FRAMES })
+        assertEquals(PULL_SAMPLES, p.size)
+    }
+
+    @Test
+    fun `the tuner lowers the buffer 10 ms per silent second without an underrun, down to 10 ms`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(950)
+        assertEquals(listOf(OUT_START_FRAMES), track.sizes, "the learned size is applied, then a second is written")
+        p.writeFor(4_050)
+        assertEquals(listOf(1920, 1440, 960, 480), track.sizes)
+        assertEquals(0, track.allUnderruns)
+    }
+
+    @Test
+    fun `an underrun raises the buffer 10 ms at the next silent write, and that size is never tried again`() {
+        // The device takes 20 ms at a time: 10 ms of buffer always underruns, 20 ms never does.
+        track.period = 2 * PULL_SAMPLES
+        track.periodMs = 20
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(60_000)
+        assertEquals(listOf(1920, 1440, 960, 480, 960), track.sizes, "one probe of 10 ms, then 20 ms for good")
+        val underran = track.allUnderruns
+        assertTrue(underran > 0)
+        p.detach()
+        val next = FakeTrack(clock, 2 * PULL_SAMPLES, 20)
+        p.attach(next.open(), 0)
+        p.writeFor(60_000)
+        assertEquals(listOf(960), next.sizes, "the next track starts above the size that underran")
+        assertEquals(0, next.allUnderruns)
+    }
+
+    @Test
+    fun `one underrun is one step`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(200)
+        var late = true
+        track.during = {
+            if (late) {
+                late = false
+                clock.block(50) // the writer was held up past the buffer's 40 ms
+            }
+        }
+        p.writeFor(20)
+        assertEquals(1, track.underruns)
+        assertEquals(listOf(OUT_START_FRAMES, OUT_START_FRAMES + PULL_SAMPLES), track.sizes)
+    }
+
+    @Test
+    fun `a new track's underruns count from its own start`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(3_500)
+        level = 1
+        track.period = 2 * PULL_SAMPLES
+        track.periodMs = 20
+        p.writeFor(1_000) // an underrun at every take, while audible
+        level = 0
+        p.writeFor(10)
+        p.detach()
+        val learned = p.size
+        val next = FakeTrack(clock, 3 * PULL_SAMPLES, 30)
+        p.attach(next.open(), 0)
+        p.writeFor(100)
+        assertEquals(listOf(learned, learned + PULL_SAMPLES), next.sizes, "raised at its first underrun")
+    }
+
+    @Test
+    fun `audible audio between silent stretches restarts the second the tuner waits for`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(600)
+        level = 1
+        p.writeFor(100)
+        level = 0
+        p.writeFor(600)
+        assertEquals(listOf(OUT_START_FRAMES), track.sizes)
+    }
+
+    @Test
+    fun `the tuner keeps the size the track takes`() {
+        track.least = 2 * PULL_SAMPLES
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(5_000)
+        assertEquals(2 * PULL_SAMPLES, p.size)
+    }
+
+    @Test
+    fun `a track over SCO keeps the pre-roll's buffer, untuned, and leaves the learned size alone`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(3_500)
+        assertEquals(PULL_SAMPLES, p.size)
+        p.detach()
+        val sco = FakeTrack(clock, 962, 20) // a resampling SCO output
+        p.attach(sco.open(), PREROLL_SAMPLES, overSco = true)
+        p.writeFor(5_000)
+        assertEquals(listOf(PREROLL_SAMPLES), sco.sizes)
+        assertEquals(0, sco.allUnderruns)
+        assertEquals(PULL_SAMPLES, p.size)
+    }
+
+    @Test
+    fun `while anything is audible the buffer never changes, and an underrun under it counts once silence comes`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(3_500) // lowered to 10 ms in silence
+        assertEquals(PULL_SAMPLES, p.size)
+        val learned = track.sizes.size
+        level = 1
+        track.period = 2 * PULL_SAMPLES // now 10 ms of buffer underruns
+        track.periodMs = 20
+        p.writeFor(2_000)
+        assertTrue(track.allUnderruns > 0)
+        assertEquals(learned, track.sizes.size, "no change while audible")
+        level = 0
+        p.writeFor(10)
+        assertEquals(2 * PULL_SAMPLES, track.sizes.last(), "raised at the first silent write")
+    }
+
+    @Test
+    fun `the learned size carries over to the next track`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(3_500)
+        p.detach()
+        val next = FakeTrack(clock)
+        p.attach(next.open(), 0)
+        assertTrue(p.step())
+        assertEquals(listOf(PULL_SAMPLES), next.sizes)
+    }
+
+    @Test
     fun `a track is reported idle after every TRACK_IDLE_MS of silence written`() {
         val p = playout()
         val n = p.attach(track.open(), 0)
@@ -251,6 +393,7 @@ class PlayoutTest {
     ) : OutTrack {
         val writes = AtomicInteger()
         val inside = AtomicInteger()
+        override val underruns = 0
 
         override fun write(pcm: ShortArray): Int {
             writes.incrementAndGet()
@@ -260,6 +403,8 @@ class PlayoutTest {
             inside.decrementAndGet()
             return pcm.size
         }
+
+        override fun resize(frames: Int) = frames
 
         override fun pendingMs() = 0L
     }

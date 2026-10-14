@@ -199,7 +199,7 @@ class VoiceService : Service() {
                 sco = { on -> onAudio { playbackSco.request(on) } },
                 open = { overSco, pad ->
                     playout.detach() // the writer lets go of any track before PcmTrack releases it
-                    track.open(overSco)?.let { playout.attach(it, pad) } ?: 0
+                    track.open(overSco)?.let { playout.attach(it, pad, overSco) } ?: 0
                 },
                 close = {
                     playout.detach()

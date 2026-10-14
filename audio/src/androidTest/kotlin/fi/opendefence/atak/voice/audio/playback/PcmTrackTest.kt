@@ -51,6 +51,7 @@ class PcmTrackTest {
     fun aBlockingWriteIsPacedByTheDevice() {
         try {
             val out = checkNotNull(pcm.open(overSco = false))
+            assertTrue(out.resize(OUT_START_FRAMES) > 0)
             val silence = ShortArray(PULL_SAMPLES)
             val started = System.nanoTime()
             repeat(WRITES) { assertEquals(PULL_SAMPLES, out.write(silence)) }

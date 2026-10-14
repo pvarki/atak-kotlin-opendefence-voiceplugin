@@ -34,13 +34,13 @@ class TimingTest {
     fun `on, a line carries its event, its numbers and the monotonic time, at DEBUG`() {
         Timing.on = true
         val before = System.nanoTime()
-        Timing.event("x.y a=%d b=%d c=%d d=%d", 12_345_678_901L, -1, 0, 7)
+        Timing.event("x.y a=%d b=%d c=%d d=%d e=%d", 12_345_678_901L, -1, 0, 7, 1920)
         Timing.event("x.z")
         val line = Log.lines.first()
         val t = line.substringAfterLast(" t=").toLong()
-        assertEquals("D/ODVoice: TIMING x.y a=12345678901 b=-1 c=0 d=7 t=$t", line)
+        assertEquals("D/ODVoice: TIMING x.y a=12345678901 b=-1 c=0 d=7 e=1920 t=$t", line)
         assertTrue(t >= before && t <= System.nanoTime())
-        assertEquals(listOf("x.y a=12345678901 b=-1 c=0 d=7", "x.z"), timings())
+        assertEquals(listOf("x.y a=12345678901 b=-1 c=0 d=7 e=1920", "x.z"), timings())
     }
 
     // Every test restores the value it found, so this is the initializer's, here with log.tag.ODVoice at DEBUG.

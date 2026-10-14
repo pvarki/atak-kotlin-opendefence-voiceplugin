@@ -295,8 +295,8 @@ internal class TrackSink(
  *
  * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
  * and the type of the device it is routed to (-1 for none); each write once it returns, with its start position in
- * the track, the track's latest presentation timestamp (zeros until one) and its underrun count so far; and that count
- * again at each close.
+ * the track, the track's latest presentation timestamp (zeros until one), its underrun count so far and its effective
+ * size in frames; and that count again at each close.
  */
 internal class PcmTrack(
     private val preferred: () -> AudioDeviceInfo?,
@@ -384,6 +384,14 @@ internal class PcmTrack(
         private var written = 0L
         private val stamp = AudioTimestamp()
 
+        override val underruns: Int
+            get() =
+                try {
+                    t.underrunCount
+                } catch (_: IllegalStateException) {
+                    0 // released under the writer, once a detach gave up waiting for it
+                }
+
         override fun write(pcm: ShortArray): Int =
             try {
                 val n = t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
@@ -394,17 +402,25 @@ internal class PcmTrack(
                         stamp.nanoTime = 0
                     }
                     Timing.event(
-                        "rx.put pos=%d ppos=%d pts=%d u=%d",
+                        "rx.put pos=%d ppos=%d pts=%d u=%d size=%d",
                         written,
                         stamp.framePosition,
                         stamp.nanoTime,
                         t.underrunCount.toLong(),
+                        t.bufferSizeInFrames.toLong(),
                     )
                 }
                 if (n > 0) written += n
                 n
             } catch (_: IllegalStateException) {
                 -1 // released under the write, once a detach gave up waiting for it
+            }
+
+        override fun resize(frames: Int): Int =
+            try {
+                t.setBufferSizeInFrames(frames)
+            } catch (_: IllegalStateException) {
+                -1 // released under the writer, once a detach gave up waiting for it
             }
 
         override fun pendingMs(): Long =

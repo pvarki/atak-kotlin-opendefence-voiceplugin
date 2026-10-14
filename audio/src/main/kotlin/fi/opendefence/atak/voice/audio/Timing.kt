@@ -20,9 +20,10 @@ internal object Timing {
         b: Long = 0,
         c: Long = 0,
         d: Long = 0,
+        e: Long = 0,
     ) {
         if (!on) return
         val t = System.nanoTime()
-        Log.d(TAG, "TIMING ${format.format(Locale.ROOT, a, b, c, d)} t=$t")
+        Log.d(TAG, "TIMING ${format.format(Locale.ROOT, a, b, c, d, e)} t=$t")
     }
 }

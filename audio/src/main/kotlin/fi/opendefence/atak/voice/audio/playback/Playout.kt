@@ -14,8 +14,17 @@ internal const val PULL_SAMPLES = SAMPLE_RATE_HZ / 100
 internal const val PULLED_AUDIBLE = 1
 internal const val PULLED_TONE_END = 2
 
-/** A track's capacity: 200 ms. */
+/** A track's capacity, and the most of it the tuner lets the writer fill: 200 ms. */
 internal const val TRACK_CAPACITY_FRAMES = SAMPLE_RATE_HZ / 5
+
+/** The effective buffer the writer keeps filled before the tuner has learned one: 40 ms. */
+internal const val OUT_START_FRAMES = 4 * PULL_SAMPLES
+
+/** The tuner's step, and its floor: 10 ms. */
+internal const val OUT_STEP_FRAMES = PULL_SAMPLES
+
+/** Writes of silence without an underrun before the tuner lowers the buffer: one second. */
+internal const val TUNE_WRITES = SAMPLE_RATE_HZ / PULL_SAMPLES
 
 /** Writes of silence after which a track counts as idle: [TRACK_IDLE_MS]. */
 internal const val IDLE_WRITES = (TRACK_IDLE_MS * SAMPLE_RATE_HZ / 1000 / PULL_SAMPLES).toInt()
@@ -31,6 +40,12 @@ internal interface OutTrack {
     /** Blocks until all of [pcm] is queued and returns its size; less, or negative, when the track would not wait. */
     fun write(pcm: ShortArray): Int
 
+    /** Underruns since the track started. */
+    val underruns: Int
+
+    /** Sets the effective buffer in frames; returns the size the track took, or a negative error. */
+    fun resize(frames: Int): Int
+
     /** The audio written and not yet played, in milliseconds, rounded up. */
     fun pendingMs(): Long
 }
@@ -45,11 +60,19 @@ internal interface OutTrack {
  *
  * The playback thread attaches each track once it plays, numbered, and [detach]es it before releasing it: the detach
  * waits up to [WRITE_WAIT_MS] for the write in progress, and past that the track may be released under the writer
- * ([OutTrack]). A track over SCO first gets the silence [attach] is given, in whole writes.
+ * ([OutTrack]). A track over SCO first gets the silence [attach] is given, in whole writes, and keeps
+ * [PREROLL_SAMPLES] of effective buffer, untuned, so all of it fits (SCO gets its own step, VOICE-LATENCY-PLAN R4).
  *
  * After each write: the tone whose last sample it carried is done ([toneWritten]), played when the write took it
- * all into a track still attached, with the audio the track then held; and the track is reported idle through [idle]
- * after [IDLE_WRITES] silent writes in a row, and again after each [IDLE_WRITES] more.
+ * all into a track still attached, with the audio the track then held; the buffer tuner runs; and the track is
+ * reported idle through [idle] after [IDLE_WRITES] silent writes in a row, and again after each [IDLE_WRITES] more.
+ *
+ * The tuner follows WebRTC's LowLatencyAudioBufferManager, in silence only: each track starts at the effective
+ * buffer learned so far ([OUT_START_FRAMES] at first, kept for the service's life), which drops [OUT_STEP_FRAMES]
+ * after each [TUNE_WRITES] silent writes without an underrun, down to [OUT_STEP_FRAMES] or the least the track takes,
+ * and rises [OUT_STEP_FRAMES], up to [TRACK_CAPACITY_FRAMES], at the first silent write after the underrun count
+ * rose; like WebRTC's, it never lowers again to a size that underran. While anything is audible it never changes, so
+ * the echo canceller sees a steady delay.
  */
 internal class Playout(
     private val threads: ThreadFactory,
@@ -65,31 +88,45 @@ internal class Playout(
     private var track: OutTrack? = null
     private var attached = 0 // the attached track's number
     private var pad = 0 // silence still to write ahead of the mix, in samples
+    private var sco = false // the attached track is over SCO
     private var fresh = false // the attached track has had no write yet
     private var writing: OutTrack? = null // the track a write is in progress on
     private var stalled: OutTrack? = null // a write into it did not block: it is never written again
     private var thread: Thread? = null
     private var ending = false
 
-    // The writer's own: the write in progress, as taken under [lock].
+    // The writer's own: the write in progress, as taken under [lock], and the tuner.
     private val out = ShortArray(PULL_SAMPLES)
     private var number = 0
     private var first = false
     private var padding = false
+    private var tuned = false
+    private var underruns = 0
+    private var steady = 0 // silent writes since the last underrun or size change
+    private var floor = OUT_STEP_FRAMES // the least size the tuner lowers to, above every size that underran
     private var quiet = 0 // silent writes since the last audible one or idle report
+
+    /** The effective buffer learned, in frames. */
+    internal var size = OUT_START_FRAMES
+        private set
 
     /** Whether a writer thread exists. */
     internal val running: Boolean
         get() = lock.withLock { thread != null }
 
-    /** The playback thread: [t] plays; the writer feeds it, [padSamples] of silence first. Returns its number. */
+    /**
+     * The playback thread: [t] plays; the writer feeds it, [padSamples] of silence first, and tunes its buffer unless
+     * it is [overSco]. Returns its number.
+     */
     fun attach(
         t: OutTrack,
         padSamples: Int,
+        overSco: Boolean = false,
     ): Int =
         lock.withLock {
             track = t
             pad = padSamples
+            sco = overSco
             fresh = true
             stalled = null
             ending = false
@@ -147,6 +184,7 @@ internal class Playout(
         fresh = false
         padding = pad > 0
         if (padding) pad -= PULL_SAMPLES
+        tuned = !sco
         return t
     }
 
@@ -162,7 +200,12 @@ internal class Playout(
 
     /** One write into [t]; false when it did not block. */
     private fun write(t: OutTrack): Boolean {
-        if (first) quiet = 0
+        if (first) {
+            underruns = 0
+            steady = 0
+            quiet = 0
+            if (tuned) resize(t, size) else t.resize(PREROLL_SAMPLES)
+        }
         val flags =
             if (padding) {
                 out.fill(0)
@@ -180,13 +223,36 @@ internal class Playout(
         }
         if (!current) return true
         if (flags and PULLED_AUDIBLE != 0) {
+            steady = 0
             quiet = 0
             return true
         }
+        if (tuned) tune(t)
         if (++quiet == IDLE_WRITES) {
             quiet = 0
             idle(number)
         }
         return true
+    }
+
+    /** A silent write's turn of the tuner. */
+    private fun tune(t: OutTrack) {
+        val u = t.underruns
+        if (u > underruns) {
+            underruns = u
+            floor = size + OUT_STEP_FRAMES
+            resize(t, floor)
+        } else if (++steady >= TUNE_WRITES) {
+            if (size - OUT_STEP_FRAMES >= floor) resize(t, size - OUT_STEP_FRAMES) else steady = 0
+        }
+    }
+
+    private fun resize(
+        t: OutTrack,
+        frames: Int,
+    ) {
+        val took = t.resize(frames.coerceIn(OUT_STEP_FRAMES, TRACK_CAPACITY_FRAMES))
+        if (took > 0) size = took
+        steady = 0
     }
 }

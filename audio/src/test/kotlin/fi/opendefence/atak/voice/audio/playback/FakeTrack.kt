@@ -24,12 +24,17 @@ internal class FakeTrack(
     private val phase: Long = 0,
 ) : OutTrack {
     var stopped = false
-    private val size = TRACK_CAPACITY_FRAMES
+    var least = 1 // the smallest effective size the track takes
+    var size = TRACK_CAPACITY_FRAMES
+        private set
+    val sizes = mutableListOf<Int>() // each size the writer set
     var during: () -> Unit = {} // runs inside each write, as another thread would meanwhile
     private val queue = ArrayDeque<Short>()
     private var at = clock.now
     private var started = false
     private var voiced = false
+    override var underruns = 0
+        private set
     var allUnderruns = 0
         private set
     var voice = 0
@@ -52,7 +57,9 @@ internal class FakeTrack(
         at = clock.now
         started = false
         voiced = false
+        underruns = 0
         leadIn = 0
+        size = TRACK_CAPACITY_FRAMES
         opens++
         return this
     }
@@ -91,6 +98,12 @@ internal class FakeTrack(
         return taken
     }
 
+    override fun resize(frames: Int): Int {
+        size = frames.coerceIn(least, TRACK_CAPACITY_FRAMES)
+        sizes += size
+        return size
+    }
+
     override fun pendingMs(): Long {
         catchUp()
         return (queue.size * 1000L + SAMPLE_RATE_HZ - 1) / SAMPLE_RATE_HZ
@@ -110,7 +123,10 @@ internal class FakeTrack(
 
     private fun take() {
         if (!started || stopped) return
-        if (queue.size < period) allUnderruns++
+        if (queue.size < period) {
+            underruns++
+            allUnderruns++
+        }
         repeat(minOf(period, queue.size)) { if (queue.removeFirst() != 0.toShort()) voice++ }
     }
 }

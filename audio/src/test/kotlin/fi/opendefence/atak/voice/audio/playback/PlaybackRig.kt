@@ -56,10 +56,10 @@ internal class PlaybackRig(
                     events += if (on) "sco" else "unsco"
                     if (on && scoAnswers) clock.execute { sink.onScoUp() }
                 },
-                open = { _, pad ->
+                open = { overSco, pad ->
                     events += "open"
                     pads += pad
-                    playout.attach(track.open(), pad)
+                    playout.attach(track.open(), pad, overSco)
                 },
                 close = {
                     events += "close"
