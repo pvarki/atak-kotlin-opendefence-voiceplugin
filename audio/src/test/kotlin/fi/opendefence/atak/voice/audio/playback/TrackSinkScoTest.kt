@@ -4,6 +4,7 @@ package fi.opendefence.atak.voice.audio.playback
 import android.media.AudioDeviceInfo
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
+import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import kotlin.test.Test
@@ -22,7 +23,8 @@ class TrackSinkScoTest {
     private var pins = 0
     private var answerWarmLink = true
     private val focus = mutableListOf<String>()
-    private val played = mutableListOf<ShortArray>()
+    private val pads = mutableListOf<Int>() // each track's, as it opened
+    private var queued = 0 // what the mix holds
     private val transmit = Any()
 
     private val link =
@@ -46,10 +48,13 @@ class TrackSinkScoTest {
             },
             needsSco = { true },
             sco = { on -> clock.execute { if (on) acquire() else link.release(sink) } },
-            open = { _, _ -> true },
-            put = { played += it },
+            open = { _, pad ->
+                pads += pad
+                pads.size
+            },
             close = {},
-            pendingMs = { 0 },
+            queued = { queued },
+            discard = { queued = 0 },
             routedType = { null },
             retarget = {},
         )
@@ -77,11 +82,10 @@ class TrackSinkScoTest {
         assertEquals(ScoLink.State.CONNECTED, link.state)
     }
 
-    private fun voiceFrames() = played.count { it[0] != 0.toShort() }
-
     private fun frames(n: Int) =
         repeat(n) {
-            sink.write(ShortArray(960) { 1 })
+            queued += FRAME_SAMPLES
+            sink.demand()
             clock.advance(FRAME_MS.toLong())
         }
 
@@ -90,8 +94,8 @@ class TrackSinkScoTest {
         transmitHoldsSco()
         frames(5)
         assertEquals(TrackSink.State.ACTIVE, sink.state)
-        assertEquals(5, voiceFrames())
-        assertEquals(PREROLL_SAMPLES, played.first().size + 960, "behind silence up to the pre-roll")
+        assertEquals(listOf(PREROLL_SAMPLES - FRAME_SAMPLES), pads, "behind silence up to the pre-roll")
+        assertEquals(5 * FRAME_SAMPLES, queued, "nothing dropped")
         assertEquals(2, link.holdersCount())
     }
 
@@ -105,7 +109,7 @@ class TrackSinkScoTest {
         routed = true
         frames(2) // the next readiness check
         assertEquals(TrackSink.State.ACTIVE, sink.state)
-        assertEquals(7, voiceFrames())
+        assertEquals(7 * FRAME_SAMPLES, queued, "the mix kept every frame for it")
     }
 
     @Test
@@ -119,6 +123,7 @@ class TrackSinkScoTest {
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) // SCO audio lost at range
         repeat((SCO_ACQUIRE_MS / FRAME_MS).toInt()) { frames(1) }
         assertEquals(TrackSink.State.FAILED, sink.state)
+        assertEquals(0, queued, "the rest of the burst is dropped")
         assertEquals(ScoLink.State.SUSPENDED, heard.last())
         assertEquals(1, link.holdersCount(), "playback let go; transmit acquires again or releases")
     }
@@ -132,7 +137,7 @@ class TrackSinkScoTest {
         assertEquals(TrackSink.State.PENDING_SCO, sink.state)
         clock.advance(SCO_PENDING_MAX_MS)
         assertEquals(TrackSink.State.FAILED, sink.state)
-        assertTrue(played.isEmpty())
+        assertTrue(pads.isEmpty(), "no track opened")
         assertEquals(listOf("focus", "unfocus"), focus)
         assertEquals(1, link.holdersCount(), "transmit keeps its link")
         assertEquals(ScoLink.State.CONNECTED, link.state)

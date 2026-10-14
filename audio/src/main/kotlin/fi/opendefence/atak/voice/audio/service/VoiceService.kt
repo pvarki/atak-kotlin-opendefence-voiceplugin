@@ -43,6 +43,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 import fi.opendefence.atak.voice.audio.playback.AudioPlayback
 import fi.opendefence.atak.voice.audio.playback.PcmTrack
+import fi.opendefence.atak.voice.audio.playback.Playout
 import fi.opendefence.atak.voice.audio.playback.TrackSink
 import fi.opendefence.atak.voice.audio.route.AudioRouter
 import fi.opendefence.atak.voice.audio.route.BtAudioMode
@@ -70,10 +71,13 @@ private const val AUDIT_MARK_FILE = "audit-mark"
  * that broadcast never arrives, and the reader's retries poll the adapter instead.
  *
  * Threads: odvoice-audio (a single-thread scheduler) owns transmit, the dispatcher, the router, the SCO link, audio
- * focus, the PTT scanner and reader; odvoice-play (a HandlerThread) owns playback and its track; binder threads
- * only check and post. odvoice-audio, odvoice-play and the capture thread run at THREAD_PRIORITY_URGENT_AUDIO, as
- * WebRTC's and Humla's audio threads do, so each blocks between turns, on its delay queue, its Looper or its read:
- * a turn waits only with a bound, and only the mixer, catching up at most MAX_LAG_MS, re-posts itself without a delay.
+ * focus, the PTT scanner and reader; odvoice-play (a HandlerThread) owns playback's decoders and the track's life;
+ * odvoice-out, from the first track open to the attach's teardown, writes the mix into the track (Playout); binder
+ * threads only check and post. odvoice-audio, odvoice-play, odvoice-out and the capture thread run at
+ * THREAD_PRIORITY_URGENT_AUDIO, as WebRTC's and Humla's audio threads do, so each blocks between turns, on its delay
+ * queue, its Looper, its read or its write: a turn waits only with a bound, and nothing re-posts itself without a
+ * delay. The speakers' queues and the tone are the one state two threads write, odvoice-play and odvoice-out, under
+ * one short lock (AudioPlayback).
  *
  * Binds: only the plugin's one intent, [plantIntent], gets the binder, and only its unbind ends the attach. The
  * platform calls onBind and onUnbind once per filter-equal bind intent, not once per service, so any app could
@@ -106,6 +110,7 @@ class VoiceService : Service() {
     private lateinit var track: PcmTrack
     private lateinit var sink: TrackSink
     private lateinit var playback: AudioPlayback
+    private lateinit var playout: Playout
     private lateinit var playbackSco: PlaybackSco
     private lateinit var tx: TxController
     private lateinit var dispatcher: PttDispatcher
@@ -121,17 +126,18 @@ class VoiceService : Service() {
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.voice_channel_name), NotificationManager.IMPORTANCE_LOW),
         )
-        val urgent =
+        val urgent = { name: String ->
             ThreadFactory { task ->
                 Thread({
                     Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
                     task.run()
-                }, "odvoice-audio")
+                }, name)
             }
+        }
         // After shutdown, work is discarded rather than refused: a late platform callback (focus, devices, SCO) that
         // posts here must not throw on the platform's thread.
         audio =
-            ScheduledThreadPoolExecutor(1, urgent, ThreadPoolExecutor.DiscardPolicy()).apply {
+            ScheduledThreadPoolExecutor(1, urgent("odvoice-audio"), ThreadPoolExecutor.DiscardPolicy()).apply {
                 executeExistingDelayedTasksAfterShutdownPolicy = false // no timer outlives onDestroy
                 removeOnCancelPolicy = true
             }
@@ -191,20 +197,34 @@ class VoiceService : Service() {
                 },
                 needsSco = needsSco,
                 sco = { on -> onAudio { playbackSco.request(on) } },
-                open = { backlog, overSco -> track.open(backlog, overSco) },
-                put = { track.put(it) },
-                close = { track.close() },
-                pendingMs = { track.pendingMs() },
+                open = { overSco, pad ->
+                    playout.detach() // the writer lets go of any track before PcmTrack releases it
+                    track.open(overSco)?.let { playout.attach(it, pad) } ?: 0
+                },
+                close = {
+                    playout.detach()
+                    track.close()
+                },
+                queued = { playback.queued() },
+                discard = { playback.discard() },
                 routedType = { track.routedType() },
                 retarget = { track.retarget() },
             )
         playback =
             AudioPlayback(
                 newDecoder = { MediaCodecOpusDecoder() },
-                write = { sink.write(it) },
                 now = SystemClock::elapsedRealtime,
                 schedule = playSchedule,
                 trackOpen = { sink.state == TrackSink.State.ACTIVE },
+                demand = { sink.demand() },
+            )
+        playout =
+            Playout(
+                threads = urgent("odvoice-out"),
+                pull = playback::pull,
+                toneWritten = playback::toneWritten,
+                idle = { n -> onPlay { sink.onIdle(n) } },
+                failed = { n -> onPlay { sink.onWriteFailed(n) } },
             )
         tx =
             TxController(
@@ -214,11 +234,9 @@ class VoiceService : Service() {
                 needsSco = needsSco,
                 capture = { burst -> if (burst == null) capture.stop() else capture.start(burst) },
                 tone = { tone, id ->
-                    playback.tone(TptToneGenerator.generate(tone)) {
-                        // On odvoice-play, right after the tone's last frame was written: ACTIVE means it went into
-                        // a playing track. Buffered or dropped (focus or SCO still coming, or failed) is not heard.
-                        val played = sink.state == TrackSink.State.ACTIVE
-                        val queuedMs = track.pendingMs()
+                    // On odvoice-out once the write with the tone's last sample returned, or odvoice-play when the
+                    // sink dropped it: whether it went into a playing track, and what that track held then.
+                    playback.tone(TptToneGenerator.generate(tone)) { played, queuedMs ->
                         onAudio { tx.onToneDone(id, queuedMs, played) }
                     }
                 },
@@ -254,7 +272,10 @@ class VoiceService : Service() {
                     controller.returnToIdle()
                     playbackSco.request(false) // with transmit's abort, every SCO holder lets go at once
                     playback.clear()
-                    onPlay { sink.teardown() } // behind the clear, so no queued frame reopens the track
+                    onPlay {
+                        sink.teardown() // behind the clear, so no queued audio reopens the track
+                        playout.end()
+                    }
                 },
                 scan = { on -> if (on) scanner.start() else scanner.stop() },
                 openPtt = { address, id ->
@@ -333,6 +354,7 @@ class VoiceService : Service() {
             onPlay {
                 playback.clear()
                 sink.teardown()
+                playout.end()
                 track.close()
                 playThread.quitSafely()
             }

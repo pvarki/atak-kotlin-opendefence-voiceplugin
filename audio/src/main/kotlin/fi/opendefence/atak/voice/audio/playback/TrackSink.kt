@@ -10,10 +10,9 @@ import android.media.AudioTrack
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
-import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 
-/** Silence after the last frame before the track goes; a following burst then needs a new one. */
+/** Silence after the last audible frame before the track goes; a following burst then needs a new one. */
 internal const val TRACK_IDLE_MS = 600L
 
 /**
@@ -33,34 +32,38 @@ internal const val SCO_PENDING_MAX_MS = 4_000L
 internal const val SCO_PENDING_MAX_SAMPLES = (SAMPLE_RATE_HZ * SCO_PENDING_MAX_MS / 1000).toInt()
 
 /**
- * The least audio a new track holds before its first voice frame plays, padded with silence where less is queued:
- * the track starts at one frame, and AudioFlinger mixes a streaming track only while it holds a full mixer period,
- * so the frame-clock mixer's one frame per 20 ms alone would leave no margin for a late write or a resampling SCO
- * output. A track without SCO gets it whole, as silence ahead of the audio buffered while focus came; a track over
- * SCO gets silence up to it ahead of what was buffered, nearly all of it on a warm link (SCO_HOT, or SCO that
- * transmit holds). So no burst starts with dropouts mid-syllable.
+ * The silence a new track plays ahead of its first voice frame: whole on a track without SCO, and over SCO less the
+ * audio the mix holds already, nearly all of it on a warm link (SCO_HOT, or SCO that transmit holds).
  */
 internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
 
 /**
- * Where mixed playback goes: one voice-communication track, with audio focus and, for a Bluetooth headset that
- * carries audio only over HFP, SCO. Every call runs on the playback thread. [write] is AudioPlayback's write.
+ * Where the mix goes: one voice-communication track, with audio focus and, for a Bluetooth headset that carries
+ * audio only over HFP, SCO. Every call runs on the playback thread. The mix (AudioPlayback) holds the audio until a
+ * track plays it, and the writer (Playout) fills the track.
  *
  * - IDLE: no track, no focus, no SCO.
- * - AWAITING_FOCUS: focus asked for; audio is buffered until [onFocus] answers.
- * - PENDING_SCO: focus held and SCO asked for; audio is buffered (up to [SCO_PENDING_MAX_SAMPLES]) until [onScoUp],
- *   for at most [SCO_PENDING_MAX_MS].
- * - ACTIVE: the track plays.
- * - SCO_HOT: [TRACK_IDLE_MS] of silence, and the track played out, released the track, but focus and SCO stay for
- *   [SCO_HOLD_MS].
- * - FAILED: focus was refused or lost, SCO did not come or went down, or no track opened: the rest of the burst is
- *   dropped, holding nothing, until [TRACK_IDLE_MS] of silence. One refusal or failure per burst, never one per frame.
+ * - AWAITING_FOCUS: focus asked for; the mix buffers until [onFocus] answers.
+ * - PENDING_SCO: focus held and SCO asked for; the mix buffers (up to [SCO_PENDING_MAX_SAMPLES] a speaker) until
+ *   [onScoUp], for at most [SCO_PENDING_MAX_MS].
+ * - ACTIVE: the track plays, silence while nobody talks.
+ * - SCO_HOT: [TRACK_IDLE_MS] of silence released the track, but focus and SCO stay for [SCO_HOLD_MS].
+ * - FAILED: focus was refused or lost, SCO did not come or went down, or the track did not open or stopped taking
+ *   audio: the burst's audio is discarded, holding nothing, until [TRACK_IDLE_MS] pass without new audio. One refusal
+ *   or failure per burst, never one per packet.
+ *
+ * [demand] says the mix holds new audio. [onIdle] and [onWriteFailed] come from the writer, posted with the number
+ * [open] returned for the track, so a report about a track already gone does nothing. [onIdle] comes each time the
+ * writer wrote another [TRACK_IDLE_MS] of silence, so everything audible has played; audio that came meanwhile keeps
+ * the track until the next.
  *
  * The parameters are the hardware: [schedule] runs a task on the playback thread after a delay and returns its
  * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link (focus
- * true is AudioController.enterRx, false is exitRx, which leaves a running transmit alone); [needsSco]
- * says the route is HFP-only Bluetooth; [open], [put] and [close] drive the track; [routedType] is the device the
- * track plays on and [retarget] re-applies the router's choice to it.
+ * true is AudioController.enterRx, false is exitRx, which leaves a running transmit alone); [needsSco] says the route
+ * is HFP-only Bluetooth; [open] builds and starts a track, over SCO behind the silence it is given, hands it to the
+ * writer and returns its number (0 for none), and [close] takes it back and releases it; [queued] is the most audio
+ * the mix holds for any speaker or the tone, and [discard] drops all of it; [routedType] is the device the track plays
+ * on and [retarget] re-applies the router's choice to it.
  *
  * Every focus(true) is answered by one [onFocus] call, posted back to the playback thread with enterRx's result;
  * nothing plays before a grant. A focus loss reaches [onFocusLost] the same way. Every sco(true) is answered by
@@ -68,23 +71,17 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * root B acquires the link, posts [onScoUp] at once if it is CONNECTED, and otherwise forwards its next CONNECTED
  * (onScoUp), DISCONNECTED or SUSPENDED (onScoDown). A missing answer ends the wait after [SCO_PENDING_MAX_MS].
  *
- * [open] takes the samples that will be written at once beyond the usual frame, so the buffered audio is replayed
- * into a track with room for it and the replay never blocks the playback thread, and whether the track plays over
- * SCO, where the pinned communication device routes it rather than the router. [pendingMs] is the audio the track
- * holds and has not played yet: the idle close waits for it, since closing drops it.
- *
- * Timing (M2, [Timing]): each new track's silent pad, logged once it is written, so the audio after it starts at
- * track position n.
+ * Timing (M2, [Timing]): each new track's silent pad, as it opens, so its voice starts at track position n.
  */
 internal class TrackSink(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
     private val focus: (on: Boolean) -> Unit,
     private val needsSco: () -> Boolean,
     private val sco: (on: Boolean) -> Unit,
-    private val open: (backlogSamples: Int, overSco: Boolean) -> Boolean,
-    private val put: (ShortArray) -> Unit,
+    private val open: (overSco: Boolean, padSamples: Int) -> Int,
     private val close: () -> Unit,
-    private val pendingMs: () -> Long,
+    private val queued: () -> Int,
+    private val discard: () -> Unit,
     private val routedType: () -> Int?,
     private val retarget: () -> Unit,
 ) {
@@ -93,25 +90,21 @@ internal class TrackSink(
     internal var state = State.IDLE
         private set
 
+    private var track = 0 // the open track's number
     private var trackOverSco = false
     private var holdingSco = false
     private var focusAnswersDue = 0
-    private val buffered = ArrayDeque<ShortArray>()
-    private var bufferedSamples = 0
-    private var cancelIdle: (() -> Unit)? = null
+    private var cancelIdle: (() -> Unit)? = null // FAILED's end
     private var cancelSco: (() -> Unit)? = null // the PENDING_SCO deadline, or the SCO_HOT hold
-    private var drainLeftMs = Long.MAX_VALUE // what the track still held at the last idle check
 
-    fun write(pcm: ShortArray) {
+    /** The mix holds new audio. */
+    fun demand() {
         when (state) {
-            State.IDLE -> begin(pcm)
-            State.AWAITING_FOCUS, State.PENDING_SCO -> buffer(pcm)
-            State.ACTIVE -> put(pcm)
-            State.SCO_HOT -> resume(pcm)
-            State.FAILED -> Unit // dropped until the burst ends
+            State.IDLE -> begin()
+            State.SCO_HOT -> resume()
+            State.FAILED -> discardBurst()
+            State.AWAITING_FOCUS, State.PENDING_SCO, State.ACTIVE -> Unit // the mix holds it until the track plays
         }
-        // Focus and SCO set-up can outlast the idle timeout of a short burst: no idle timer until the track plays.
-        if (state == State.ACTIVE || state == State.FAILED) armIdle()
     }
 
     /**
@@ -137,16 +130,7 @@ internal class TrackSink(
             sco(true)
             return
         }
-        if (!open(PREROLL_SAMPLES + bufferedSamples, false)) {
-            Log.w(TAG, "no playback track")
-            fail()
-            return
-        }
-        state = State.ACTIVE
-        put(ShortArray(PREROLL_SAMPLES))
-        Timing.event("rx.pad n=%d", PREROLL_SAMPLES.toLong())
-        replay()
-        armIdle()
+        play(overSco = false, refusal = "no playback track")
     }
 
     /** The controller lost focus to a call or another app: playback stops and the rest of the burst is dropped. */
@@ -154,32 +138,18 @@ internal class TrackSink(
         if (state != State.IDLE && state != State.FAILED) fail()
     }
 
-    /**
-     * SCO reached CONNECTED: build the track and play what was buffered, behind silence up to [PREROLL_SAMPLES] when
-     * less was buffered (a link already up for transmit answers within a frame or two).
-     */
+    /** SCO reached CONNECTED: the track opens and plays what was buffered (a link up for transmit answers at once). */
     fun onScoUp() {
         if (state != State.PENDING_SCO) return
         cancelScoTimer()
-        val cushion = (PREROLL_SAMPLES - bufferedSamples).coerceAtLeast(0)
-        if (!open(cushion + bufferedSamples, true)) {
-            Log.w(TAG, "no playback track over SCO")
-            fail()
-            return
-        }
-        trackOverSco = true
-        state = State.ACTIVE
-        if (cushion > 0) put(ShortArray(cushion))
-        Timing.event("rx.pad n=%d", cushion.toLong())
-        replay()
-        armIdle()
+        play(overSco = true, refusal = "no playback track over SCO")
     }
 
     /**
      * SCO did not come up, dropped or was suspended. While a burst waits for it or plays over it, the rest of the
      * burst is dropped (FAILED), so a link that keeps failing costs one attempt and one warning per burst, not one
      * per frame. In SCO_HOT no burst plays: the hold simply ends, as the platform ends it on its own (see
-     * [SCO_HOLD_MS]), and the next frame starts afresh.
+     * [SCO_HOLD_MS]), and the next audio starts afresh.
      */
     fun onScoDown() {
         when {
@@ -196,17 +166,43 @@ internal class TrackSink(
     }
 
     /**
+     * The writer wrote [TRACK_IDLE_MS] of silence into track [n]. Without SCO the track and focus go; over SCO only
+     * the track does, and focus and SCO stay for [SCO_HOLD_MS]: media apps stay paused, and a reply within it starts
+     * at once.
+     */
+    fun onIdle(n: Int) {
+        if (state != State.ACTIVE || n != track || queued() > 0) return
+        if (!trackOverSco) {
+            teardown()
+            return
+        }
+        close()
+        track = 0
+        trackOverSco = false
+        state = State.SCO_HOT
+        armSco(SCO_HOLD_MS) { if (state == State.SCO_HOT) teardown() }
+    }
+
+    /** A write into track [n] did not block: the track stopped or failed, and the rest of the burst is dropped. */
+    fun onWriteFailed(n: Int) {
+        if (state != State.ACTIVE || n != track) return
+        Log.w(TAG, "the playback track stopped taking audio: dropping the rest of the burst")
+        fail()
+    }
+
+    /**
      * The router's preferred output changed to a device of [type] (null: none). A track built for SCO goes when the
      * output leaves Bluetooth, and so does one left on the other internal device when the output flips between
-     * speaker and earpiece: the next frame builds a track for the new route. A track over SCO is otherwise left to
-     * the communication device, never retargeted (an A2DP output is suspended while SCO runs); any other track is.
+     * speaker and earpiece: audio the mix still holds then starts a track on the new route. A track over SCO is
+     * otherwise left to the communication device, never retargeted (an A2DP output is suspended while SCO runs); any
+     * other track is.
      */
     fun onRoute(type: Int?) {
         val offBluetooth = type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO && type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         val internal = type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         when {
-            offBluetooth && (state == State.SCO_HOT || (state == State.ACTIVE && trackOverSco)) -> teardown()
-            internal && state == State.ACTIVE && !trackOverSco && routedType() != type -> teardown()
+            offBluetooth && (state == State.SCO_HOT || (state == State.ACTIVE && trackOverSco)) -> rebuild()
+            internal && state == State.ACTIVE && !trackOverSco && routedType() != type -> rebuild()
             state == State.ACTIVE && !trackOverSco -> retarget()
         }
     }
@@ -217,61 +213,63 @@ internal class TrackSink(
         cancelIdle = null
         cancelScoTimer()
         if (state == State.ACTIVE) close()
+        track = 0
         if (holdingSco) {
             holdingSco = false
             sco(false)
         }
         trackOverSco = false
-        buffered.clear()
-        bufferedSamples = 0
         // A focus answer still due finds the sink no longer waiting; the controller gets exitRx after enterRx.
         if (state != State.IDLE && state != State.FAILED) focus(false)
         state = State.IDLE
     }
 
-    private fun begin(pcm: ShortArray) {
+    private fun begin() {
         state = State.AWAITING_FOCUS
-        buffer(pcm)
         focusAnswersDue++
         focus(true)
     }
 
-    private fun resume(pcm: ShortArray) {
+    private fun resume() {
         cancelScoTimer()
-        if (!open(PREROLL_SAMPLES, true)) {
-            Log.w(TAG, "no playback track over warm SCO")
+        play(overSco = true, refusal = "no playback track over warm SCO")
+    }
+
+    /** Opens the track behind [PREROLL_SAMPLES] of silence; over SCO, less what the mix holds already. */
+    private fun play(
+        overSco: Boolean,
+        refusal: String,
+    ) {
+        val pad = if (overSco) (PREROLL_SAMPLES - queued()).coerceAtLeast(0) else PREROLL_SAMPLES
+        val n = open(overSco, pad)
+        if (n == 0) {
+            Log.w(TAG, refusal)
             fail()
             return
         }
-        trackOverSco = true
+        track = n
+        trackOverSco = overSco
         state = State.ACTIVE
-        put(ShortArray(PREROLL_SAMPLES))
-        Timing.event("rx.pad n=%d", PREROLL_SAMPLES.toLong())
-        put(pcm)
+        Timing.event("rx.pad n=%d", pad.toLong())
     }
 
-    /** Releases everything and drops frames until [TRACK_IDLE_MS] of silence ends the burst. */
+    /** The track goes, and audio the mix still holds starts one on the new route. */
+    private fun rebuild() {
+        teardown()
+        if (queued() > 0) begin()
+    }
+
     private fun fail() {
         teardown()
         state = State.FAILED
-        armIdle()
+        discardBurst()
     }
 
-    private fun buffer(pcm: ShortArray) {
-        buffered.addLast(pcm)
-        bufferedSamples += pcm.size
-        while (bufferedSamples > SCO_PENDING_MAX_SAMPLES) bufferedSamples -= buffered.removeFirst().size
-    }
-
-    private fun replay() {
-        while (buffered.isNotEmpty()) put(buffered.removeFirst())
-        bufferedSamples = 0
-    }
-
-    private fun armIdle() {
-        drainLeftMs = Long.MAX_VALUE
+    /** FAILED: the audio goes until [TRACK_IDLE_MS] pass without more, which ends the burst. */
+    private fun discardBurst() {
+        discard()
         cancelIdle?.invoke()
-        cancelIdle = schedule(TRACK_IDLE_MS, Runnable { onIdle() })
+        cancelIdle = schedule(TRACK_IDLE_MS, Runnable { if (state == State.FAILED) state = State.IDLE })
     }
 
     private fun armSco(
@@ -286,48 +284,19 @@ internal class TrackSink(
         cancelSco?.invoke()
         cancelSco = null
     }
-
-    private fun onIdle() {
-        cancelIdle = null
-        if (state == State.FAILED) {
-            state = State.IDLE // the burst ended
-            return
-        }
-        if (state != State.ACTIVE) return
-        // Closing drops what the track has not played: the backlog replayed after SCO set-up can outlast the idle
-        // time. Wait while it plays out; a track that stopped playing (no progress since the last check) goes.
-        val left = pendingMs()
-        if (left in 1 until drainLeftMs) {
-            drainLeftMs = left
-            cancelIdle = schedule(left, Runnable { onIdle() })
-            return
-        }
-        if (!trackOverSco) {
-            teardown()
-            return
-        }
-        // Keep focus and SCO: media apps stay paused, and a reply within SCO_HOLD_MS starts at once.
-        close()
-        trackOverSco = false
-        state = State.SCO_HOT
-        armSco(SCO_HOLD_MS) { if (state == State.SCO_HOT) teardown() }
-    }
 }
 
 /**
- * The playback AudioTrack: voice communication and speech, 48 kHz mono 16-bit, at least 200 ms of buffer plus the
- * backlog [open] is given, so replaying audio buffered during focus and SCO set-up never blocks. It starts playing
- * from its first frame: the default start threshold is the whole buffer, which a short tone or a replayed backlog
- * never fills. TrackSink starts every track with at least [PREROLL_SAMPLES] queued, the margin the default threshold
- * gave. No app may capture it (ALLOW_CAPTURE_BY_NONE), and it has an audio session of its own: AOSP feeds a software
- * echo canceller no reverse stream from a shared session, and the device's own canceller takes its reference from the
- * output. Used from the playback thread only.
+ * The playback AudioTrack: voice communication and speech, 48 kHz mono 16-bit, with [TRACK_CAPACITY_FRAMES] of
+ * capacity, of which the writer keeps only the effective size filled (Playout). It starts once that is full, which
+ * the writer's first writes do at once. No app may capture it (ALLOW_CAPTURE_BY_NONE), and it has an audio session of
+ * its own. [open] and [close] run on the playback thread, after the writer let go of the previous track and before it
+ * takes the new one; the writer makes every call in between, through the [OutTrack] [open] returns.
  *
  * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
- * and the type of the device it is routed to (-1 for none); each write with its start position in the track (the next
- * write's shows how much it took), the track's latest presentation timestamp and its underrun count so far, and that
- * count again at each close. A playing track that runs dry underruns, so the count at a close includes the drain
- * after every burst it played; a burst's own underruns are the count's rise between its first and its last write.
+ * and the type of the device it is routed to (-1 for none); each write once it returns, with its start position in
+ * the track, the track's latest presentation timestamp (zeros until one) and its underrun count so far; and that count
+ * again at each close.
  */
 internal class PcmTrack(
     private val preferred: () -> AudioDeviceInfo?,
@@ -335,55 +304,48 @@ internal class PcmTrack(
     /** The open track; read by the device tests. */
     internal var track: AudioTrack? = null
         private set
-    private var framesWritten = 0L
 
-    /** Over SCO the track has no explicit device: the communication device ScoLink pinned routes it. */
-    fun open(
-        backlogSamples: Int,
-        overSco: Boolean,
-    ): Boolean {
+    /** A new track, playing; null when none opens. Over SCO it has no explicit device: ScoLink's pin routes it. */
+    fun open(overSco: Boolean): OutTrack? {
         close()
         val bytes =
             AudioTrack
                 .getMinBufferSize(SAMPLE_RATE_HZ, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                .coerceAtLeast(SAMPLE_RATE_HZ * Short.SIZE_BYTES / 5) + backlogSamples * Short.SIZE_BYTES
-        val builder =
-            AudioTrack
-                .Builder()
-                .setAudioAttributes(
-                    AudioAttributes
-                        .Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
-                        .build(),
-                ).setAudioFormat(
-                    AudioFormat
-                        .Builder()
-                        .setSampleRate(SAMPLE_RATE_HZ)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build(),
-                ).setBufferSizeInBytes(bytes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
+                .coerceAtLeast(TRACK_CAPACITY_FRAMES * Short.SIZE_BYTES)
         val t =
             try {
-                builder.build()
+                AudioTrack
+                    .Builder()
+                    .setAudioAttributes(
+                        AudioAttributes
+                            .Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
+                            .build(),
+                    ).setAudioFormat(
+                        AudioFormat
+                            .Builder()
+                            .setSampleRate(SAMPLE_RATE_HZ)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build(),
+                    ).setBufferSizeInBytes(bytes)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
             } catch (e: UnsupportedOperationException) {
                 Log.e(TAG, "AudioTrack refused the format", e)
-                return false
+                return null
             }
         try {
-            t.setStartThresholdInFrames(FRAME_SAMPLES)
             t.preferredDevice = if (overSco) null else preferred()
             t.play()
         } catch (e: IllegalStateException) {
             Log.e(TAG, "AudioTrack did not start", e)
             t.release()
-            return false
+            return null
         }
         track = t
-        framesWritten = 0
         if (Timing.on) {
             Timing.event(
                 "rx.track perf=%d cap=%d size=%d dev=%d",
@@ -393,26 +355,7 @@ internal class PcmTrack(
                 t.routedDevice?.type?.toLong() ?: -1L,
             )
         }
-        return true
-    }
-
-    /** Blocks until there is room; the mixer's frame clock and the backlog room in [open] keep it from waiting. */
-    fun put(pcm: ShortArray) {
-        val t = track ?: return
-        val n = t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-        if (Timing.on) {
-            // Where this write starts in the track, and the track's latest presented (position, time): zeros until one.
-            val stamp = AudioTimestamp().also { t.getTimestamp(it) }
-            Timing.event("rx.put pos=%d ppos=%d pts=%d u=%d", framesWritten, stamp.framePosition, stamp.nanoTime, t.underrunCount.toLong())
-        }
-        if (n < 0) Log.w(TAG, "AudioTrack write failed") else framesWritten += n
-    }
-
-    /** The audio written and not yet played, in milliseconds, rounded up. */
-    fun pendingMs(): Long {
-        val t = track ?: return 0
-        val played = t.playbackHeadPosition.toLong() and 0xFFFF_FFFFL // an unsigned 32-bit frame count
-        return ((framesWritten - played) * 1000 + SAMPLE_RATE_HZ - 1).coerceAtLeast(0) / SAMPLE_RATE_HZ
+        return Out(t)
     }
 
     fun close() {
@@ -433,4 +376,51 @@ internal class PcmTrack(
     fun retarget() {
         track?.preferredDevice = preferred()
     }
+
+    /** The writer's side of [t]. */
+    private class Out(
+        private val t: AudioTrack,
+    ) : OutTrack {
+        private var written = 0L
+        private val stamp = AudioTimestamp()
+
+        override fun write(pcm: ShortArray): Int =
+            try {
+                val n = t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+                if (Timing.on) {
+                    // Where this write starts in the track, and the track's latest presented (position, time).
+                    if (!t.getTimestamp(stamp)) {
+                        stamp.framePosition = 0
+                        stamp.nanoTime = 0
+                    }
+                    Timing.event(
+                        "rx.put pos=%d ppos=%d pts=%d u=%d",
+                        written,
+                        stamp.framePosition,
+                        stamp.nanoTime,
+                        t.underrunCount.toLong(),
+                    )
+                }
+                if (n > 0) written += n
+                n
+            } catch (_: IllegalStateException) {
+                -1 // released under the write, once a detach gave up waiting for it
+            }
+
+        override fun pendingMs(): Long =
+            try {
+                unplayedMs(written, t.playbackHeadPosition)
+            } catch (_: IllegalStateException) {
+                0 // released under the writer, once a detach gave up waiting for it
+            }
+    }
 }
+
+/**
+ * Of [written] frames, the milliseconds not yet played, rounded up, given the track's playback [head]: a 32-bit frame
+ * count that wraps every 2^32 frames (about 24.9 h at 48 kHz), so the two are compared in 32 bits.
+ */
+internal fun unplayedMs(
+    written: Long,
+    head: Int,
+): Long = ((written.toInt() - head).coerceAtLeast(0) * 1000L + SAMPLE_RATE_HZ - 1) / SAMPLE_RATE_HZ

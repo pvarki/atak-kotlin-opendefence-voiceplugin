@@ -4,7 +4,6 @@ package fi.opendefence.atak.voice.audio.playback
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.Timing
-import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.timings
@@ -15,9 +14,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Playback's M2 timing lines (VOICE-ROADMAP M2): each packet's arrival and decode, a speaker's first frame mixed with
- * whether its track was open already, and each new track's silent pad, which tells where its voice starts. They change
- * nothing that is played.
+ * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
+ * start with whether the track was open already and the start wait, a dry run mid-burst, and each new track's silent
+ * pad, which tells where its voice starts. They change nothing that is played.
  */
 class PlaybackTimingTest {
     @BeforeTest
@@ -38,27 +37,38 @@ class PlaybackTimingTest {
         }
 
     /**
-     * Two speakers, a terminator and a speaker coming back after running dry: the frames written, in order, to a track
-     * that opens at the first write.
+     * Two speakers and a terminator; then, on a track already open, a speaker's next burst, which runs dry and comes
+     * back: the mix the writer pulled, 10 ms at a time.
      */
     private fun play(timing: Boolean): List<List<Short>> {
         Timing.on = timing
         val scheduler = ManualScheduler()
-        val written = mutableListOf<List<Short>>()
-        val opened = { written.isNotEmpty() }
-        val playback = AudioPlayback({ decoder }, { written += it.toList() }, { scheduler.now }, scheduler.delayed(), opened)
+        val pulled = mutableListOf<List<Short>>()
+        val out = ShortArray(PULL_SAMPLES)
+        var open = false
+        val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { open }, {})
+
+        fun pullFor(ms: Long) =
+            repeat((ms / 10).toInt()) {
+                scheduler.advance(10)
+                playback.pull(out)
+                pulled += out.toList()
+            }
         playback.play(5, byteArrayOf(1), false)
         playback.play(5, byteArrayOf(2), false)
         playback.play(6, byteArrayOf(3), false)
-        playback.play(5, byteArrayOf(), true)
-        scheduler.advance(FRAME_MS * 5L)
+        playback.play(5, byteArrayOf(), true) // speaker 5's burst ends: running dry next is no dry run
+        pullFor(100)
+        open = true
         playback.play(5, byteArrayOf(4), false)
-        scheduler.advance(FRAME_MS * 5L)
-        return written
+        pullFor(100) // no terminator: it ran dry mid-burst
+        playback.play(5, byteArrayOf(5), false)
+        pullFor(100)
+        return pulled
     }
 
     @Test
-    fun `playback logs each arrival, each decode and a speaker's first frame mixed, never the speaker`() {
+    fun `playback logs each arrival and decode, a speaker's start and a dry run mid-burst, never the speaker`() {
         play(timing = true)
         val lines = timings().map { it.replace(Regex(" dur=\\d+"), "") }
         assertEquals(
@@ -70,11 +80,15 @@ class PlaybackTimingTest {
                 "rx.dec",
                 "rx.dec",
                 "rx.dec",
-                "rx.mix warm=0", // speaker 5, two frames queued: no jitter wait; the track opens with it
-                "rx.mix warm=1", // speaker 6, one frame: after the jitter wait
+                "rx.mix warm=0 cushion=$JITTER_MS", // speaker 5, two frames queued: no wait
+                "rx.mix warm=0 cushion=$JITTER_MS", // speaker 6, one frame: after the wait
                 "rx.play last=0",
                 "rx.dec",
-                "rx.mix warm=1", // speaker 5 back after running dry
+                "rx.mix warm=1 cushion=$JITTER_MS", // speaker 5's next burst, on the open track
+                "rx.play last=0",
+                "rx.dec",
+                "rx.dry", // its burst's audio came after it had run dry
+                "rx.mix warm=1 cushion=$JITTER_MS",
             ),
             lines,
         )
@@ -82,108 +96,62 @@ class PlaybackTimingTest {
     }
 
     @Test
-    fun `a burst's first frame mixed is warm while the sink's track is still open`() {
+    fun `a burst's start is warm while the sink's track is still open`() {
         Timing.on = true
-        val clock = ManualScheduler()
-        lateinit var sink: TrackSink
-        sink =
-            TrackSink(
-                schedule = clock.delayed(),
-                focus = { on -> if (on) clock.execute { sink.onFocus(true) } },
-                needsSco = { false },
-                sco = {},
-                open = { _, _ -> true },
-                put = {},
-                close = {},
-                pendingMs = { 0L },
-                routedType = { null },
-                retarget = {},
-            )
-        val playback = AudioPlayback({ decoder }, sink::write, { clock.now }, clock.delayed(), { sink.state == TrackSink.State.ACTIVE })
-
-        fun burst() {
-            repeat(3) { playback.play(5, byteArrayOf(1), false) }
-            clock.advance(FRAME_MS * 5L)
-        }
-        burst() // focus and a new track
-        burst() // a reply within the idle time
-        clock.advance(TRACK_IDLE_MS)
-        burst() // after the idle close: a new track again
-        assertEquals(listOf("rx.mix warm=0", "rx.mix warm=1", "rx.mix warm=0"), timings().filter { it.startsWith("rx.mix") })
+        val rig = PlaybackRig()
+        rig.burst(3)
+        rig.run(200) // focus and a new track
+        rig.burst(3)
+        rig.run(200) // a reply within the idle time
+        rig.run(TRACK_IDLE_MS + 200)
+        assertEquals(1, rig.track.opens)
+        rig.burst(3)
+        rig.run(200) // after the idle close: a new track again
+        assertEquals(
+            listOf("rx.mix warm=0 cushion=$JITTER_MS", "rx.mix warm=1 cushion=$JITTER_MS", "rx.mix warm=0 cushion=$JITTER_MS"),
+            timings().filter { it.startsWith("rx.mix") },
+        )
     }
 
     @Test
     fun `the timing lines change nothing that is played`() {
         val timed = play(timing = true)
-        assertTrue(timed.isNotEmpty())
+        assertTrue(timed.any { pull -> pull.any { it != 0.toShort() } })
         assertEquals(play(timing = false), timed)
     }
 
     @Test
     fun `with timing off, playback logs no timing line`() {
         play(timing = false)
-        sink(timing = false)
+        sco(timing = false)
         assertEquals(emptyList(), timings())
     }
 
     @Test
-    fun `each new track logs its silent pad once it is written, so its voice starts at position n`() {
+    fun `each new track logs its pad as it opens, so its voice starts at position n`() {
         assertEquals(
             listOf(
-                "put $PREROLL_SAMPLES",
                 "rx.pad n=$PREROLL_SAMPLES", // focus came: a track behind the pre-roll
-                "put 960",
-                "put ${PREROLL_SAMPLES - 960}",
-                "rx.pad n=${PREROLL_SAMPLES - 960}", // SCO came up: the cushion the buffered frame lacks
-                "put 960",
-                "put $PREROLL_SAMPLES",
-                "rx.pad n=$PREROLL_SAMPLES", // a reply on warm SCO
-                "put 960",
+                "rx.pad n=${PREROLL_SAMPLES - FRAME_SAMPLES}", // SCO came up: the pad the buffered frame lacks
+                "rx.pad n=${PREROLL_SAMPLES - FRAME_SAMPLES}", // a reply on warm SCO
             ),
-            sink(timing = true),
+            sco(timing = true),
         )
     }
 
-    // A burst on the speaker, one over an HFP-only headset, then a reply on the warm link: each put's size, and the
-    // timing lines between them.
-    private fun sink(timing: Boolean): List<String> {
+    // A burst on the speaker, one over an HFP-only headset, then a reply on the warm link: the pad lines.
+    private fun sco(timing: Boolean): List<String> {
         Timing.on = timing
-        val clock = ManualScheduler()
-        val trail = mutableListOf<String>()
-        var hfpOnly = false
-        var logged = 0
-
-        // The timing lines logged since the last call, onto the trail.
-        fun note() = timings().drop(logged).forEach { trail += it }.also { logged = timings().size }
-
-        lateinit var sink: TrackSink
-        sink =
-            TrackSink(
-                schedule = clock.delayed(),
-                focus = { on -> if (on) clock.execute { sink.onFocus(true) } },
-                needsSco = { hfpOnly },
-                sco = {},
-                open = { _, _ -> true },
-                put = {
-                    note()
-                    trail += "put ${it.size}"
-                },
-                close = {},
-                pendingMs = { 0L },
-                routedType = { null },
-                retarget = {},
-            )
-        val frame = ShortArray(960)
-        sink.write(frame)
-        clock.runUntilIdle()
-        clock.advance(TRACK_IDLE_MS)
-        hfpOnly = true
-        sink.write(frame)
-        clock.runUntilIdle()
-        sink.onScoUp()
-        clock.advance(TRACK_IDLE_MS)
-        sink.write(frame)
-        note()
-        return trail
+        val rig = PlaybackRig()
+        rig.burst(3)
+        rig.run(TRACK_IDLE_MS + 200)
+        rig.hfpOnly = true
+        rig.burst(3)
+        rig.run(TRACK_IDLE_MS + 200) // played, and the track closed: SCO_HOT
+        assertEquals(TrackSink.State.SCO_HOT, rig.sink.state)
+        rig.burst(1)
+        rig.run(100)
+        assertEquals(3, rig.track.opens)
+        return timings().filter { it.startsWith("rx.pad") }
     }
 }

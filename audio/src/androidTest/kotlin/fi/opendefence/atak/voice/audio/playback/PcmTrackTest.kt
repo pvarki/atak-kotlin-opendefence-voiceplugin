@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +24,7 @@ class PcmTrackTest {
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.TIRAMISU) // AudioTrack.getAudioAttributes
     fun noAppMayCaptureTheVoicePlayed() {
         try {
-            assertTrue(pcm.open(0, overSco = false))
+            assertNotNull(pcm.open(overSco = false))
             val attributes = checkNotNull(pcm.track).audioAttributes
             assertEquals(AudioAttributes.ALLOW_CAPTURE_BY_NONE, attributes.allowedCapturePolicy)
             assertEquals(AudioAttributes.USAGE_VOICE_COMMUNICATION, attributes.usage)
@@ -35,14 +36,34 @@ class PcmTrackTest {
     @Test
     fun eachTrackHasAnAudioSessionOfItsOwn() {
         try {
-            pcm.open(0, overSco = false)
+            pcm.open(overSco = false)
             val first = checkNotNull(pcm.track).audioSessionId
-            pcm.open(0, overSco = false)
+            pcm.open(overSco = false)
             val second = checkNotNull(pcm.track).audioSessionId
             assertTrue("session $first", first > 0)
             assertNotEquals("a new track, a new session: none is shared", first, second)
         } finally {
             pcm.close()
         }
+    }
+
+    @Test
+    fun aBlockingWriteIsPacedByTheDevice() {
+        try {
+            val out = checkNotNull(pcm.open(overSco = false))
+            val silence = ShortArray(PULL_SAMPLES)
+            val started = System.nanoTime()
+            repeat(WRITES) { assertEquals(PULL_SAMPLES, out.write(silence)) }
+            val tookMs = (System.nanoTime() - started) / 1_000_000
+            // All but the effective buffer had to wait for the device to play it.
+            assertTrue("$WRITES writes of 10 ms took $tookMs ms", tookMs >= WRITES * 10 / 2)
+            assertTrue("${out.pendingMs()} ms queued", out.pendingMs() <= TRACK_CAPACITY_FRAMES / PULL_SAMPLES * 10L)
+        } finally {
+            pcm.close()
+        }
+    }
+
+    private companion object {
+        const val WRITES = 100
     }
 }

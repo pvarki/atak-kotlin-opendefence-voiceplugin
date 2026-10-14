@@ -9,21 +9,24 @@ import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Playback without a device: decoders are fakes whose first payload byte is the PCM level they decode to, and the
- * playback thread is a manual scheduler, so its clock and the frame clock move only when the test says so.
+ * Playback without a device: decoders are fakes whose first payload byte is the PCM level they decode to, the
+ * playback thread is a manual scheduler, and the test pulls the mix as the writer would, 10 ms at a time.
  */
 class AudioPlaybackTest {
     private val scheduler = ManualScheduler()
-    private val written = mutableListOf<ShortArray>()
     private val built = mutableListOf<FakeDecoder>()
     private var buildFails = 0
     private var decodes = 0
+    private var demands = 0
+    private val out = ShortArray(PULL_SAMPLES)
 
     private inner class FakeDecoder : OpusDecoder {
         var closed = false
@@ -48,15 +51,26 @@ class AudioPlaybackTest {
                 }
                 FakeDecoder().also { built += it }
             },
-            write = { written += it },
             now = { scheduler.now },
             schedule = scheduler.delayed(),
             trackOpen = { false },
+            demand = { demands++ },
         )
 
     private fun packet(level: Int) = byteArrayOf(level.toByte())
 
-    private fun ShortArray.isLevel(level: Int) = all { it.toInt() == level }
+    /** One pull's first sample, every sample of these tests' pulls being the same: 0 for silence. */
+    private fun pull(): Int {
+        playback.pull(out)
+        return out[0].toInt()
+    }
+
+    /** Pulls for [ms], 10 ms of the clock before each. */
+    private fun pullFor(ms: Long): List<Int> =
+        List((ms / 10).toInt()) {
+            scheduler.advance(10)
+            pull()
+        }
 
     @Test
     fun `decoders stay within the LRU bound and the least recently used one goes`() {
@@ -102,37 +116,115 @@ class AudioPlaybackTest {
         playback.play(2, packet(2), false)
         playback.play(3, packet(30), false)
         playback.play(4, packet(30), false)
-        scheduler.advance(FRAME_MS.toLong())
-        assertEquals(1, written.size, "four speakers make one frame")
-        assertTrue(written[0].all { it == Short.MAX_VALUE })
+        scheduler.advance(JITTER_MS)
+        assertEquals(listOf(Short.MAX_VALUE.toInt(), Short.MAX_VALUE.toInt()), List(2) { pull() }, "four speakers, one frame each")
         playback.play(1, packet(-30), false)
         playback.play(2, packet(-30), false)
         playback.play(3, packet(3), false)
-        scheduler.advance(FRAME_MS.toLong())
-        assertTrue(written[1].all { it == Short.MIN_VALUE })
+        scheduler.advance(JITTER_MS)
+        assertEquals(listOf(Short.MIN_VALUE.toInt(), Short.MIN_VALUE.toInt(), 0), List(3) { pull() })
         playback.play(1, packet(1), false)
         playback.play(2, packet(2), false)
-        scheduler.advance(FRAME_MS.toLong())
-        assertTrue(written[2].isLevel(3000))
-        assertEquals(3, written.size)
+        scheduler.advance(JITTER_MS)
+        assertEquals(3000, pull())
     }
 
     @Test
-    fun `two speakers whose packets interleave are summed at the frame rate`() {
+    fun `two speakers whose packets interleave are summed sample by sample`() {
         // Each speaker sends one 20 ms packet every 20 ms, the second 10 ms after the first, for one second.
+        val heard = mutableListOf<Int>()
         repeat(PACKETS) {
             playback.play(1, packet(1), false)
-            scheduler.advance(FRAME_MS / 2L)
+            heard += pullFor(10)
             playback.play(2, packet(2), false)
-            scheduler.advance(FRAME_MS / 2L)
+            heard += pullFor(10)
         }
-        assertEquals(PACKETS, written.size, "one frame per 20 ms, never more")
-        assertEquals(PACKETS - 1, written.count { it.isLevel(3000) }, "every frame but the first holds both speakers")
-        scheduler.advance(1_000)
-        assertEquals(PACKETS + 1, written.size, "the second speaker's last packet plays alone, then the clock stops")
-        assertTrue(written.first().isLevel(1000))
-        assertTrue(written.last().isLevel(2000))
+        heard += pullFor(100)
+        val audible = heard.filter { it != 0 }
+        assertEquals(listOf(1000) + List(2 * PACKETS - 1) { 3000 } + listOf(2000), audible)
         assertEquals(1, scheduler.queued, "only the decoder expiry is left")
+    }
+
+    @Test
+    fun `a speaker starts once it holds two frames, or JITTER_MS after its first audio came`() {
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        assertEquals(0, pull(), "one frame, too early")
+        scheduler.advance(JITTER_MS - 1)
+        assertEquals(0, pull())
+        scheduler.advance(1)
+        assertEquals(1000, pull())
+        playback.play(2, packet(2), false)
+        playback.play(2, packet(2), false)
+        scheduler.runUntilIdle()
+        assertEquals(3000, pull(), "two frames: at once")
+    }
+
+    @Test
+    fun `a speaker that runs dry stops and waits again`() {
+        playback.play(1, packet(1), false)
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        assertEquals(List(4) { 1000 }, List(4) { pull() })
+        assertEquals(0, pull(), "dry")
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        assertEquals(0, pull(), "one frame waits again")
+        scheduler.advance(JITTER_MS)
+        assertEquals(1000, pull())
+    }
+
+    @Test
+    fun `new audio tells the sink once per batch of requests`() {
+        playback.play(1, packet(1), false)
+        playback.play(2, packet(1), false)
+        scheduler.runUntilIdle()
+        assertEquals(1, demands)
+        playback.play(1, ByteArray(0), true) // a terminator alone is no audio
+        scheduler.runUntilIdle()
+        assertEquals(1, demands)
+        playback.tone(ShortArray(10)) { _, _ -> }
+        scheduler.runUntilIdle()
+        assertEquals(2, demands)
+    }
+
+    @Test
+    fun `a clear in the same batch drops the news of the audio before it`() {
+        playback.play(1, packet(1), false)
+        playback.clear() // a release with a packet still in flight
+        scheduler.runUntilIdle()
+        assertEquals(0, demands, "nothing asks for focus after the release")
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        assertEquals(1, demands, "later packets start afresh")
+    }
+
+    @Test
+    fun `queued is the most audio a speaker or the tone holds`() {
+        assertEquals(0, playback.queued())
+        playback.play(1, packet(1), false)
+        playback.play(1, packet(1), false)
+        playback.play(2, packet(1), false)
+        playback.tone(ShortArray(100)) { _, _ -> }
+        scheduler.runUntilIdle()
+        assertEquals(2 * FRAME_SAMPLES, playback.queued())
+        pull()
+        assertEquals(2 * FRAME_SAMPLES - PULL_SAMPLES, playback.queued())
+    }
+
+    @Test
+    fun `discard drops every speaker's audio and the tone, which is done unplayed`() {
+        val done = mutableListOf<String>()
+        playback.play(1, packet(1), false)
+        playback.play(2, packet(2), false)
+        playback.tone(ShortArray(FRAME_SAMPLES) { 5 }) { played, queuedMs -> done += "$played $queuedMs" }
+        scheduler.runUntilIdle()
+        playback.discard()
+        assertEquals(listOf("false 0"), done)
+        assertEquals(0, playback.queued())
+        scheduler.advance(JITTER_MS)
+        assertEquals(0, pull())
+        assertEquals(2, built.count { !it.closed }, "the decoders stay")
     }
 
     @Test
@@ -140,10 +232,10 @@ class AudioPlaybackTest {
         buildFails = 1
         playback.play(1, packet(1), false) // no decoder for session 1
         playback.play(2, packet(2), false)
-        scheduler.advance(FRAME_MS.toLong())
+        scheduler.advance(JITTER_MS)
         assertEquals(1, built.size)
-        assertTrue(written.single().isLevel(2000))
-        scheduler.advance(DECODER_IDLE_MS - 1 - FRAME_MS)
+        assertEquals(2000, pull())
+        scheduler.advance(DECODER_IDLE_MS - 1 - JITTER_MS)
         playback.play(1, packet(1), false)
         scheduler.runUntilIdle()
         assertEquals(1, built.size, "still muted: no new decoder")
@@ -157,18 +249,19 @@ class AudioPlaybackTest {
     fun `a flood of bad packets costs a few decoders and one warning while another speaker plays on`() {
         Log.lines.clear()
         val window = (DECODER_IDLE_MS / FRAME_MS).toInt()
+        val heard = mutableListOf<Int>()
         repeat(window) {
             playback.play(1, byteArrayOf(THROW), false)
             playback.play(2, packet(2), false)
-            scheduler.advance(FRAME_MS.toLong())
+            heard += pullFor(FRAME_MS.toLong())
         }
         val session1Builds = built.size - 1 // session 2 keeps its one decoder
         assertTrue(session1Builds <= DECODE_FAILURES_MAX + 1, "session 1 built $session1Builds decoders")
         assertEquals(1, built.count { !it.closed }, "only session 2's decoder is open")
         assertEquals(1, Log.lines.count { it.startsWith("W/ODVoice: a speaker's decoder keeps failing") })
         assertTrue(Log.lines.none { it.contains("corrupt packet") }, "no exception text per packet")
-        assertTrue(written.size >= window - 1, "session 2 played ${written.size} of $window frames")
-        assertTrue(written.all { it.isLevel(2000) }, "nothing of session 1 reached the mix")
+        assertTrue(heard.count { it == 2000 } >= 2 * (window - 2), "session 2 played ${heard.count { it == 2000 }} pulls")
+        assertTrue(heard.all { it == 0 || it == 2000 }, "nothing of session 1 reached the mix")
         // The mute ends: the next bad packet is decoded, and fails, with a fresh decoder.
         scheduler.advance(FRAME_MS.toLong() * DECODE_FAILURES_MAX)
         playback.play(1, byteArrayOf(THROW), false)
@@ -180,15 +273,16 @@ class AudioPlaybackTest {
     fun `bad packets between good ones cannot rebuild a decoder per packet`() {
         Log.lines.clear()
         val window = (DECODER_IDLE_MS / FRAME_MS).toInt()
+        val heard = mutableListOf<Int>()
         repeat(window) { i ->
             playback.play(1, if (i % 2 == 0) byteArrayOf(THROW) else packet(1), false)
             playback.play(2, packet(2), false)
-            scheduler.advance(FRAME_MS.toLong())
+            heard += pullFor(FRAME_MS.toLong())
         }
         val session1Builds = built.size - 1 // session 2 keeps its one decoder
         assertTrue(session1Builds <= DECODE_FAILURES_MAX, "session 1 built $session1Builds decoders in 30 s")
         assertEquals(1, Log.lines.count { it.startsWith("W/ODVoice: a speaker's decoder keeps failing") })
-        assertTrue(written.size >= window - 1, "session 2 played ${written.size} of $window frames")
+        assertTrue(heard.count { it != 0 } >= 2 * (window - 2), "session 2 played ${heard.count { it != 0 }} pulls")
     }
 
     @Test
@@ -198,8 +292,7 @@ class AudioPlaybackTest {
             scheduler.advance(DECODER_IDLE_MS)
         }
         playback.play(1, packet(1), false)
-        scheduler.advance(FRAME_MS * 3L)
-        assertTrue(written.single().isLevel(1000), "never muted")
+        assertEquals(listOf(0, 1000, 1000, 0), pullFor(40), "never muted")
         scheduler.advance(DECODER_IDLE_MS)
         assertEquals(0, scheduler.queued, "the failure counts expired with the decoder")
     }
@@ -212,17 +305,16 @@ class AudioPlaybackTest {
         scheduler.runUntilIdle()
         assertTrue(built.single().closed)
         playback.play(1, packet(1), false)
-        scheduler.advance(FRAME_MS * 3L)
-        assertEquals(2, built.size, "a fresh decoder, no mute")
-        assertEquals(2, written.size)
+        assertEquals(4, pullFor(60).count { it == 1000 }, "both frames, on a fresh decoder")
+        assertEquals(2, built.size, "no mute")
     }
 
     @Test
     fun `a terminator alone plays nothing and builds nothing`() {
         playback.play(1, ByteArray(0), true)
-        scheduler.advance(FRAME_MS.toLong())
+        assertEquals(listOf(0, 0, 0), pullFor(30))
         assertTrue(built.isEmpty())
-        assertTrue(written.isEmpty())
+        assertEquals(0, demands)
     }
 
     @Test
@@ -252,7 +344,6 @@ class AudioPlaybackTest {
                         override fun close() = Unit
                     }
                 },
-                write = {},
                 now = { System.nanoTime() / 1_000_000 },
                 schedule = { ms, task ->
                     val future = thread.schedule(task, ms, TimeUnit.MILLISECONDS)
@@ -260,6 +351,7 @@ class AudioPlaybackTest {
                     cancel
                 },
                 trackOpen = { false },
+                demand = {},
             )
         repeat(10_000) {
             slow.play(1, packet(1), false)
@@ -271,6 +363,47 @@ class AudioPlaybackTest {
         assertTrue(thread.awaitTermination(30, TimeUnit.SECONDS))
         assertTrue(maxWaiting.get() <= PLAY_QUEUE_MAX, "waiting peaked at ${maxWaiting.get()}")
         assertEquals(0, slow.waiting)
+    }
+
+    @Test
+    fun `the writer takes every sample the playback thread queues, each once, on their own threads`() {
+        val play = Executors.newSingleThreadScheduledExecutor()
+        val p =
+            AudioPlayback(
+                newDecoder = {
+                    object : OpusDecoder {
+                        override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { 1 }
+
+                        override fun close() = Unit
+                    }
+                },
+                now = { System.nanoTime() / 1_000_000 },
+                schedule = { ms, task ->
+                    val future = play.schedule(task, ms, TimeUnit.MILLISECONDS)
+                    val cancel: () -> Unit = { future.cancel(false) }
+                    cancel
+                },
+                trackOpen = { true },
+                demand = {},
+            )
+        val taken = AtomicLong()
+        val writer =
+            thread(name = "writer") {
+                val buffer = ShortArray(PULL_SAMPLES)
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+                while (taken.get() < STRESS_SAMPLES && System.nanoTime() < deadline) {
+                    p.pull(buffer)
+                    taken.addAndGet(buffer.sumOf { it.toLong() })
+                }
+            }
+        repeat(STRESS_PACKETS) {
+            while (p.waiting > PLAY_QUEUE_MAX / 2) Thread.sleep(1) // none dropped at the queue's bound
+            p.play(1 + it % 3, packet(1), false) // three speakers, so the queues grow, wrap and run dry
+            if (it % 50 == 0) Thread.sleep(1)
+        }
+        writer.join(35_000)
+        play.shutdownNow()
+        assertEquals(STRESS_SAMPLES, taken.get(), "every sample once: none lost, none twice")
     }
 
     @Test
@@ -286,56 +419,70 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a speaker's decoded backlog is capped`() {
-        // The thread is stuck while one speaker floods: past the cap, the oldest audio goes.
-        repeat(PLAY_QUEUE_MAX) { playback.play(1, packet(1), false) }
-        scheduler.advance(DECODER_IDLE_MS / 10)
-        assertEquals(SPEAKER_BACKLOG_SAMPLES / FRAME_SAMPLES, written.size)
+    fun `a speaker's decoded backlog is capped, the oldest audio going first`() {
+        // The writer is not pulling while one speaker floods: past the cap, the oldest audio goes.
+        repeat(PLAY_QUEUE_MAX) { playback.play(1, packet(1 + it / 128), false) }
+        scheduler.runUntilIdle()
+        assertEquals(SPEAKER_BACKLOG_SAMPLES, playback.queued())
+        val heard = pullFor(SPEAKER_BACKLOG_SAMPLES / PULL_SAMPLES * 10L + 100)
+        assertEquals(SPEAKER_BACKLOG_SAMPLES / PULL_SAMPLES, heard.count { it != 0 })
+        val kept = SPEAKER_BACKLOG_SAMPLES / FRAME_SAMPLES
+        assertEquals(kept - 128, heard.count { it == 1000 } / 2, "the oldest frames, all of level 1, went")
+        assertEquals(128, heard.count { it == 2000 } / 2)
     }
 
     @Test
-    fun `a tone plays at once, mixes over voice and reports done after its last sample`() {
-        var done = 0
-        playback.tone(ShortArray(FRAME_SAMPLES + 10) { 100 }) { done++ }
+    fun `a tone plays at once over the voice, and is done once the write of its last sample returned`() {
+        val done = mutableListOf<String>()
+        playback.tone(ShortArray(PULL_SAMPLES + 10) { 100 }) { played, queuedMs -> done += "$played $queuedMs" }
+        playback.play(1, packet(1), false)
         playback.play(1, packet(1), false)
         scheduler.runUntilIdle()
-        assertEquals(1, written.size, "the tone needs no jitter buffer")
-        assertTrue(written[0].isLevel(100))
-        scheduler.advance(FRAME_MS.toLong())
-        assertEquals(2, written.size)
-        assertContentEquals(ShortArray(10) { 1100 }, written[1].copyOf(10))
-        assertTrue(written[1].drop(10).all { it.toInt() == 1000 })
-        assertEquals(1, done)
+        assertEquals(PULLED_AUDIBLE, playback.pull(out), "no start wait for the tone; the voice starts with two frames")
+        assertTrue(out.all { it.toInt() == 1100 })
+        assertEquals(PULLED_AUDIBLE or PULLED_TONE_END, playback.pull(out))
+        assertContentEquals(ShortArray(10) { 1100 }, out.copyOf(10))
+        assertTrue(out.drop(10).all { it.toInt() == 1000 })
+        assertEquals(emptyList(), done, "not before its write returned")
+        playback.toneWritten(true, 37)
+        assertEquals(listOf("true 37"), done)
+        playback.toneWritten(true, 0)
+        assertEquals(1, done.size)
     }
 
     @Test
-    fun `an empty tone reports done without writing`() {
+    fun `an empty tone ends at the first pull, which plays nothing`() {
         var done = 0
-        playback.tone(ShortArray(0)) { done++ }
-        scheduler.advance(FRAME_MS * 3L)
+        playback.tone(ShortArray(0)) { _, _ -> done++ }
+        scheduler.runUntilIdle()
+        assertEquals(PULLED_TONE_END, playback.pull(out))
+        playback.toneWritten(true, 0)
         assertEquals(1, done)
-        assertTrue(written.isEmpty())
-        assertEquals(0, scheduler.queued, "the frame clock stopped")
+        assertEquals(0, playback.pull(out))
     }
 
     @Test
     fun `a cancelled tone stops and never reports done`() {
         var done = 0
-        val cancel = playback.tone(ShortArray(FRAME_SAMPLES * 10) { 100 }) { done++ }
+        val cancel = playback.tone(ShortArray(FRAME_SAMPLES * 10) { 100 }) { _, _ -> done++ }
+        scheduler.runUntilIdle()
+        assertEquals(100, pull())
         cancel()
-        scheduler.advance(FRAME_MS * 10L)
-        assertTrue(written.isEmpty())
+        scheduler.runUntilIdle()
+        assertEquals(List(20) { 0 }, pullFor(200))
+        playback.toneWritten(true, 0)
         assertEquals(0, done)
     }
 
     @Test
     fun `a newer tone replaces an older one`() {
         val calls = mutableListOf<String>()
-        playback.tone(ShortArray(FRAME_SAMPLES) { 1 }) { calls += "old" }
-        playback.tone(ShortArray(FRAME_SAMPLES) { 2 }) { calls += "new" }
-        scheduler.advance(FRAME_MS * 3L)
+        playback.tone(ShortArray(PULL_SAMPLES) { 1 }) { _, _ -> calls += "old" }
+        playback.tone(ShortArray(PULL_SAMPLES) { 2 }) { _, _ -> calls += "new" }
+        scheduler.runUntilIdle()
+        assertEquals(2, pull())
+        playback.toneWritten(true, 0)
         assertEquals(listOf("new"), calls)
-        assertTrue(written.single().isLevel(2))
     }
 
     @Test
@@ -343,11 +490,10 @@ class AudioPlaybackTest {
         playback.play(1, packet(1), false)
         scheduler.runUntilIdle()
         var done = 0
-        playback.tone(ShortArray(FRAME_SAMPLES) { 1 }) { done++ }
+        playback.tone(ShortArray(FRAME_SAMPLES) { 1 }) { _, _ -> done++ }
         playback.clear()
-        scheduler.advance(FRAME_MS * 3L)
+        assertEquals(List(10) { 0 }, pullFor(100))
         assertTrue(built.single().closed)
-        assertTrue(written.isEmpty())
         assertEquals(0, done)
         assertEquals(0, scheduler.queued)
     }
@@ -355,5 +501,7 @@ class AudioPlaybackTest {
     private companion object {
         const val THROW: Byte = 0x7F
         const val PACKETS = 50
+        const val STRESS_PACKETS = 3_000
+        const val STRESS_SAMPLES = STRESS_PACKETS.toLong() * FRAME_SAMPLES
     }
 }
