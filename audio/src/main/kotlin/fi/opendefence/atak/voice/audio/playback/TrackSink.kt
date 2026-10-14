@@ -15,7 +15,7 @@ import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 /**
  * Silence written after the last audible frame that ends playback's turn: without SCO focus goes back and the track
  * plays on (WARM); over SCO the track goes, and focus and SCO stay (SCO_HOT). FAILED also ends after this long without
- * new audio.
+ * new audio, and a speaker's packet this long after its previous one begins a new burst (AudioPlayback).
  */
 internal const val TRACK_IDLE_MS = 600L
 

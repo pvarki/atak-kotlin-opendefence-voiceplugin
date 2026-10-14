@@ -104,8 +104,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   `odvoice-out` run at `THREAD_PRIORITY_URGENT_AUDIO`: each blocks between turns, a turn waits only with a bound, and
   nothing re-posts itself without a delay. `odvoice-out` lives from the first track open to the attach's teardown;
   it writes 10 ms at a time with a blocking write, so the device paces it, and parks while no track plays and after
-  a write that did not block. One exception to §11.3's one owner per state: the speakers' queues and the tone, which
-  `odvoice-play` fills and `odvoice-out` drains under one short lock (no allocation, logging, IPC or blocking inside).
+  a write that did not block. One exception to §11.3's one owner per state: the speakers' queues, the tone and the
+  link's jitter cushion, which `odvoice-play` and `odvoice-out` both write under one short lock (no allocation,
+  logging, IPC or blocking inside).
 - Gradle never verifies `files()`, `fileTree()` or `apply(from)`; the fences refuse them, apart from takdev's
   hash-checked jar.
 - Use `object :`, never SAM lambdas, in ATAK callbacks. Never add `proguard-android-optimize.txt`.

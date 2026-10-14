@@ -17,8 +17,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Playback without a device: decoders are fakes whose first payload byte is the PCM level they decode to, the
- * playback thread is a manual scheduler, and the test pulls the mix as the writer would, 10 ms at a time.
+ * Playback without a device: decoders are fakes whose first payload byte is the PCM level they decode to (with
+ * [holdNext], as MediaCodec may, the next decode puts out nothing and that decoder's next one both packets' audio;
+ * with [loseNext] the next packet's audio never comes out), the playback thread is a manual scheduler, and the test
+ * pulls the mix as the writer would, 10 ms at a time.
  */
 class AudioPlaybackTest {
     private val scheduler = ManualScheduler()
@@ -26,15 +28,22 @@ class AudioPlaybackTest {
     private var buildFails = 0
     private var decodes = 0
     private var demands = 0
+    private var trackOpen = false
+    private var holdNext = false
+    private var loseNext = false
     private val out = ShortArray(PULL_SAMPLES)
 
     private inner class FakeDecoder : OpusDecoder {
         var closed = false
+        private var held = ShortArray(0)
 
         override fun decode(opus: ByteArray): ShortArray {
             decodes++
             check(opus[0] != THROW) { "corrupt packet" }
-            return ShortArray(FRAME_SAMPLES) { (opus[0] * 1000).toShort() }
+            if (loseNext) return ShortArray(0).also { loseNext = false }
+            val pcm = held + ShortArray(FRAME_SAMPLES) { (opus[0] * 1000).toShort() }
+            held = if (holdNext) pcm else ShortArray(0)
+            return if (holdNext) ShortArray(0).also { holdNext = false } else pcm
         }
 
         override fun close() {
@@ -53,11 +62,18 @@ class AudioPlaybackTest {
             },
             now = { scheduler.now },
             schedule = scheduler.delayed(),
-            trackOpen = { false },
+            trackOpen = { trackOpen },
             demand = { demands++ },
         )
 
     private fun packet(level: Int) = byteArrayOf(level.toByte())
+
+    /** [n] packets of [level] from [session] at once. */
+    private fun packets(
+        n: Int,
+        level: Int = 1,
+        session: Int = 1,
+    ) = repeat(n) { playback.play(session, packet(level), false) }
 
     /** One pull's first sample, every sample of these tests' pulls being the same: 0 for silence. */
     private fun pull(): Int {
@@ -116,16 +132,16 @@ class AudioPlaybackTest {
         playback.play(2, packet(2), false)
         playback.play(3, packet(30), false)
         playback.play(4, packet(30), false)
-        scheduler.advance(JITTER_MS)
+        scheduler.advance(CUSHION_START_MS.toLong())
         assertEquals(listOf(Short.MAX_VALUE.toInt(), Short.MAX_VALUE.toInt()), List(2) { pull() }, "four speakers, one frame each")
         playback.play(1, packet(-30), false)
         playback.play(2, packet(-30), false)
         playback.play(3, packet(3), false)
-        scheduler.advance(JITTER_MS)
+        scheduler.runUntilIdle()
         assertEquals(listOf(Short.MIN_VALUE.toInt(), Short.MIN_VALUE.toInt(), 0), List(3) { pull() })
         playback.play(1, packet(1), false)
         playback.play(2, packet(2), false)
-        scheduler.advance(JITTER_MS)
+        scheduler.runUntilIdle()
         assertEquals(3000, pull())
     }
 
@@ -146,32 +162,270 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a speaker starts once it holds two frames, or JITTER_MS after its first audio came`() {
-        playback.play(1, packet(1), false)
+    fun `a speaker starts once it holds the cushion of audio, or once the cushion's time passed since its first packet`() {
+        assertEquals(CUSHION_START_MS, playback.cushion)
+        packets(2)
         scheduler.runUntilIdle()
-        assertEquals(0, pull(), "one frame, too early")
-        scheduler.advance(JITTER_MS - 1)
+        assertEquals(0, pull(), "40 ms held, too early")
+        scheduler.advance(CUSHION_START_MS - 1L)
         assertEquals(0, pull())
         scheduler.advance(1)
-        assertEquals(1000, pull())
-        playback.play(2, packet(2), false)
-        playback.play(2, packet(2), false)
+        assertEquals(1000, pull(), "the cushion's time passed")
+        packets(CUSHION_START_MS / FRAME_MS, level = 2, session = 2)
         scheduler.runUntilIdle()
-        assertEquals(3000, pull(), "two frames: at once")
+        assertEquals(3000, pull(), "the cushion of audio: at once")
     }
 
     @Test
-    fun `a speaker that runs dry stops and waits again`() {
-        playback.play(1, packet(1), false)
-        playback.play(1, packet(1), false)
+    fun `the start wait counts from the burst's first packet, not its latest`() {
+        packets(1)
+        scheduler.advance(30)
+        packets(1)
         scheduler.runUntilIdle()
-        assertEquals(List(4) { 1000 }, List(4) { pull() })
-        assertEquals(0, pull(), "dry")
-        playback.play(1, packet(1), false)
-        scheduler.runUntilIdle()
-        assertEquals(0, pull(), "one frame waits again")
-        scheduler.advance(JITTER_MS)
+        scheduler.advance(30)
         assertEquals(1000, pull())
+    }
+
+    @Test
+    fun `a speaker that runs dry mid-burst plays silence and resumes as soon as its audio comes, with no new wait`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        assertEquals(List(6) { 1000 }, List(6) { pull() })
+        assertEquals(listOf(0, 0), List(2) { pull() }, "dry: silence")
+        assertEquals(CUSHION_START_MS, playback.cushion, "not counted before its audio comes")
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(1000, pull(), "at once")
+        assertEquals(70, playback.cushion)
+    }
+
+    @Test
+    fun `the cushion rises at each dry run mid-burst and falls after each clean burst, within its bounds, for good`() {
+        // One speaker runs dry 20 times in one burst: the cushion stops at its top.
+        packets(3)
+        repeat(20) {
+            scheduler.runUntilIdle()
+            repeat(8) { pull() } // 60 ms played, 20 of them dry
+            packets(1)
+        }
+        scheduler.runUntilIdle()
+        assertEquals(150, playback.cushion)
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        repeat(10) { pull() }
+        assertEquals(150, playback.cushion, "a burst that ran dry lowers nothing")
+        // A minute of silence later, the writer pulling all along, the next burst still waits the cushion learned.
+        pullFor(60_000)
+        packets(1, session = 3)
+        playback.play(3, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        scheduler.advance(CUSHION_MAX_MS - 1L)
+        assertEquals(0, pull())
+        scheduler.advance(1)
+        assertEquals(1000, pull())
+        pull()
+        pull()
+        // Clean bursts from another speaker, a minute apart: each lowers it, the gap nothing, down to the floor.
+        repeat(100) {
+            scheduler.advance(60_000)
+            packets(3, session = 2)
+            playback.play(2, ByteArray(0), true)
+            pullFor(300)
+            if (it == 0) assertEquals(CUSHION_MAX_MS - 2 * CUSHION_DOWN_MS, playback.cushion)
+        }
+        assertEquals(20, playback.cushion)
+        playback.clear()
+        scheduler.runUntilIdle()
+        assertEquals(CUSHION_MIN_MS, playback.cushion, "kept for the service's life")
+    }
+
+    @Test
+    fun `a burst that ran dry lowers nothing, and the speaker's next clean burst lowers the cushion again`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        packets(1)
+        scheduler.runUntilIdle()
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        repeat(4) { pull() }
+        assertEquals(70, playback.cushion)
+        packets(3)
+        playback.play(1, ByteArray(0), true)
+        pullFor(300)
+        assertEquals(68, playback.cushion)
+    }
+
+    @Test
+    fun `a dry run left open by a lost terminator does not count in the speaker's next burst`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() } // dry, and the terminator never comes
+        scheduler.advance(TRACK_IDLE_MS)
+        packets(1)
+        scheduler.runUntilIdle()
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "a clean burst, no dry run")
+    }
+
+    @Test
+    fun `a terminator that comes behind the last audio is no dry run`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() } // played out, and dry before the terminator came
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        pull()
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "a clean burst")
+    }
+
+    @Test
+    fun `a packet TRACK_IDLE_MS after its speaker's last begins a new burst with its own start wait`() {
+        packets(3) // a burst whose terminator never comes
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        scheduler.advance(TRACK_IDLE_MS)
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion)
+        scheduler.advance(CUSHION_START_MS.toLong())
+        assertEquals(1000, pull())
+    }
+
+    @Test
+    fun `a burst after one that lost its terminator waits its own start, though its first packet puts out nothing`() {
+        packets(3) // a burst whose terminator never comes
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        scheduler.advance(TRACK_IDLE_MS)
+        holdNext = true
+        packets(1)
+        scheduler.runUntilIdle()
+        packets(1) // both frames
+        scheduler.runUntilIdle()
+        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion)
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(1000, pull(), "the cushion of audio")
+    }
+
+    @Test
+    fun `a burst after one that lost its terminator waits its own start, though its first packet fails to decode`() {
+        packets(3) // a burst whose terminator never comes
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        scheduler.advance(TRACK_IDLE_MS)
+        playback.play(1, byteArrayOf(THROW), false)
+        packets(1) // on a fresh decoder
+        scheduler.runUntilIdle()
+        assertEquals(2, built.size)
+        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion)
+    }
+
+    @Test
+    fun `a burst that lost its terminator counts once its speaker's next burst begins, unless it ran dry`() {
+        packets(3) // played out without a dry run, and the terminator never comes
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        assertEquals(CUSHION_START_MS, playback.cushion, "its end is not known yet")
+        scheduler.advance(TRACK_IDLE_MS)
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "counted at the next burst's first audio")
+        scheduler.advance(CUSHION_START_MS.toLong())
+        repeat(4) { pull() } // this burst runs dry before its last packet
+        packets(1)
+        scheduler.runUntilIdle()
+        repeat(4) { pull() } // and loses its terminator too
+        val ranDry = CUSHION_START_MS - CUSHION_DOWN_MS + CUSHION_UP_MS
+        assertEquals(ranDry, playback.cushion)
+        scheduler.advance(TRACK_IDLE_MS)
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(ranDry, playback.cushion, "a burst that ran dry lowers nothing")
+    }
+
+    @Test
+    fun `a burst begun by a stale gap counts its own dry runs and resumes them with no new wait`() {
+        packets(3) // a burst whose terminator never comes
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        scheduler.advance(TRACK_IDLE_MS)
+        packets(3) // the cushion of audio: it starts at once
+        scheduler.runUntilIdle()
+        assertEquals(List(6) { 1000 } + listOf(0, 0), List(8) { pull() }, "dry before its burst is over")
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(1000, pull(), "resumed at once")
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS + CUSHION_UP_MS, playback.cushion, "the dry run counted")
+    }
+
+    @Test
+    fun `a burst that begins while its speaker's last one still plays carries on with no start wait, and that one counts`() {
+        packets(5)
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        assertEquals(List(8) { 1000 }, List(8) { pull() }) // 20 ms of it left
+        packets(1, level = 2) // the speaker's next burst
+        scheduler.runUntilIdle()
+        assertEquals(listOf(1000, 1000, 2000, 2000), List(4) { pull() })
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "the last burst played out without a dry run")
+    }
+
+    @Test
+    fun `a terminator after the writer's last pull counts its burst, though the next burst begins first`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        assertEquals(List(6) { 1000 }, List(6) { pull() }) // played out, no dry run
+        playback.play(1, ByteArray(0), true)
+        packets(1) // a re-key before the writer pulls again
+        scheduler.runUntilIdle()
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion)
+        assertEquals(0, pull(), "its own start wait")
+    }
+
+    @Test
+    fun `a terminator on a packet whose audio never comes out still ends the burst`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        assertEquals(List(6) { 1000 }, List(6) { pull() })
+        loseNext = true
+        playback.play(1, packet(1), true) // the burst's last packet
+        scheduler.runUntilIdle()
+        pull()
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "a clean burst")
+    }
+
+    @Test
+    fun `a terminator on a packet that fails to decode still ends the burst`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        assertEquals(List(6) { 1000 }, List(6) { pull() })
+        playback.play(1, byteArrayOf(THROW), true) // the burst's last packet, as Mumble clients send it
+        scheduler.runUntilIdle()
+        pull()
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "a clean burst")
+        scheduler.advance(TRACK_IDLE_MS / 2)
+        packets(1) // a re-key, on a fresh decoder
+        scheduler.runUntilIdle()
+        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion)
+    }
+
+    @Test
+    fun `after a failed sink dropped a playing speaker's audio, its next packet waits a fresh start and is no dry run`() {
+        packets(3)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() } // playing, and dry
+        playback.discard()
+        packets(1)
+        scheduler.runUntilIdle()
+        assertEquals(0, pull(), "a fresh start wait")
+        assertEquals(CUSHION_START_MS, playback.cushion, "no dry run")
     }
 
     @Test
@@ -202,14 +456,13 @@ class AudioPlaybackTest {
     @Test
     fun `queued is the most audio a speaker or the tone holds`() {
         assertEquals(0, playback.queued())
-        playback.play(1, packet(1), false)
-        playback.play(1, packet(1), false)
+        packets(3)
         playback.play(2, packet(1), false)
         playback.tone(ShortArray(100)) { _, _ -> }
         scheduler.runUntilIdle()
-        assertEquals(2 * FRAME_SAMPLES, playback.queued())
+        assertEquals(3 * FRAME_SAMPLES, playback.queued())
         pull()
-        assertEquals(2 * FRAME_SAMPLES - PULL_SAMPLES, playback.queued())
+        assertEquals(3 * FRAME_SAMPLES - PULL_SAMPLES, playback.queued())
     }
 
     @Test
@@ -222,7 +475,7 @@ class AudioPlaybackTest {
         playback.discard()
         assertEquals(listOf("false 0"), done)
         assertEquals(0, playback.queued())
-        scheduler.advance(JITTER_MS)
+        scheduler.advance(CUSHION_START_MS.toLong())
         assertEquals(0, pull())
         assertEquals(2, built.count { !it.closed }, "the decoders stay")
     }
@@ -232,10 +485,10 @@ class AudioPlaybackTest {
         buildFails = 1
         playback.play(1, packet(1), false) // no decoder for session 1
         playback.play(2, packet(2), false)
-        scheduler.advance(JITTER_MS)
+        scheduler.advance(CUSHION_START_MS.toLong())
         assertEquals(1, built.size)
         assertEquals(2000, pull())
-        scheduler.advance(DECODER_IDLE_MS - 1 - JITTER_MS)
+        scheduler.advance(DECODER_IDLE_MS - 1 - CUSHION_START_MS)
         playback.play(1, packet(1), false)
         scheduler.runUntilIdle()
         assertEquals(1, built.size, "still muted: no new decoder")
@@ -292,7 +545,7 @@ class AudioPlaybackTest {
             scheduler.advance(DECODER_IDLE_MS)
         }
         playback.play(1, packet(1), false)
-        assertEquals(listOf(0, 1000, 1000, 0), pullFor(40), "never muted")
+        assertEquals(List(5) { 0 } + listOf(1000, 1000, 0), pullFor(80), "never muted")
         scheduler.advance(DECODER_IDLE_MS)
         assertEquals(0, scheduler.queued, "the failure counts expired with the decoder")
     }
@@ -305,7 +558,7 @@ class AudioPlaybackTest {
         scheduler.runUntilIdle()
         assertTrue(built.single().closed)
         playback.play(1, packet(1), false)
-        assertEquals(4, pullFor(60).count { it == 1000 }, "both frames, on a fresh decoder")
+        assertEquals(4, pullFor(100).count { it == 1000 }, "both frames, on a fresh decoder")
         assertEquals(2, built.size, "no mute")
     }
 
@@ -435,10 +688,9 @@ class AudioPlaybackTest {
     fun `a tone plays at once over the voice, and is done once the write of its last sample returned`() {
         val done = mutableListOf<String>()
         playback.tone(ShortArray(PULL_SAMPLES + 10) { 100 }) { played, queuedMs -> done += "$played $queuedMs" }
-        playback.play(1, packet(1), false)
-        playback.play(1, packet(1), false)
+        packets(3)
         scheduler.runUntilIdle()
-        assertEquals(PULLED_AUDIBLE, playback.pull(out), "no start wait for the tone; the voice starts with two frames")
+        assertEquals(PULLED_AUDIBLE, playback.pull(out), "no start wait for the tone; the voice holds its cushion")
         assertTrue(out.all { it.toInt() == 1100 })
         assertEquals(PULLED_AUDIBLE or PULLED_TONE_END, playback.pull(out))
         assertContentEquals(ShortArray(10) { 1100 }, out.copyOf(10))

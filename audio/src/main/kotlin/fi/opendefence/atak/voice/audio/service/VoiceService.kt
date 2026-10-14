@@ -76,8 +76,8 @@ private const val AUDIT_MARK_FILE = "audit-mark"
  * threads only check and post. odvoice-audio, odvoice-play, odvoice-out and the capture thread run at
  * THREAD_PRIORITY_URGENT_AUDIO, as WebRTC's and Humla's audio threads do, so each blocks between turns, on its delay
  * queue, its Looper, its read or its write: a turn waits only with a bound, and nothing re-posts itself without a
- * delay. The speakers' queues and the tone are the one state two threads write, odvoice-play and odvoice-out, under
- * one short lock (AudioPlayback).
+ * delay. The speakers' queues, the tone and the jitter cushion are the one state two threads write, odvoice-play and
+ * odvoice-out, under one short lock (AudioPlayback).
  *
  * Binds: only the plugin's one intent, [plantIntent], gets the binder, and only its unbind ends the attach. The
  * platform calls onBind and onUnbind once per filter-equal bind intent, not once per service, so any app could

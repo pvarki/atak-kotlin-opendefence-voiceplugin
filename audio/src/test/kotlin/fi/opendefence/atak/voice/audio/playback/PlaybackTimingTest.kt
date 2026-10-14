@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 /**
  * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
- * start with whether the track was open already and the start wait, a dry run mid-burst, and a track over SCO's
+ * start with whether the track was open already and the link's cushion, a dry run mid-burst, and a track over SCO's
  * silent pad, which tells where its voice starts. They change nothing that is played.
  */
 class PlaybackTimingTest {
@@ -82,15 +82,14 @@ class PlaybackTimingTest {
                 "rx.dec",
                 "rx.dec",
                 "rx.dec",
-                "rx.mix warm=0 cushion=$JITTER_MS", // speaker 5, two frames queued: no wait
-                "rx.mix warm=0 cushion=$JITTER_MS", // speaker 6, one frame: after the wait
+                "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 5, after the cushion's time
+                "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 6, in the same pull
                 "rx.play last=0",
                 "rx.dec",
-                "rx.mix warm=1 cushion=$JITTER_MS", // speaker 5's next burst, on the open track
+                "rx.mix warm=1 cushion=${CUSHION_START_MS - CUSHION_DOWN_MS}", // speaker 5's next burst, on the open track
                 "rx.play last=0",
                 "rx.dec",
-                "rx.dry", // its burst's audio came after it had run dry
-                "rx.mix warm=1 cushion=$JITTER_MS",
+                "rx.dry", // its burst's audio came after it had run dry: it plays on, with no new start
             ),
             lines,
         )
@@ -113,7 +112,7 @@ class PlaybackTimingTest {
         rig.burst(3)
         rig.run(200) // after the window: a new track again
         assertEquals(
-            listOf(0, 1, 1, 0).map { "rx.mix warm=$it cushion=$JITTER_MS" },
+            listOf(0, 1, 1, 0).mapIndexed { i, warm -> "rx.mix warm=$warm cushion=${CUSHION_START_MS - i * CUSHION_DOWN_MS}" },
             timings().filter { it.startsWith("rx.mix") },
         )
     }

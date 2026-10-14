@@ -3,7 +3,9 @@ package fi.opendefence.atak.voice.audio.playback
 
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
@@ -12,11 +14,14 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.timings
 import fi.opendefence.atak.voice.audio.tx.FakeEncoder
 import fi.opendefence.atak.voice.audio.tx.TptTone
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
 import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +32,16 @@ import kotlin.test.assertTrue
  * track comes and goes.
  */
 class PlaybackPathTest {
+    @BeforeTest
+    fun clearLog() = Log.lines.clear()
+
+    private val timing = Timing.on // JUnit makes an instance per test: each leaves the value it found
+
+    @AfterTest
+    fun restore() {
+        Timing.on = timing
+    }
+
     @Test
     fun `a burst plays whole on a fresh track, behind no pre-roll`() {
         val rig = PlaybackRig()
@@ -314,6 +329,104 @@ class PlaybackPathTest {
         assertEquals(listOf("focus", "open", "unfocus"), rig.events, "the reply's own request opened it")
     }
 
+    /**
+     * The SM-A356B reply run, rounds 1 and 2: a 2 s screen press, whose end pre-warms the track on the playback thread;
+     * 0.8 s after the release the same speaker's 75 packets, 20 ms apart, and no terminator (the probe sends none); the
+     * next press 13.4 s after the one before. In round 2 the reply's first decode put out nothing, so its second
+     * packet's audio was taken for the end of a dry run: rx.dry at once on the playback thread, no start (rx.mix) from
+     * the writer, and the cushion up. Round 1, clean, counts once round 2's first audio comes.
+     */
+    @Test
+    fun `a reply after a burst that lost its terminator starts, though its first packet decodes to nothing`() {
+        val (rig, tx) = replyRig()
+        round(rig, tx) { rig.burst(75, terminator = false) }
+        round(rig, tx) {
+            rig.holdNext = true
+            rig.burst(75, terminator = false)
+        }
+        val clean = CUSHION_START_MS - CUSHION_DOWN_MS
+        assertEquals(listOf(CUSHION_START_MS, clean).map { "rx.mix warm=1 cushion=$it" }, starts())
+        assertEquals(0, dryRuns())
+        assertEquals(clean, rig.playback.cushion)
+        assertEquals(150 * FRAME_SAMPLES, rig.track.voice)
+        assertEquals(List(2) { listOf("open", "focus", "unfocus", "close") }.flatten(), rig.events)
+    }
+
+    @Test
+    fun `a reply after a terminator that came behind a dry run starts, though its first packet decodes to nothing`() {
+        val (rig, tx) = replyRig()
+        round(rig, tx) {
+            rig.burst(75, terminator = false)
+            rig.later(75 * FRAME_MS + 200L) { rig.playback.play(1, ByteArray(0), true) } // after its audio played out
+        }
+        round(rig, tx) {
+            rig.holdNext = true
+            rig.burst(75, terminator = false)
+        }
+        val clean = CUSHION_START_MS - CUSHION_DOWN_MS // round 1 played out without a dry run
+        assertEquals(listOf(CUSHION_START_MS, clean).map { "rx.mix warm=1 cushion=$it" }, starts())
+        assertEquals(0, dryRuns())
+        assertEquals(clean, rig.playback.cushion)
+    }
+
+    @Test
+    fun `a reply after a release between bursts starts, though its first packet decodes to nothing`() {
+        val (rig, tx) = replyRig()
+        round(rig, tx) { rig.burst(75, terminator = false) }
+        // releaseAudio's order: the controller, the mix, then the sink on the playback thread.
+        rig.controller.returnToIdle()
+        rig.playback.clear()
+        rig.clock.execute {
+            rig.sink.teardown()
+            rig.playout.end()
+        }
+        round(rig, tx) {
+            rig.holdNext = true
+            rig.burst(75, terminator = false)
+        }
+        assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
+        assertEquals(0, dryRuns())
+        assertEquals(CUSHION_START_MS, rig.playback.cushion)
+    }
+
+    @Test
+    fun `two speakers' replies after bursts that lost their terminators each start on their own wait`() {
+        val (rig, tx) = replyRig()
+        for (holds in listOf(false, true)) {
+            round(rig, tx) {
+                rig.holdNext = holds // round 2: nothing out for speaker 1's first packet; speaker 2's decoder is its own
+                rig.burst(75, terminator = false)
+                rig.burst(75, level = 2, session = 2, startMs = 10, terminator = false)
+            }
+        }
+        val clean = CUSHION_START_MS - 2 * CUSHION_DOWN_MS // both round 1 bursts, as round 2 begins
+        assertEquals(listOf(CUSHION_START_MS, CUSHION_START_MS, clean, clean).map { "rx.mix warm=1 cushion=$it" }, starts())
+        assertEquals(0, dryRuns())
+        assertEquals(clean, rig.playback.cushion)
+    }
+
+    @Test
+    fun `a reply whose first packet comes before the pre-warm's open, or during it, starts on its own wait`() {
+        val (rig, tx) = replyRig()
+        round(rig, tx) { rig.burst(75, terminator = false) }
+        for (ahead in listOf(true, false)) {
+            tx.press()
+            rig.run(2_000)
+            rig.holdNext = true
+            if (ahead) rig.playback.play(1, byteArrayOf(1), false) // taken ahead of the open, decoded to nothing
+            tx.controller.stop() // the pre-warm opens the track some tasks on
+            // Otherwise the reply comes while the open runs, and the playback thread takes it right after.
+            rig.burst(if (ahead) 74 else 75, startMs = if (ahead) FRAME_MS.toLong() else 1, terminator = false)
+            rig.run(10_500)
+        }
+        val cushions = List(3) { CUSHION_START_MS - it * CUSHION_DOWN_MS } // each reply counts the clean one before it
+        assertEquals(cushions.map { "rx.mix warm=1 cushion=$it" }, starts())
+        assertEquals(0, dryRuns())
+        assertEquals(cushions.last(), rig.playback.cushion)
+        assertEquals(225 * FRAME_SAMPLES, rig.track.voice)
+        assertEquals(3, rig.track.opens)
+    }
+
     @Test
     fun `a route change transmit held back reaches playback ahead of the pre-warm, which then keeps its track`() {
         val rig = PlaybackRig()
@@ -360,6 +473,35 @@ class PlaybackPathTest {
         rig.run(2_000)
         assertTrue(PTT_TALKING !in tx.ptt, "states: ${tx.ptt}")
         assertEquals(TxController.State.IDLE, tx.controller.state)
+    }
+
+    /** The speakers' starts logged so far (rx.mix). */
+    private fun starts() = timings().filter { it.startsWith("rx.mix") }
+
+    /** The dry runs logged so far (rx.dry). */
+    private fun dryRuns() = timings().count { it == "rx.dry" }
+
+    /** A rig with the timing lines on, and transmit on it without tones, as in the reply run. */
+    private fun replyRig(): Pair<PlaybackRig, TxOnPlayback> {
+        Timing.on = true
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        return rig to tx
+    }
+
+    /** A reply run round: a 2 s press, whose end pre-warms the track, [reply] 0.8 s after the release, then 10.5 s. */
+    private fun round(
+        rig: PlaybackRig,
+        tx: TxOnPlayback,
+        reply: () -> Unit,
+    ) {
+        tx.press()
+        rig.run(2_000)
+        tx.controller.stop()
+        rig.run(800)
+        reply()
+        rig.run(10_500)
     }
 
     /** A rig over HFP-only Bluetooth whose SCO comes up at [scoUpAt]. */

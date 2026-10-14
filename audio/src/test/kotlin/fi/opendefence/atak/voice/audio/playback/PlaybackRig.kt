@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The playback path as root B wires it, on one manual clock for the playback and audio threads: AudioPlayback with
- * decoders whose first payload byte is the level they decode to, TrackSink with focus from a real [controller] over
+ * decoders whose first payload byte is the level they decode to (with [holdNext], as MediaCodec may, the next decode
+ * puts out nothing and the one after it both packets' audio), TrackSink with focus from a real [controller] over
  * [audio] (whose grant refuses it; a loss during transmit calls [onSuspend]; the speaker route when [speakerRoute]),
  * SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test calls onScoUp), and Playout
  * writing into [track] unless it will not open ([opens]), driven on the test's thread by [run]. The writer's and the
@@ -26,18 +27,24 @@ internal class PlaybackRig(
     var opens = true
     var onSuspend: () -> Unit = {}
     var speakerRoute = false
+    var holdNext = false
     val audio = FakeAudio()
     val events = mutableListOf<String>()
     val pads = mutableListOf<Int>()
     val speakerAtOpen = mutableListOf<Boolean>() // at each open: whether the speaker was selected
     val closedAt = mutableListOf<Long>()
 
-    private val decoder =
-        object : OpusDecoder {
-            override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
+    private inner class Decoder : OpusDecoder {
+        private var held = ShortArray(0)
 
-            override fun close() = Unit
+        override fun decode(opus: ByteArray): ShortArray {
+            val pcm = held + ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
+            held = if (holdNext) pcm else ShortArray(0)
+            return if (holdNext) ShortArray(0).also { holdNext = false } else pcm
         }
+
+        override fun close() = Unit
+    }
 
     lateinit var sink: TrackSink
     val controller =
@@ -49,7 +56,7 @@ internal class PlaybackRig(
             onFocusLost = { clock.execute { sink.onFocusLost() } },
             onGiveBack = { clock.execute { sink.onFocusReturned() } },
         )
-    val playback = AudioPlayback({ decoder }, { clock.now }, clock.delayed(), { sink.playing }, { sink.demand() })
+    val playback = AudioPlayback({ Decoder() }, { clock.now }, clock.delayed(), { sink.playing }, { sink.demand() })
     val playout =
         Playout(
             threads = NO_THREAD,
@@ -99,15 +106,19 @@ internal class PlaybackRig(
             )
     }
 
-    /** [packets] 20 ms packets of [level] from [session], one every 20 ms from [startMs] on, then its terminator. */
+    /**
+     * [packets] 20 ms packets of [level] from [session], one every 20 ms from [startMs] on, then its terminator unless
+     * the burst loses it ([terminator] false).
+     */
     fun burst(
         packets: Int,
         level: Int = 1,
         session: Int = 1,
         startMs: Long = 0,
+        terminator: Boolean = true,
     ) {
         for (i in 0 until packets) later(startMs + i * FRAME_MS) { playback.play(session, byteArrayOf(level.toByte()), false) }
-        later(startMs + (packets - 1) * FRAME_MS) { playback.play(session, ByteArray(0), true) }
+        if (terminator) later(startMs + (packets - 1) * FRAME_MS) { playback.play(session, ByteArray(0), true) }
     }
 
     fun later(

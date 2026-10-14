@@ -4,9 +4,9 @@ package fi.opendefence.atak.voice.audio.playback
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
-import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,8 +39,16 @@ internal const val DROP_WARN_EVERY_MS = 10_000L
  */
 internal const val DECODE_FAILURES_MAX = 3
 
-/** A speaker that starts, or starts again after running dry, waits this long or until it holds two frames. */
-internal const val JITTER_MS = FRAME_MS.toLong()
+/** The jitter cushion a link starts with, in ms, and its bounds. */
+internal const val CUSHION_START_MS = 60
+internal const val CUSHION_MIN_MS = 20
+internal const val CUSHION_MAX_MS = 150
+
+/** The cushion rises this much at each dry run mid-burst, and falls [CUSHION_DOWN_MS] after a burst without one. */
+internal const val CUSHION_UP_MS = 10
+internal const val CUSHION_DOWN_MS = 2
+
+private const val SAMPLES_PER_MS = SAMPLE_RATE_HZ / 1000
 
 /**
  * Incoming voice and tones, from Opus packets to the mix the writer pulls (Playout).
@@ -55,19 +63,29 @@ internal const val JITTER_MS = FRAME_MS.toLong()
  * [DECODER_IDLE_MS] (good packets between them or not), is muted for [DECODER_IDLE_MS], so bad packets cost at most
  * [DECODE_FAILURES_MAX] decoders per session in that time, never one per packet.
  *
- * Each speaker's decoded audio waits in its own queue until the writer takes it, and the tone with it: the one
- * state two threads write, against plan §11.3's one owner per state. One short lock guards it, under which both
- * threads only copy samples and set fields: no allocation, logging, IPC or blocking. The playback thread adds what it
- * decodes, grows a queue outside the lock, and tells the sink there is audio ([demand]). Each [pull] sums
- * [PULL_SAMPLES] from every playing speaker and the tone, clamped, silence where nobody plays. A speaker starts once
- * it holds two frames or [JITTER_MS] after the audio it started with came; one that runs dry stops and waits again.
- * Speakers who talk at the same time, Guard and the joined net among them, are summed sample by sample. A tone plays
- * at once over the voice, and is done once the write that carried its last sample returned ([toneWritten]).
+ * Each speaker's decoded audio waits in its own queue until the writer takes it, and the tone and the link's cushion
+ * with it: the one state two threads write, against plan §11.3's one owner per state. One short lock guards it, under
+ * which both threads only copy samples and set fields: no allocation, logging, IPC or blocking. The playback thread
+ * adds what it decodes, grows a queue outside the lock, and tells the sink there is audio ([demand]). Each [pull] sums
+ * [PULL_SAMPLES] from every playing speaker and the tone, clamped, silence where nobody plays. Speakers who talk at the
+ * same time, Guard and the joined net among them, are summed sample by sample. A tone plays at once over the voice,
+ * and is done once the write that carried its last sample returned ([toneWritten]).
+ *
+ * The jitter cushion, after Mumble's per-user start level but one per link (every speaker comes over the one TCP
+ * link), is kept for the service's life: it starts at [CUSHION_START_MS], rises [CUSHION_UP_MS] each time a playing
+ * speaker runs dry mid-burst, falls [CUSHION_DOWN_MS] after each burst that played out without, and stays within
+ * [CUSHION_MIN_MS]-[CUSHION_MAX_MS]. A speaker starts once it holds the cushion's worth of audio, or the cushion's time
+ * after its burst's first audio came, whichever is first. One that runs dry mid-burst plays silence and resumes as soon
+ * as its audio comes, with no new wait; the dry run counts then, so a terminator that comes behind the last audio is
+ * none. A terminator ends its burst also when its packet's decode puts out nothing or fails. A packet [TRACK_IDLE_MS]
+ * after the speaker's previous one begins a new burst, as one whose terminator was lost would otherwise run on; the
+ * burst begins with the first audio from then on, as that packet's decode may put out none, and that is when the burst
+ * before it counts as played out.
  *
  * Timing (M2, [Timing]): each packet's arrival and decode; a speaker's start, logged between the pull that mixed it
- * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the start
- * wait in ms; and a playing speaker that ran dry before its burst ended, logged when the burst's next audio comes. No
- * line names the speaker: its session number, with Murmur's session-to-name map, would tell who talked when.
+ * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the cushion in
+ * ms; and a playing speaker that ran dry before its burst ended, logged when the burst's next audio comes. No line
+ * names the speaker: its session number, with Murmur's session-to-name map, would tell who talked when.
  */
 internal class AudioPlayback(
     private val newDecoder: () -> OpusDecoder,
@@ -88,20 +106,27 @@ internal class AudioPlayback(
     private var lastDecoderWarning = -DROP_WARN_EVERY_MS
     private var cancelExpiry: (() -> Unit)? = null
 
-    // Under [lock], shared with the writer: every speaker's queue and play state, the speakers mixed, the tone.
+    // Under [lock], shared with the writer: every speaker's queue and play state, the speakers mixed, the tone, the
+    // link's cushion in ms.
     private val lock = Any()
     private val mixing = ArrayList<Speaker>(DECODER_LRU)
     private var tone: Tone? = null
+    private var cushionMs = CUSHION_START_MS
 
     // The writer's own.
     private val sum = IntArray(PULL_SAMPLES)
     private val startedWarm = BooleanArray(DECODER_LRU)
     private var started = 0
+    private var startCushion = 0 // the cushion the last pull's starts waited for
     private var ended: Tone? = null // the tone whose last sample the last pull took
 
     /** Packets counted but not yet taken by the playback thread. */
     internal val waiting: Int
         get() = pending.get()
+
+    /** The link's cushion, in ms. */
+    internal val cushion: Int
+        get() = synchronized(lock) { cushionMs }
 
     /**
      * Any thread. Dropped while [PLAY_QUEUE_MAX] packets wait. An empty [opus] carries only the end of a burst.
@@ -179,13 +204,22 @@ internal class AudioPlayback(
         var flags = 0
         val t = now()
         synchronized(lock) {
+            startCushion = cushionMs
             for (i in 0 until mixing.size) {
                 val s = mixing[i]
-                if (!s.playing && s.ready(t)) {
+                if (!s.playing && s.queued > 0 && (s.queued >= cushionMs * SAMPLES_PER_MS || t - s.firstAt >= cushionMs)) {
                     s.playing = true
-                    startedWarm[started++] = s.warm
+                    startedWarm[started++] = !s.cold
                 }
-                if (s.playing && s.takeInto(sum)) flags = flags or PULLED_AUDIBLE
+                if (!s.playing) continue
+                val n = s.takeInto(sum)
+                if (n > 0) flags = flags or PULLED_AUDIBLE
+                if (s.queued == 0 && s.over) {
+                    s.playing = false // its burst played out
+                    if (!s.ranDry) cushionMs = maxOf(cushionMs - CUSHION_DOWN_MS, CUSHION_MIN_MS)
+                } else if (n < PULL_SAMPLES) {
+                    s.dry = true
+                }
             }
             val tn = tone
             if (tn != null) {
@@ -198,7 +232,7 @@ internal class AudioPlayback(
             }
         }
         for (i in out.indices) out[i] = sum[i].coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-        for (i in 0 until started) Timing.event("rx.mix warm=%d cushion=%d", if (startedWarm[i]) 1 else 0, JITTER_MS)
+        for (i in 0 until started) Timing.event("rx.mix warm=%d cushion=%d", if (startedWarm[i]) 1 else 0, startCushion.toLong())
         return flags
     }
 
@@ -274,6 +308,7 @@ internal class AudioPlayback(
             return false
         }
         val speaker = speakers[p.session] ?: admit(p.session, t)
+        if (t - speaker.lastUsed >= TRACK_IDLE_MS) speaker.stale = true
         speaker.lastUsed = t
         val decoder =
             speaker.decoder ?: try {
@@ -290,6 +325,7 @@ internal class AudioPlayback(
                 // The next packet gets a fresh decoder, until the failures within the window reach the bound.
                 speaker.decoder = null
                 decoder.close()
+                if (p.last) synchronized(lock) { speaker.end() } // its audio is lost, not the burst's end
                 if (failed(p.session, t)) mute(p.session, t, "a speaker's decoder keeps failing", e)
                 return false
             }
@@ -308,12 +344,12 @@ internal class AudioPlayback(
             if (last) synchronized(lock) { s.end() }
             return false
         }
-        val warm = trackOpen()
+        val open = trackOpen()
         var need = 0
         var resumed =
             synchronized(lock) {
                 if (s.fits(pcm.size)) {
-                    s.put(pcm, last, warm, t)
+                    add(s, pcm, last, open, t)
                 } else {
                     need = s.queued + pcm.size
                     false
@@ -324,11 +360,48 @@ internal class AudioPlayback(
             resumed =
                 synchronized(lock) {
                     s.moveTo(bigger)
-                    s.put(pcm, last, warm, t)
+                    add(s, pcm, last, open, t)
                 }
         }
         if (resumed) Timing.event("rx.dry")
         return true
+    }
+
+    /**
+     * Under [lock]: [pcm] joins [s]'s queue, [open] when a track played as it came. It begins a new burst after a
+     * terminator or a stale gap, and otherwise ends a dry run, which grows the cushion. True when it ended one. A new
+     * burst first counts the last one, which played, if the writer has not: that one lost its terminator, its
+     * terminator came after the writer's last pull, or its audio still plays.
+     */
+    private fun add(
+        s: Speaker,
+        pcm: ShortArray,
+        last: Boolean,
+        open: Boolean,
+        t: Long,
+    ): Boolean {
+        var resumed = false
+        if (s.over || s.stale) {
+            if (s.playing && !s.ranDry) cushionMs = maxOf(cushionMs - CUSHION_DOWN_MS, CUSHION_MIN_MS)
+            s.over = false
+            s.stale = false
+            s.dry = false
+            s.ranDry = false
+            if (s.queued == 0) s.playing = false // a new start wait, unless the last burst's audio still plays
+        } else if (s.dry) {
+            s.dry = false
+            s.ranDry = true
+            cushionMs = minOf(cushionMs + CUSHION_UP_MS, CUSHION_MAX_MS)
+            resumed = true
+        }
+        if (s.queued == 0) {
+            if (!s.playing) s.firstAt = t
+            s.cold = false
+        }
+        if (!open) s.cold = true
+        s.put(pcm)
+        if (last) s.end()
+        return resumed
     }
 
     /** Records a decoder failure; true once [DECODE_FAILURES_MAX] fall within [DECODER_IDLE_MS]. */
@@ -416,42 +489,30 @@ internal class AudioPlayback(
     }
 
     /**
-     * One speaker: its decoder (none after a failure, until its next packet), the playback thread's, and under [lock]
-     * the audio the writer has not taken, a ring of [ring] from [head], and how it plays.
+     * One speaker: its decoder (none after a failure, until its next packet) and whether a stale gap began a burst
+     * that has had no audio yet, the playback thread's, and under [lock] the audio the writer has not taken, a ring of
+     * [ring] from [head], and how it plays.
      */
     private class Speaker(
         var lastUsed: Long,
     ) {
         var decoder: OpusDecoder? = null
+        var stale = false
         var ring = ShortArray(QUEUE_START_SAMPLES)
         private var head = 0
         var queued = 0
             private set
-        var playing = false
-        var warm = false
-            private set
-        private var readyAt = 0L
-        private var over = false // the burst's last packet came
-        private var dry = false // it ran dry while playing, before its burst was over
+        var playing = false // from its start until its burst played out, dry runs included
+        var cold = false // it holds audio that came while no track played
+        var firstAt = 0L // when the audio it starts with came
+        var over = true // its burst's last packet came
+        var dry = false // it ran dry while playing, before its burst was over
+        var ranDry = false // its burst ran dry and went on
 
         fun fits(n: Int) = queued + n <= ring.size || ring.size == SPEAKER_BACKLOG_SAMPLES
 
-        fun ready(t: Long) = queued > 0 && (t >= readyAt || queued >= 2 * FRAME_SAMPLES)
-
-        /**
-         * Appends what fits of [pcm], the oldest audio dropped for it past the ring's size. A speaker that is not
-         * playing starts its wait with it. True when it ends a dry run.
-         */
-        fun put(
-            pcm: ShortArray,
-            last: Boolean,
-            warmNow: Boolean,
-            t: Long,
-        ): Boolean {
-            if (queued == 0 && !playing) {
-                readyAt = t + JITTER_MS
-                warm = warmNow
-            }
+        /** Appends what fits of [pcm], the oldest audio dropped for it past the ring's size. */
+        fun put(pcm: ShortArray) {
             val n = minOf(pcm.size, ring.size)
             val excess = queued + n - ring.size
             if (excess > 0) {
@@ -463,17 +524,10 @@ internal class AudioPlayback(
             System.arraycopy(pcm, pcm.size - n, ring, at, first)
             System.arraycopy(pcm, pcm.size - n + first, ring, 0, n - first)
             queued += n
-            over = last
-            return dry.also { dry = false }
         }
 
-        /** Adds up to [sum]'s size into it; false, and no longer playing, once it has run dry. */
-        fun takeInto(sum: IntArray): Boolean {
-            if (queued == 0) {
-                playing = false
-                dry = !over
-                return false
-            }
+        /** Adds up to [sum]'s size into it; returns how many samples it had. */
+        fun takeInto(sum: IntArray): Int {
             val n = minOf(sum.size, queued)
             var at = head
             for (i in 0 until n) {
@@ -482,7 +536,7 @@ internal class AudioPlayback(
             }
             head = at
             queued -= n
-            return true
+            return n
         }
 
         fun moveTo(bigger: ShortArray) {
