@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -47,6 +48,20 @@ import java.util.concurrent.TimeUnit
 internal const val TAG = "ODVoice"
 
 /**
+ * The M2 measurement line of a PTT press (VOICE-ROADMAP M2), logged before the press goes out: [input], the age of
+ * its event ([eventTime] on the [now] clock, uptime milliseconds) and the monotonic time, at DEBUG. Only a debug build
+ * with `log.tag.ODVoice` at DEBUG logs it, the switch the core's and the voice service's timing lines share.
+ */
+internal fun timePress(
+    input: String,
+    eventTime: Long,
+    now: Long = SystemClock.uptimeMillis(),
+) {
+    if (!BuildConfig.DEBUG || !Log.isLoggable(TAG, Log.DEBUG)) return
+    Log.d(TAG, "TIMING tx.press in=$input age_ms=${now - eventTime} t=${System.nanoTime()}")
+}
+
+/**
  * The plugin's composition root (root A, plan §11.2). ATAK creates it from assets/plugin.xml; whatever onStart
  * registers, onStop unregisters (plan §11.5 f).
  *
@@ -71,6 +86,8 @@ internal const val TAG = "ODVoice"
  *
  * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key, [SamsungKey] reads ATAK's key
  * events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
+ *
+ * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
  * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
  * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
@@ -189,6 +206,9 @@ class VoicePlugin(
                 event: KeyEvent?,
             ): Boolean {
                 var consumed = false
+                if (event != null && keyCode == SamsungKey.KEY_CODE && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    timePress("key", event.eventTime)
+                }
                 guarded("key") { consumed = event != null && samsungKey?.onKey(keyCode, event.action, event.repeatCount) == true }
                 return consumed
             }
@@ -584,7 +604,7 @@ class VoicePlugin(
             return
         }
         Log.i(TAG, "voice client for a new TAK server")
-        val created = VoiceClient(dial = { AtakIdentity.load(next) }, next.host, VoiceClient.PORT, core)
+        val created = VoiceClient(dial = { AtakIdentity.load(next) }, next.host, VoiceClient.PORT, core, timing = BuildConfig.DEBUG)
         // Runs on odvoice-core; the pane is main's. A state from a replaced client is dropped there.
         created.onState = { state ->
             guarded("voice state") {

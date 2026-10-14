@@ -156,6 +156,7 @@ internal class VoicePane(
                     guarded("ptt") {
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
+                                timePress("screen", event.eventTime)
                                 v.parent?.requestDisallowInterceptTouchEvent(true) // a drift is no scroll
                                 v.isPressed = true // the listener takes every event, so the button sets none itself
                                 press()
