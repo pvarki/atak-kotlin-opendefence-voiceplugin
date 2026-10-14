@@ -90,12 +90,35 @@ class TxTimingTest {
     }
 
     @Test
-    fun `the burst's start and TALKING with the encoder's creation time are logged`() {
+    fun `the burst's start, the end of priming, and TALKING with the encoder's creation time are logged`() {
         burst(timing = true, tones = false)
         val lines = timings()
-        assertEquals("tx.start b=1", lines.first())
-        assertTrue(Regex("tx.talking b=1 enc_new=\\d+").matches(lines[1]), lines[1])
-        assertEquals(lines.size, 2 + lines.count { it.startsWith("tx.emit ") }, "$lines")
+        assertEquals(listOf("tx.start b=1", "tx.prime b=1 exit=1"), lines.take(2))
+        assertTrue(Regex("tx.talking b=1 enc_new=\\d+").matches(lines[2]), lines[2])
+        assertEquals(lines.size, 3 + lines.count { it.startsWith("tx.emit ") }, "$lines")
+    }
+
+    /** The end-of-priming line of a burst with [tones] whose frames come at [levels], after which [waitMs] pass. */
+    private fun primeExit(
+        tones: Boolean,
+        levels: List<Int>,
+        waitMs: Long = 0,
+    ): String {
+        Log.lines.clear()
+        Timing.on = true
+        val rig = TxRig().also { it.tx.tones = tones }
+        assertTrue(rig.tx.start())
+        levels.forEach { rig.feed(level = it) }
+        rig.scheduler.advance(waitMs)
+        return timings().single { it.startsWith("tx.prime ") }
+    }
+
+    @Test
+    fun `the end of priming is logged with its reason`() {
+        assertEquals("tx.prime b=1 exit=1", primeExit(tones = false, listOf(0)), "the first frame: no tones, no SCO")
+        assertEquals("tx.prime b=1 exit=2", primeExit(tones = true, listOf(PRIME_RMS_FLOOR)), "a frame at the floor")
+        assertEquals("tx.prime b=1 exit=3", primeExit(tones = true, listOf(0, 0, 0)), "the frame count")
+        assertEquals("tx.prime b=1 exit=4", primeExit(tones = true, listOf(0), PRIME_MS), "the timeout on silence")
     }
 
     @Test
@@ -107,8 +130,8 @@ class TxTimingTest {
         rig.encoders.single().throwNext = true // a fresh encoder takes the next frame
         rig.feedMany(2)
         val emits = timings().filter { it.startsWith("tx.emit ") }.map { it.replace(Regex(" enc=\\d+"), "") }
-        assertEquals(listOf("tx.emit b=1 f=1 out=0", "tx.emit b=1 f=2 out=1"), emits)
-        assertEquals(1, rig.voiceFrames)
+        assertEquals(listOf("tx.emit b=1 f=0 out=1", "tx.emit b=1 f=1 out=0", "tx.emit b=1 f=2 out=1"), emits)
+        assertEquals(2, rig.voiceFrames)
     }
 
     @Test
@@ -125,7 +148,7 @@ class TxTimingTest {
         while (rig.delivered.size < 2) rig.feed()
         rig.tx.stop()
         val emits = timings().filter { it.startsWith("tx.emit ") }.map { it.replace(Regex(" enc=\\d+"), "") }
-        assertEquals(listOf("tx.emit b=1 f=1 out=0", "tx.emit b=1 f=2 out=2", "tx.emit b=1 f=-1 out=2"), emits)
+        assertEquals(listOf("tx.emit b=1 f=0 out=0", "tx.emit b=1 f=1 out=2", "tx.emit b=1 f=-1 out=2"), emits)
     }
 
     @Test

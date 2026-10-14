@@ -29,7 +29,7 @@ import kotlin.math.sqrt
  */
 internal const val TAIL_MS = 60L
 
-/** A press this soon after the last stop is ignored while SCO is up (warm), and [REFRACTORY_COLD_MS] otherwise. */
+/** A press this soon after the last stop is ignored; [REFRACTORY_COLD_MS] when it needs SCO and the link is down. */
 internal const val REFRACTORY_WARM_MS = 50L
 
 /** Rapid cold presses thrash a Bluetooth chipset: each acquire and abandon leaves it worse. */
@@ -102,7 +102,9 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * §2.6 rule 2), encoded and handed to [emit]. A refused press, and transmit ended by the plugin, play one deny tone
  * (DENYING) and then return to IDLE. Only this class reports PTT states, through [onPtt]. Without [tones] no tone
  * plays: PERMIT goes straight on to TALKING with the gate open, a refusal reports DENIED and then IDLE at once, and
- * WARNING only reports.
+ * WARNING only reports. On a route without SCO, the burst's first frame, at any level, then ends PRIMING and is the
+ * first to go out; never TALKING before a frame (plan P10). SCO keeps the gates: its input starts with a cold link's
+ * hiss, or garbage while unrouted.
  *
  * Hand-offs (plan §11.3): every press increments the burst; [capture] tags its frames with it and [onPcm] drops
  * frames of any other burst, so a stopped burst's frames still in flight never reach a new one. Every tone request
@@ -125,9 +127,11 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * ready. The ready one is closed when the arm or the attach ends ([foreground] false, or [abort] without the tone;
  * a re-attach leaves the service armed, so a fresh one is built for it) and when an encode fails.
  *
- * Timing (M2, [Timing]): the burst's start, TALKING with the time it took to get its encoder, and each frame given to
- * the encoder with its capture index (the burst's frames counted from 0, as capture counts them), the encode call's
- * duration and how many packets it emitted, the terminator counted with the packets ahead of it.
+ * Timing (M2, [Timing]): the burst's start; the end of priming with its reason, 1 the first frame (no tones, no SCO), 2
+ * a frame at the level floor, 3 the frame count, 4 the timeout on silent frames; TALKING with the time it took to get
+ * its encoder; and each frame given to the encoder with its capture index (the burst's frames counted from 0, as
+ * capture counts them), the encode call's duration and how many packets it emitted, the terminator counted with the
+ * packets ahead of it.
  */
 internal class TxController(
     private val scoLink: ScoLink,
@@ -211,7 +215,7 @@ internal class TxController(
             return false
         }
         val warm = scoLink.state == ScoLink.State.CONNECTED
-        if (refractoryWarm != null || (refractoryCold != null && !warm)) {
+        if (refractoryWarm != null || (refractoryCold != null && !warm && needsSco())) {
             Log.i(TAG, "press within the refractory after the last stop: ignored")
             return false
         }
@@ -411,7 +415,17 @@ internal class TxController(
         val level = rms(pcm)
         if (level > 0) primeLiveFrames++
         val alive = if (coldSco) primeLiveFrames else primeFrames
-        if (level >= primeRmsFloor(coldSco) || alive >= primeAliveFrames(coldSco)) permit()
+        val first = !tones && !holdsSco // no tone to wait for, and no SCO input to wait out
+        val exit =
+            when {
+                first -> 1L
+                level >= primeRmsFloor(coldSco) -> 2L
+                alive >= primeAliveFrames(coldSco) -> 3L
+                else -> return
+            }
+        Timing.event("tx.prime b=%d exit=%d", burst.toLong(), exit)
+        permit()
+        if (first && state == State.TALKING) talkFrame(pcm) // the burst's first frame on the air
     }
 
     private fun onPrimeTimeout() {
@@ -419,6 +433,7 @@ internal class TxController(
         if (state != State.PRIMING) return
         if (primeFrames > 0) {
             Log.w(TAG, "priming timed out on $primeFrames silent frame(s): the permit tone plays anyway")
+            Timing.event("tx.prime b=%d exit=4", burst.toLong())
             permit()
             return
         }

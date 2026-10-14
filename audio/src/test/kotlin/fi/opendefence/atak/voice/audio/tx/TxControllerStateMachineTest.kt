@@ -877,26 +877,43 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a press within REFRACTORY_WARM_MS of the last stop is ignored`() {
-        rig.link.acquire(this)
-        rig.scoUp() // SCO up: warm, so only the warm refractory applies
-        tx.start()
-        tx.stop()
-        rig.scheduler.advance(REFRACTORY_WARM_MS - 1)
-        assertEquals(ScoLink.State.CONNECTED, rig.link.state)
-        assertFalse(tx.start())
-        rig.scheduler.advance(1)
-        assertTrue(tx.start(), "a warm press after REFRACTORY_WARM_MS is taken")
+        val r = TxRig(sco = true) // a route that needs SCO, with the link up: only the warm refractory applies
+        r.link.acquire(this)
+        r.scoUp()
+        r.tx.start()
+        r.tx.stop()
+        r.scheduler.advance(REFRACTORY_WARM_MS - 1)
+        assertEquals(ScoLink.State.CONNECTED, r.link.state)
+        assertFalse(r.tx.start())
+        r.scheduler.advance(1)
+        assertTrue(r.tx.start(), "a warm press after REFRACTORY_WARM_MS is taken")
     }
 
     @Test
-    fun `a cold press within REFRACTORY_COLD_MS of the last stop is ignored`() {
+    fun `a press within REFRACTORY_COLD_MS of the last stop is ignored only when it needs SCO that is down`() {
         tx.start()
         tx.stop()
-        rig.scheduler.advance(REFRACTORY_COLD_MS - 1)
-        assertFalse(tx.start())
-        assertEquals(TxController.State.IDLE, tx.state)
-        rig.scheduler.advance(1)
-        assertTrue(tx.start())
+        rig.scheduler.advance(REFRACTORY_WARM_MS - 1)
+        assertFalse(tx.start(), "every route keeps REFRACTORY_WARM_MS")
+        rig.scheduler.advance(100 - (REFRACTORY_WARM_MS - 1)) // 100 ms after the stop
+        assertTrue(tx.start(), "100 ms after the stop, a route without SCO starts a burst")
+
+        val sco = TxRig(sco = true)
+        sco.tx.start()
+        sco.tx.stop() // SCO never came up
+        sco.scheduler.advance(100)
+        assertFalse(sco.tx.start(), "a cold SCO route does not")
+        assertEquals(TxController.State.IDLE, sco.tx.state)
+        sco.scheduler.advance(REFRACTORY_COLD_MS - 100 - 1)
+        assertFalse(sco.tx.start())
+        sco.scheduler.advance(1)
+        assertTrue(sco.tx.start())
+
+        val failed = TxRig(sco = true).also { it.tx.tones = false }
+        failed.tx.start()
+        failed.scheduler.advance(SCO_ACQUIRE_MS) // never up: denied, and the link let go at once
+        failed.scheduler.advance(100)
+        assertFalse(failed.tx.start(), "nor after a press whose SCO failed")
     }
 
     // ---- Frames per state (XV's onPcmFrame cases) ----
