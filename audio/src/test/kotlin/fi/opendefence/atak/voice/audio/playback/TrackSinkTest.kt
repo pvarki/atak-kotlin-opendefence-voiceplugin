@@ -80,14 +80,14 @@ class TrackSinkTest {
     }
 
     @Test
-    fun `a burst without Bluetooth gets focus and a track behind the pre-roll, and both go once the writer is idle`() {
+    fun `a burst without Bluetooth gets focus and a track without a pad, and both go once the writer is idle`() {
         audio()
         audio()
         assertEquals(listOf("focus"), events, "nothing opens before focus is granted")
         assertEquals(TrackSink.State.AWAITING_FOCUS, sink.state)
         clock.runUntilIdle()
         assertEquals(listOf("focus", "open"), events)
-        assertEquals(listOf("false $PREROLL_SAMPLES"), opened, "behind the pre-roll; the router places the track")
+        assertEquals(listOf("false 0"), opened, "no pre-roll without SCO; the router places the track")
         assertEquals(TrackSink.State.ACTIVE, sink.state)
         clock.advance(TRACK_IDLE_MS * 10)
         assertEquals(TrackSink.State.ACTIVE, sink.state, "only the writer's report ends it")

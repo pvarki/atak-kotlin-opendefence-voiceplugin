@@ -15,8 +15,8 @@ import kotlin.test.assertTrue
 
 /**
  * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
- * start with whether the track was open already and the start wait, a dry run mid-burst, and each new track's silent
- * pad, which tells where its voice starts. They change nothing that is played.
+ * start with whether the track was open already and the start wait, a dry run mid-burst, and a track over SCO's
+ * silent pad, which tells where its voice starts. They change nothing that is played.
  */
 class PlaybackTimingTest {
     @BeforeTest
@@ -128,13 +128,9 @@ class PlaybackTimingTest {
     }
 
     @Test
-    fun `each new track logs its pad as it opens, so its voice starts at position n`() {
+    fun `a track over SCO logs its pad as it opens, so its voice starts at position n, and one without SCO none`() {
         assertEquals(
-            listOf(
-                "rx.pad n=$PREROLL_SAMPLES", // focus came: a track behind the pre-roll
-                "rx.pad n=${PREROLL_SAMPLES - FRAME_SAMPLES}", // SCO came up: the pad the buffered frame lacks
-                "rx.pad n=${PREROLL_SAMPLES - FRAME_SAMPLES}", // a reply on warm SCO
-            ),
+            listOf("rx.pad n=${PREROLL_SAMPLES - FRAME_SAMPLES}", "rx.pad n=${PREROLL_SAMPLES - FRAME_SAMPLES}"),
             sco(timing = true),
         )
     }

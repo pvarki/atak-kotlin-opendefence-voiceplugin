@@ -24,13 +24,13 @@ import kotlin.test.assertTrue
  */
 class PlaybackPathTest {
     @Test
-    fun `a burst plays whole on a fresh track, behind the pre-roll`() {
+    fun `a burst plays whole on a fresh track, behind no pre-roll`() {
         val rig = PlaybackRig()
         rig.burst(50)
         rig.run(3_000)
         assertEquals(50 * FRAME_SAMPLES, rig.track.voice)
-        assertEquals(listOf(PREROLL_SAMPLES), rig.pads)
-        assertTrue(rig.track.leadIn >= PREROLL_SAMPLES, "${rig.track.leadIn} samples of silence ahead of the voice")
+        assertEquals(listOf(0), rig.pads)
+        assertTrue(rig.track.leadIn < PREROLL_SAMPLES, "${rig.track.leadIn} samples of silence ahead of the voice")
         assertEquals(0, rig.track.allUnderruns)
         assertEquals(listOf("focus", "open", "close", "unfocus"), rig.events)
     }

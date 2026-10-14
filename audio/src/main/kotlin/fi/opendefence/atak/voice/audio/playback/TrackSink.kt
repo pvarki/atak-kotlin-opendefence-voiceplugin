@@ -32,8 +32,10 @@ internal const val SCO_PENDING_MAX_MS = 4_000L
 internal const val SCO_PENDING_MAX_SAMPLES = (SAMPLE_RATE_HZ * SCO_PENDING_MAX_MS / 1000).toInt()
 
 /**
- * The silence a new track plays ahead of its first voice frame: whole on a track without SCO, and over SCO less the
- * audio the mix holds already, nearly all of it on a warm link (SCO_HOT, or SCO that transmit holds).
+ * Over SCO, the least audio a new track holds before its first voice frame plays, padded with silence where the mix
+ * holds less: a resampling SCO output mixes a period a little over a frame, and on a link already warm (SCO_HOT, or
+ * SCO that transmit holds) nearly all of it is silence. Kept until SCO gets its own step (VOICE-LATENCY-PLAN R4). A
+ * track without SCO gets none: the writer keeps its effective buffer full, of silence while nobody talks.
  */
 internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
 
@@ -71,7 +73,7 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * root B acquires the link, posts [onScoUp] at once if it is CONNECTED, and otherwise forwards its next CONNECTED
  * (onScoUp), DISCONNECTED or SUSPENDED (onScoDown). A missing answer ends the wait after [SCO_PENDING_MAX_MS].
  *
- * Timing (M2, [Timing]): each new track's silent pad, as it opens, so its voice starts at track position n.
+ * Timing (M2, [Timing]): a track over SCO's silent pad, as it opens, so its voice starts at track position n.
  */
 internal class TrackSink(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
@@ -235,12 +237,12 @@ internal class TrackSink(
         play(overSco = true, refusal = "no playback track over warm SCO")
     }
 
-    /** Opens the track behind [PREROLL_SAMPLES] of silence; over SCO, less what the mix holds already. */
+    /** Opens the track; over SCO behind silence up to [PREROLL_SAMPLES], less what the mix holds already. */
     private fun play(
         overSco: Boolean,
         refusal: String,
     ) {
-        val pad = if (overSco) (PREROLL_SAMPLES - queued()).coerceAtLeast(0) else PREROLL_SAMPLES
+        val pad = if (overSco) (PREROLL_SAMPLES - queued()).coerceAtLeast(0) else 0
         val n = open(overSco, pad)
         if (n == 0) {
             Log.w(TAG, refusal)
@@ -250,7 +252,7 @@ internal class TrackSink(
         track = n
         trackOverSco = overSco
         state = State.ACTIVE
-        Timing.event("rx.pad n=%d", pad.toLong())
+        if (overSco) Timing.event("rx.pad n=%d", pad.toLong())
     }
 
     /** The track goes, and audio the mix still holds starts one on the new route. */
