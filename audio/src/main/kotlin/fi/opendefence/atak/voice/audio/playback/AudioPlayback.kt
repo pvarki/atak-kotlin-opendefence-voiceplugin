@@ -60,14 +60,15 @@ internal const val MAX_LAG_MS = 5L * FRAME_MS
  * its cancellation never waits behind a burst of voice.
  *
  * Timing (M2, [Timing]): each packet's arrival, each decode with its duration, and a speaker's first frame mixed after
- * it was silent, logged before the frame is written. No line names the speaker: its session number, with Murmur's
- * session-to-name map, would tell who talked when.
+ * it was silent, logged before the frame is written, with 1 when [trackOpen] says it goes to a track already open
+ * (warm). No line names the speaker: its session number, with Murmur's session-to-name map, would tell who talked when.
  */
 internal class AudioPlayback(
     private val newDecoder: () -> OpusDecoder,
     private val write: (ShortArray) -> Unit,
     private val now: () -> Long,
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
+    private val trackOpen: () -> Boolean,
 ) {
     private val pending = AtomicInteger()
     private val requests = ConcurrentLinkedQueue<Request>()
@@ -329,7 +330,7 @@ internal class AudioPlayback(
     }
 
     /** One speaker's decoder (none after a failure, until its next packet) and the PCM the mixer has not taken. */
-    private class Speaker(
+    private inner class Speaker(
         var lastUsed: Long,
     ) {
         var decoder: OpusDecoder? = null
@@ -366,7 +367,7 @@ internal class AudioPlayback(
                 return false
             }
             if (!playing && t < readyAt && queued < 2 * FRAME_SAMPLES) return false
-            if (!playing) Timing.event("rx.mix")
+            if (!playing && Timing.on) Timing.event("rx.mix warm=%d", if (trackOpen()) 1 else 0)
             playing = true
             var i = 0
             while (i < sum.size && chunks.isNotEmpty()) {

@@ -93,9 +93,22 @@ class TxTimingTest {
     fun `the burst's start, the end of priming, and TALKING with the encoder's creation time are logged`() {
         burst(timing = true, tones = false)
         val lines = timings()
-        assertEquals(listOf("tx.start b=1", "tx.prime b=1 exit=1"), lines.take(2))
+        assertEquals(listOf("tx.start b=1 warm=0 screen=1", "tx.prime b=1 exit=1"), lines.take(2))
         assertTrue(Regex("tx.talking b=1 enc_new=\\d+").matches(lines[2]), lines[2])
         assertEquals(lines.size, 3 + lines.count { it.startsWith("tx.emit ") }, "$lines")
+    }
+
+    @Test
+    fun `each start says whether focus and the mode were still held, and whether the screen was on`() {
+        Timing.on = true
+        val rig = TxRig().also { it.tx.tones = false }
+        assertTrue(rig.tx.start())
+        rig.tx.stop() // focus and the mode stay held through the cool-down
+        rig.scheduler.advance(REFRACTORY_COLD_MS)
+        rig.screenOn = false
+        assertTrue(rig.tx.start())
+        val starts = timings().filter { it.startsWith("tx.start ") }
+        assertEquals(listOf("tx.start b=1 warm=0 screen=1", "tx.start b=2 warm=1 screen=0"), starts)
     }
 
     /** The end-of-priming line of a burst with [tones] whose frames come at [levels], after which [waitMs] pass. */
@@ -152,9 +165,12 @@ class TxTimingTest {
     }
 
     @Test
-    fun `with timing off, transmit logs no timing line`() {
-        assertTrue(burst(timing = false, tones = true).delivered.isNotEmpty())
-        assertTrue(burst(timing = false, tones = false).delivered.isNotEmpty())
+    fun `with timing off, transmit logs no timing line and never asks whether the screen is on`() {
+        for (tones in listOf(true, false)) {
+            val b = burst(timing = false, tones = tones)
+            assertTrue(b.delivered.isNotEmpty())
+            assertEquals(0, b.rig.screenReads, "tones=$tones")
+        }
         assertEquals(emptyList(), timings())
     }
 }

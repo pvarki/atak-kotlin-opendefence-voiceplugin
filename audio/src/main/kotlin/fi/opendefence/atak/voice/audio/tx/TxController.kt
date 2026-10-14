@@ -127,11 +127,12 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * ready. The ready one is closed when the arm or the attach ends ([foreground] false, or [abort] without the tone;
  * a re-attach leaves the service armed, so a fresh one is built for it) and when an encode fails.
  *
- * Timing (M2, [Timing]): the burst's start; the end of priming with its reason, 1 the first frame (no tones, no SCO), 2
- * a frame at the level floor, 3 the frame count, 4 the timeout on silent frames; TALKING with the time it took to get
- * its encoder; and each frame given to the encoder with its capture index (the burst's frames counted from 0, as
- * capture counts them), the encode call's duration and how many packets it emitted, the terminator counted with the
- * packets ahead of it.
+ * Timing (M2, [Timing]): the burst's start, with 1 or 0 for whether focus and the mode were still held (warm) and
+ * whether the screen was on ([screenOn], read only for this line); the end of priming with its reason, 1 the first
+ * frame (no tones, no SCO), 2 a frame at the level floor, 3 the frame count, 4 the timeout on silent frames; TALKING
+ * with the time it took to get its encoder; and each frame given to the encoder with its capture index (the burst's
+ * frames counted from 0, as capture counts them), the encode call's duration and how many packets it emitted, the
+ * terminator counted with the packets ahead of it.
  */
 internal class TxController(
     private val scoLink: ScoLink,
@@ -144,6 +145,7 @@ internal class TxController(
     private val emit: (opus: ByteArray, last: Boolean) -> Unit,
     private val onPtt: (state: Int) -> Unit,
     private val ensureForeground: () -> Unit,
+    private val screenOn: () -> Boolean,
 ) {
     internal enum class State { IDLE, ACQUIRING_SCO, PRIMING, PERMIT, TALKING, WARNING, DENYING }
 
@@ -222,7 +224,7 @@ internal class TxController(
         burst++
         captured = 0L
         tailSamples = if (input == INPUT_GATT) TAIL_SAMPLES else 0
-        Timing.event("tx.start b=%d", burst.toLong())
+        if (Timing.on) Timing.event("tx.start b=%d warm=%d screen=%d", burst.toLong(), if (audio.warm) 1 else 0, if (screenOn()) 1 else 0)
         if (!foreground) ensureForeground()
         if (!canTalk || !foreground) {
             Log.i(TAG, "press denied (canTalk=$canTalk, foreground=$foreground)")

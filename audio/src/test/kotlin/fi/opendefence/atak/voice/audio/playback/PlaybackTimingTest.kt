@@ -15,8 +15,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Playback's M2 timing lines (VOICE-ROADMAP M2): each packet's arrival and decode, a speaker's first frame mixed, and
- * each new track's silent pad, which tells where its voice starts. They change nothing that is played.
+ * Playback's M2 timing lines (VOICE-ROADMAP M2): each packet's arrival and decode, a speaker's first frame mixed with
+ * whether its track was open already, and each new track's silent pad, which tells where its voice starts. They change
+ * nothing that is played.
  */
 class PlaybackTimingTest {
     @BeforeTest
@@ -29,18 +30,23 @@ class PlaybackTimingTest {
         Timing.on = initial
     }
 
-    /** Two speakers, a terminator and a speaker coming back after running dry: the frames written, in order. */
+    private val decoder =
+        object : OpusDecoder {
+            override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
+
+            override fun close() = Unit
+        }
+
+    /**
+     * Two speakers, a terminator and a speaker coming back after running dry: the frames written, in order, to a track
+     * that opens at the first write.
+     */
     private fun play(timing: Boolean): List<List<Short>> {
         Timing.on = timing
         val scheduler = ManualScheduler()
         val written = mutableListOf<List<Short>>()
-        val decoder =
-            object : OpusDecoder {
-                override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
-
-                override fun close() = Unit
-            }
-        val playback = AudioPlayback({ decoder }, { written += it.toList() }, { scheduler.now }, scheduler.delayed())
+        val opened = { written.isNotEmpty() }
+        val playback = AudioPlayback({ decoder }, { written += it.toList() }, { scheduler.now }, scheduler.delayed(), opened)
         playback.play(5, byteArrayOf(1), false)
         playback.play(5, byteArrayOf(2), false)
         playback.play(6, byteArrayOf(3), false)
@@ -64,15 +70,46 @@ class PlaybackTimingTest {
                 "rx.dec",
                 "rx.dec",
                 "rx.dec",
-                "rx.mix", // speaker 5, two frames queued: no jitter wait
-                "rx.mix", // speaker 6, one frame: after the jitter wait
+                "rx.mix warm=0", // speaker 5, two frames queued: no jitter wait; the track opens with it
+                "rx.mix warm=1", // speaker 6, one frame: after the jitter wait
                 "rx.play last=0",
                 "rx.dec",
-                "rx.mix", // speaker 5 back after running dry
+                "rx.mix warm=1", // speaker 5 back after running dry
             ),
             lines,
         )
         assertTrue(timings().filter { it.startsWith("rx.dec ") }.all { Regex("rx.dec dur=\\d+").matches(it) })
+    }
+
+    @Test
+    fun `a burst's first frame mixed is warm while the sink's track is still open`() {
+        Timing.on = true
+        val clock = ManualScheduler()
+        lateinit var sink: TrackSink
+        sink =
+            TrackSink(
+                schedule = clock.delayed(),
+                focus = { on -> if (on) clock.execute { sink.onFocus(true) } },
+                needsSco = { false },
+                sco = {},
+                open = { _, _ -> true },
+                put = {},
+                close = {},
+                pendingMs = { 0L },
+                routedType = { null },
+                retarget = {},
+            )
+        val playback = AudioPlayback({ decoder }, sink::write, { clock.now }, clock.delayed(), { sink.state == TrackSink.State.ACTIVE })
+
+        fun burst() {
+            repeat(3) { playback.play(5, byteArrayOf(1), false) }
+            clock.advance(FRAME_MS * 5L)
+        }
+        burst() // focus and a new track
+        burst() // a reply within the idle time
+        clock.advance(TRACK_IDLE_MS)
+        burst() // after the idle close: a new track again
+        assertEquals(listOf("rx.mix warm=0", "rx.mix warm=1", "rx.mix warm=0"), timings().filter { it.startsWith("rx.mix") })
     }
 
     @Test

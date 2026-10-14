@@ -9,6 +9,9 @@ package fi.opendefence.atak.voice.audio.focus
  * Focus is held while either direction runs and given back once both have ended and the cool-down passed.
  */
 internal interface AudioController {
+    /** Focus and the mode are held: a direction runs, or the cool-down after one has not ended. */
+    val warm: Boolean
+
     /** Incoming voice is about to play. True when focus is held afterwards; never engages SCO. */
     fun enterRx(): Boolean
 

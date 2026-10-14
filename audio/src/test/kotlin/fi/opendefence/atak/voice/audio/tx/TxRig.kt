@@ -15,8 +15,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The AudioController seam: records transmit's focus, as AudioControllerImpl's TX direction would hold it. */
+/**
+ * The AudioController seam: records transmit's focus, as AudioControllerImpl's TX direction would hold it; [warm] as
+ * AudioControllerImpl's: from a granted enterTx, through the cool-down after exitTx, until returnToIdle.
+ */
 internal class FakeAudioController : AudioController {
+    override var warm = false
     var grantFocus = true
     var txOn = false
         private set
@@ -29,7 +33,10 @@ internal class FakeAudioController : AudioController {
 
     override fun enterTx(): Boolean {
         enters++
-        if (grantFocus) txOn = true
+        if (grantFocus) {
+            txOn = true
+            warm = true
+        }
         return grantFocus
     }
 
@@ -42,6 +49,7 @@ internal class FakeAudioController : AudioController {
 
     override fun returnToIdle() {
         txOn = false
+        warm = false
     }
 
     override fun shutdown() = returnToIdle()
@@ -150,6 +158,8 @@ internal class TxRig(
     var onEnsureForeground: () -> Unit = {}
     var onPttAlso: (Int) -> Unit = {}
     var ensureForegroundCalls = 0
+    var screenOn = true
+    var screenReads = 0
     val readAt = HashMap<ShortArray, Long>()
     private var nextLevel = 1_000
 
@@ -182,6 +192,10 @@ internal class TxRig(
             ensureForeground = {
                 ensureForegroundCalls++
                 onEnsureForeground()
+            },
+            screenOn = {
+                screenReads++
+                screenOn
             },
         ).also {
             it.canTalk = true

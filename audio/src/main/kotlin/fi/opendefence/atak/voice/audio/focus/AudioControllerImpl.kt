@@ -78,6 +78,9 @@ internal class AudioControllerImpl(
     private var restore: ScheduledFuture<*>? = null
     private var cooling = false // IDLE after an orderly end, with focus still held until the restore
 
+    override val warm: Boolean
+        get() = state != State.IDLE || cooling
+
     override fun enterRx(): Boolean {
         when (state) {
             State.RX, State.RX_TX -> {

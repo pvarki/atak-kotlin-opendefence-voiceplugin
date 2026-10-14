@@ -12,15 +12,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER
+import android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
 import fi.opendefence.atak.voice.audio.BuildConfig
 import fi.opendefence.atak.voice.audio.R
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.capture.AudioCapture
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusDecoder
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusEncoder
@@ -188,6 +193,7 @@ class VoiceService : Service() {
                 write = { sink.write(it) },
                 now = SystemClock::elapsedRealtime,
                 schedule = playSchedule,
+                trackOpen = { sink.state == TrackSink.State.ACTIVE },
             )
         tx =
             TxController(
@@ -212,6 +218,7 @@ class VoiceService : Service() {
                     plant.onPtt(state)
                 },
                 ensureForeground = { plant.pressedUnarmed() },
+                screenOn = { getSystemService(PowerManager::class.java)?.isInteractive == true },
             )
         router.txActive = { tx.state != TxController.State.IDLE }
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
@@ -256,6 +263,12 @@ class VoiceService : Service() {
         onAudio {
             policy.start()
             router.start(AudioRouter.RouteListener { device -> onPlay { sink.onRoute(device?.type) } })
+        }
+        if (Timing.on) {
+            // Once per service instance: the native sample rate and buffer size (frames) of the low-latency output.
+            val am = getSystemService(AudioManager::class.java)
+            val prop = { key: String -> am?.getProperty(key)?.toLongOrNull() ?: -1L }
+            Timing.event("svc.audio rate=%d fpb=%d", prop(PROPERTY_OUTPUT_SAMPLE_RATE), prop(PROPERTY_OUTPUT_FRAMES_PER_BUFFER))
         }
     }
 

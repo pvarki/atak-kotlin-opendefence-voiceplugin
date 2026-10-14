@@ -51,6 +51,7 @@ class AudioPlaybackTest {
             write = { written += it },
             now = { scheduler.now },
             schedule = scheduler.delayed(),
+            trackOpen = { false },
         )
 
     private fun packet(level: Int) = byteArrayOf(level.toByte())
@@ -258,6 +259,7 @@ class AudioPlaybackTest {
                     val cancel: () -> Unit = { future.cancel(false) }
                     cancel
                 },
+                trackOpen = { false },
             )
         repeat(10_000) {
             slow.play(1, packet(1), false)

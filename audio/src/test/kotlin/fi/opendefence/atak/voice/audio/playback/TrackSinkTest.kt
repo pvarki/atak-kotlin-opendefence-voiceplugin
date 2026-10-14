@@ -500,6 +500,7 @@ class TrackSinkTest {
             write = s::write,
             now = { clock.now },
             schedule = clock.delayed(),
+            trackOpen = { s.state == TrackSink.State.ACTIVE },
         )
 
     /**

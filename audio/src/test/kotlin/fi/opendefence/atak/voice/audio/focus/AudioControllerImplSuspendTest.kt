@@ -157,6 +157,7 @@ class AudioControllerImplSuspendTest {
         assertTrue(audio.holdsFocus, "kept through the cool-down")
         controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         assertFalse(audio.holdsFocus)
+        assertFalse(controller.warm)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertEquals(0, losses, "playback had already ended")
         assertEquals(0, scheduler.queued, "nothing left to fire during the call")

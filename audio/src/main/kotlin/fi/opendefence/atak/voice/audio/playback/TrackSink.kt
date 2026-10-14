@@ -322,10 +322,11 @@ internal class TrackSink(
  * gave. It joins the capture's audio session when there is one, so the platform's echo canceller has the downlink to
  * subtract from the microphone. Used from the playback thread only.
  *
- * Timing (M2, [Timing]): each write with its start position in the track (the next write's shows how much it took),
- * the track's latest presentation timestamp and its underrun count so far, and that count again at each close. A
- * playing track that runs dry underruns, so the count at a close includes the drain after every burst it played; a
- * burst's own underruns are the count's rise between its first and its last write.
+ * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
+ * and the type of the device it is routed to (-1 for none); each write with its start position in the track (the next
+ * write's shows how much it took), the track's latest presentation timestamp and its underrun count so far, and that
+ * count again at each close. A playing track that runs dry underruns, so the count at a close includes the drain
+ * after every burst it played; a burst's own underruns are the count's rise between its first and its last write.
  */
 internal class PcmTrack(
     private val captureSession: () -> Int,
@@ -382,6 +383,15 @@ internal class PcmTrack(
         }
         track = t
         framesWritten = 0
+        if (Timing.on) {
+            Timing.event(
+                "rx.track perf=%d cap=%d size=%d dev=%d",
+                t.performanceMode.toLong(),
+                t.bufferCapacityInFrames.toLong(),
+                t.bufferSizeInFrames.toLong(),
+                t.routedDevice?.type?.toLong() ?: -1L,
+            )
+        }
         return true
     }
 

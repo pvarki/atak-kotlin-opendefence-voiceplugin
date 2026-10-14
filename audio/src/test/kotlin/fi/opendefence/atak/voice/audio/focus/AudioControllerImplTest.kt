@@ -95,6 +95,24 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `warm while either direction holds focus and the mode, through the cool-down, and never after a refusal`() {
+        audio.grant = false
+        controller.enterTx()
+        assertFalse(controller.warm, "refused")
+        audio.grant = true
+        controller.enterTx()
+        assertTrue(controller.warm)
+        controller.exitTx()
+        assertTrue(controller.warm, "the cool-down keeps them")
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertFalse(controller.warm, "given back")
+        controller.enterRx()
+        assertTrue(controller.warm, "playback holds them too")
+        controller.returnToIdle()
+        assertFalse(controller.warm)
+    }
+
+    @Test
     fun `exitTx from TX restores after the cool-down`() {
         controller.enterTx()
         controller.exitTx()
