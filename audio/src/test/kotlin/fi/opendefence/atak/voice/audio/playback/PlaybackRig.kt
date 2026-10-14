@@ -12,9 +12,10 @@ import java.util.concurrent.TimeUnit
 /**
  * The playback path as root B wires it, on one manual clock for the playback and audio threads: AudioPlayback with
  * decoders whose first payload byte is the level they decode to, TrackSink with focus from a real [controller] over
- * [audio] (whose grant refuses it), SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test
- * calls onScoUp), and Playout writing into [track] unless it will not open ([opens]), driven on the test's thread by
- * [run]. The writer's and the controller's reports are posted, as root B posts them.
+ * [audio] (whose grant refuses it; a loss during transmit calls [onSuspend]; the speaker route when [speakerRoute]),
+ * SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test calls onScoUp), and Playout
+ * writing into [track] unless it will not open ([opens]), driven on the test's thread by [run]. The writer's and the
+ * controller's reports are posted, as root B posts them.
  */
 internal class PlaybackRig(
     val clock: ManualScheduler = ManualScheduler(),
@@ -23,9 +24,12 @@ internal class PlaybackRig(
     var hfpOnly = false
     var scoAnswers = true
     var opens = true
+    var onSuspend: () -> Unit = {}
+    var speakerRoute = false
     val audio = FakeAudio()
     val events = mutableListOf<String>()
     val pads = mutableListOf<Int>()
+    val speakerAtOpen = mutableListOf<Boolean>() // at each open: whether the speaker was selected
     val closedAt = mutableListOf<Long>()
 
     private val decoder =
@@ -40,8 +44,8 @@ internal class PlaybackRig(
         AudioControllerImpl(
             scheduler = clock,
             system = audio.system,
-            useSpeaker = { false },
-            onSuspend = {},
+            useSpeaker = { speakerRoute },
+            onSuspend = { onSuspend() },
             onFocusLost = { clock.execute { sink.onFocusLost() } },
             onGiveBack = { clock.execute { sink.onFocusReturned() } },
         )
@@ -78,6 +82,7 @@ internal class PlaybackRig(
                 open = { overSco, pad ->
                     events += "open"
                     pads += pad
+                    speakerAtOpen += audio.speaker
                     if (opens) playout.attach(track.open(), pad, overSco) else 0
                 },
                 close = {

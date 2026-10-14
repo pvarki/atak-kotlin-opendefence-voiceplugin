@@ -98,10 +98,7 @@ internal class AudioControllerImpl(
             State.IDLE -> {
                 if (!cooling && !focus("playback")) return false
                 engage()
-                if (useSpeaker() && !system.speakerOn()) {
-                    system.setSpeaker(true)
-                    ownsSpeaker = true
-                }
+                selectSpeaker()
                 state = State.RX
             }
         }
@@ -150,6 +147,15 @@ internal class AudioControllerImpl(
 
     override fun shutdown() = returnToIdle()
 
+    /**
+     * Ahead of the track a transmit burst's end opens, and only while the cool-down holds focus: selects the speaker on
+     * the speaker route, as enterRx does ahead of a cold burst's track, so a reply on it starts on the speaker. The
+     * give-back takes it back with the rest.
+     */
+    fun routeForWarmTrack() {
+        if (cooling) selectSpeaker()
+    }
+
     /** Focus changes, delivered on the audio thread. A duck request (CAN_DUCK) is no loss: voice plays on in full. */
     internal fun onFocusChange(change: Int) {
         val lost = change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
@@ -191,6 +197,16 @@ internal class AudioControllerImpl(
         if (system.requestFocus()) return true
         Log.w(TAG, "audio focus denied for $what")
         return false
+    }
+
+    /**
+     * Selects the speaker when [useSpeaker] says the route is the speaker and it is not selected yet; the restore
+     * clears only a selection made here.
+     */
+    private fun selectSpeaker() {
+        if (!useSpeaker() || system.speakerOn()) return
+        system.setSpeaker(true)
+        ownsSpeaker = true
     }
 
     /**

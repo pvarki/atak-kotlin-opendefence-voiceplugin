@@ -160,6 +160,7 @@ internal class TxRig(
     var ensureForegroundCalls = 0
     var screenOn = true
     var screenReads = 0
+    val prewarms = mutableListOf<Boolean>() // each one asked for: true when transmit's cool-down held focus then
     val readAt = HashMap<ShortArray, Long>()
     private var nextLevel = 1_000
 
@@ -197,6 +198,7 @@ internal class TxRig(
                 screenReads++
                 screenOn
             },
+            prewarm = { prewarms += audio.warm && !audio.txOn },
         ).also {
             it.canTalk = true
             it.foreground = true

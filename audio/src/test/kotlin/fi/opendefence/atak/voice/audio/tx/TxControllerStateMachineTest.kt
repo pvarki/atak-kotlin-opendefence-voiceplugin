@@ -246,6 +246,42 @@ class TxControllerStateMachineTest {
     }
 
     @Test
+    fun `a press asks playback for no track, and a burst's end asks once its task is done, in the cool-down`() {
+        assertTrue(tx.start())
+        rig.scheduler.runUntilIdle()
+        assertEquals(emptyList(), rig.prewarms, "nothing at the press")
+        tx.stop()
+        assertEquals(emptyList(), rig.prewarms, "not within the task that ended the burst")
+        rig.scheduler.runUntilIdle()
+        assertEquals(listOf(true), rig.prewarms, "once, while the cool-down exitTx started holds focus")
+        val sco = TxRig(sco = true)
+        assertTrue(sco.tx.start())
+        sco.tx.stop()
+        sco.scheduler.runUntilIdle()
+        assertEquals(listOf(true), sco.prewarms, "a burst over SCO too: playback decides")
+    }
+
+    @Test
+    fun `a burst whose focus a loss or a teardown gave back asks for no track, nor does a refused press`() {
+        tx.tones = false // so the abort reaches IDLE, and exitTx, at once
+        assertTrue(tx.start())
+        tx.abort(withTone = true) // a focus loss: AudioController's onSuspend, then its give-back, in one task
+        rig.audio.returnToIdle()
+        rig.scheduler.advance(REFRACTORY_COLD_MS)
+        assertTrue(tx.start())
+        tx.abort(withTone = false) // Plant's teardown: transmit, then releaseAudio, in one task
+        rig.audio.returnToIdle()
+        rig.scheduler.advance(REFRACTORY_COLD_MS)
+        rig.audio.grantFocus = false
+        assertFalse(tx.start())
+        rig.scheduler.advance(REFRACTORY_COLD_MS)
+        tx.canTalk = false
+        assertFalse(tx.start())
+        rig.scheduler.runUntilIdle()
+        assertEquals(emptyList(), rig.prewarms)
+    }
+
+    @Test
     fun `transmit is denied when can-talk is false`() {
         tx.canTalk = false
         assertFalse(tx.start())

@@ -121,6 +121,13 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * input, which carries no audio without the link. A repeated CONNECTED, or CONNECTING during a re-selection,
  * changes nothing; DISCONNECTED or SUSPENDED ends a burst that used the link.
  *
+ * A burst that held focus asks at its end for a track for the reply: exitTx leaves focus and the mode to
+ * AudioController's cool-down, and once the task that ended the burst is done, [prewarm], which selects the speaker
+ * on the speaker route and posts to playback's thread, is called if focus is still held then. A focus loss or a
+ * teardown that ends a burst gives focus back within its task, and a track opened after a give-back would have none
+ * to close it; a route change transmit held back reaches playback within it too, ahead of the track. A press never
+ * asks: on some devices a track that opens while the record is set up delays the burst's first frame.
+ *
  * Encoders: a fresh codec per burst, closed at the burst's end and never reused, so no codec state outlives its
  * burst. The next burst's is built ahead of the press, on this thread once the task at hand is done: when the
  * service is armed ([foreground]) and when a burst's encoder is closed. TALKING takes it, or builds one when none is
@@ -146,6 +153,7 @@ internal class TxController(
     private val onPtt: (state: Int) -> Unit,
     private val ensureForeground: () -> Unit,
     private val screenOn: () -> Boolean,
+    private val prewarm: () -> Unit,
 ) {
     internal enum class State { IDLE, ACQUIRING_SCO, PRIMING, PERMIT, TALKING, WARNING, DENYING }
 
@@ -649,6 +657,8 @@ internal class TxController(
         if (txEntered) {
             txEntered = false
             audio.exitTx()
+            // A focus loss or a teardown that ended the burst gives focus back within this task: ask after it.
+            scheduler.execute { if (audio.warm) prewarm() }
         }
         if (holdsSco) {
             cancel(coolDown)

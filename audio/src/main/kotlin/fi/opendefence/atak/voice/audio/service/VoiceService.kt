@@ -249,6 +249,10 @@ class VoiceService : Service() {
                 },
                 ensureForeground = { plant.pressedUnarmed() },
                 screenOn = { getSystemService(PowerManager::class.java)?.isInteractive == true },
+                prewarm = {
+                    controller.routeForWarmTrack() // ahead of the open, as for a cold burst's track
+                    onPlay { sink.prewarm() }
+                },
             )
         router.txActive = { tx.state != TxController.State.IDLE }
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }

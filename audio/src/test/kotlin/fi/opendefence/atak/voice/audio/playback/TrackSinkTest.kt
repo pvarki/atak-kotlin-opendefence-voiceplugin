@@ -187,6 +187,42 @@ class TrackSinkTest {
     }
 
     @Test
+    fun `a burst's end pre-warms a track without SCO, which a reply then plays on at once`() {
+        sink.prewarm()
+        assertEquals(listOf("open"), events, "transmit's cool-down holds focus: none is asked for")
+        assertEquals(listOf("false 0"), opened)
+        assertEquals(TrackSink.State.WARM, sink.state)
+        sink.prewarm() // another burst's end while it plays
+        audio()
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        assertEquals(listOf("open", "retarget", "focus"), events)
+        sink.prewarm() // a burst that ended during the reply
+        assertEquals(1, opened.size)
+        sink.onFocusReturned() // the reply's answer is due: the cold path takes over
+        clock.runUntilIdle()
+        assertEquals(2, opened.size)
+    }
+
+    @Test
+    fun `a burst's end pre-warms nothing over SCO, after a failed burst, or when no track opens`() {
+        Log.lines.clear()
+        hfpOnly = true
+        sink.prewarm()
+        hfpOnly = false
+        grant = false
+        audio()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.FAILED, sink.state)
+        sink.prewarm()
+        clock.advance(TRACK_IDLE_MS)
+        opens = false
+        sink.prewarm()
+        assertEquals(TrackSink.State.IDLE, sink.state)
+        assertEquals(listOf("focus", "unfocus", "discard", "open"), events)
+        assertEquals(0, warnings(), "transmit is not playback's to warn about")
+    }
+
+    @Test
     fun `an idle report keeps the track while the mix holds audio, and one about another track does nothing`() {
         audio()
         clock.runUntilIdle()

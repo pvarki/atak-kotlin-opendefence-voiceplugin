@@ -187,6 +187,28 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `the track a burst's end opens gets the speaker only in transmit's cool-down, and the give-back clears it`() {
+        speakerRoute = true
+        controller.routeForWarmTrack() // no cool-down
+        controller.enterTx()
+        controller.routeForWarmTrack() // transmitting
+        assertEquals(emptyList(), audio.speakerCalls)
+        controller.exitTx()
+        controller.routeForWarmTrack()
+        controller.routeForWarmTrack() // selected already
+        controller.enterRx() // the reply plays on with it
+        assertEquals(listOf(true), audio.speakerCalls)
+        controller.exitRx()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(listOf(true, false), audio.speakerCalls)
+        controller.enterTx()
+        controller.exitTx()
+        controller.routeForWarmTrack()
+        controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) // a call in the cool-down
+        assertEquals(listOf(true, false, true, false), audio.speakerCalls)
+    }
+
+    @Test
     fun `a voice volume at its minimum is raised to the floor only, and restored`() {
         controller.enterRx()
         assertEquals(2, audio.volume, "20% of the maximum")

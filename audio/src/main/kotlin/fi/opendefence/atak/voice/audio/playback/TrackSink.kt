@@ -57,7 +57,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  *   and the track, never one over SCO, plays silence on until the controller gives focus and the mode back
  *   ([onFocusReturned]: the cool-down's end, a focus loss, a teardown), the route changes or the teardown. New audio
  *   plays on it at once, unless the route needs SCO by then: focus is asked for again, which ends the cool-down or
- *   joins a running transmit, and nothing waits for the answer.
+ *   joins a running transmit, and nothing waits for the answer. A transmit burst's end opens one from IDLE in the
+ *   cool-down its exitTx started ([prewarm]), so a reply finds it playing.
  * - SCO_HOT: [TRACK_IDLE_MS] of silence released the track, but focus and SCO stay for [SCO_HOLD_MS].
  * - FAILED: focus was refused or lost, SCO did not come or went down, or the track did not open or stopped taking
  *   audio: the burst's audio is discarded, holding nothing, until [TRACK_IDLE_MS] pass without new audio. One refusal
@@ -204,6 +205,18 @@ internal class TrackSink(
     }
 
     /**
+     * A transmit burst ended, and its exitTx left focus and the mode to the controller's cool-down, whose give-back
+     * ([onFocusReturned]) comes after this call: a track without SCO opens and plays silence (WARM) until then, unless
+     * one is open, a burst is under way or failed, or the route needs SCO, whose link it would hold. On the speaker
+     * route the controller selected the speaker for it first (AudioControllerImpl.routeForWarmTrack).
+     */
+    fun prewarm() {
+        if (state != State.IDLE || needsSco()) return
+        track = open(false, 0)
+        if (track != 0) state = State.WARM
+    }
+
+    /**
      * The controller gave focus and the mode back: the warm track goes. A window burst whose focus answer is still due
      * waits for it as a cold burst does, since the give-back came first and that answer is a new request's.
      */
@@ -255,7 +268,7 @@ internal class TrackSink(
         }
         trackOverSco = false
         // A focus answer still due finds the sink no longer waiting; the controller gets exitRx after enterRx. WARM
-        // gave focus back already.
+        // holds none: it gave focus back, or a burst's end opened it without asking.
         if (state != State.IDLE && state != State.FAILED && state != State.WARM) focus(false)
         state = State.IDLE
     }

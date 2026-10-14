@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.playback
 
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
@@ -206,6 +208,128 @@ class PlaybackPathTest {
     }
 
     @Test
+    fun `a press opens no track, and a burst's end opens one that a reply plays on with no focus wait`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(1_000)
+        assertTrue(PTT_TALKING in tx.ptt)
+        assertEquals(emptyList(), rig.events, "nothing opens at a press")
+        tx.controller.stop()
+        rig.run(10)
+        assertEquals(listOf("open"), rig.events, "in the cool-down exitTx started, which holds focus: none is asked for")
+        rig.burst(10, startMs = 300) // the reply
+        rig.run(1_500)
+        assertEquals(1, rig.track.opens)
+        assertEquals(10 * FRAME_SAMPLES, rig.track.voice)
+        assertEquals(listOf("open", "focus", "unfocus"), rig.events)
+        assertEquals(1, rig.audio.requests, "transmit's: the reply's enterRx only ended the cool-down")
+        rig.run(SCO_COOLDOWN_MS)
+        assertEquals("close", rig.events.last(), "the track went with the give-back")
+    }
+
+    @Test
+    fun `on the speaker route the track a burst's end opens finds the speaker selected, as a cold reply's does`() {
+        val rig = PlaybackRig()
+        rig.speakerRoute = true
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(1_000)
+        assertFalse(rig.audio.speaker, "transmit selects no speaker")
+        tx.controller.stop()
+        rig.run(10)
+        assertEquals(listOf("open"), rig.events)
+        assertEquals(listOf(true), rig.speakerAtOpen, "selected before the open, not by the reply that plays on it")
+        rig.burst(10, startMs = 300) // the reply
+        rig.run(1_500)
+        assertEquals(1, rig.track.opens)
+        rig.run(SCO_COOLDOWN_MS)
+        assertEquals("close", rig.events.last())
+        assertFalse(rig.audio.speaker, "the give-back took it back with the track")
+        rig.burst(5) // a cold burst
+        rig.run(100)
+        assertEquals(listOf(true, true), rig.speakerAtOpen)
+        assertEquals(listOf(true, false, true), rig.audio.speakerCalls)
+    }
+
+    @Test
+    fun `the track a burst's end opens goes with its cool-down's give-back, and a re-press in the window keeps it`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(1_000)
+        tx.controller.stop()
+        rig.run(100) // past the refractory
+        tx.press() // it waits for nothing of playback's: on a device the open may still be under way
+        rig.run(1_000)
+        assertEquals(2, tx.ptt.count { it == PTT_TALKING })
+        val stoppedAt = rig.clock.now
+        tx.controller.stop()
+        rig.run(SCO_COOLDOWN_MS + 200)
+        assertEquals(listOf("open", "close"), rig.events, "one track for both bursts")
+        val closed = rig.closedAt.single()
+        assertTrue(closed in stoppedAt + SCO_COOLDOWN_MS..stoppedAt + SCO_COOLDOWN_MS + 100, "closed at $closed ms")
+        assertFalse(rig.audio.holdsFocus)
+    }
+
+    @Test
+    fun `a burst that a focus loss or a teardown ends opens no track, as focus goes back in the same task`() {
+        val rig = PlaybackRig()
+        rig.speakerRoute = true
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        rig.onSuspend = { tx.controller.abort(withTone = true) } // as root B wires it
+        tx.press()
+        rig.run(1_000)
+        rig.controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) // a phone call
+        rig.run(1_000)
+        tx.press()
+        rig.run(1_000)
+        tx.controller.abort(withTone = false) // Plant's teardown: transmit, then releaseAudio
+        rig.controller.returnToIdle()
+        rig.run(SCO_COOLDOWN_MS)
+        assertEquals(2, tx.ptt.count { it == PTT_TALKING }, "both bursts went on the air")
+        assertEquals(TxController.State.IDLE, tx.controller.state)
+        assertEquals(emptyList(), rig.events)
+        assertEquals(emptyList(), rig.audio.speakerCalls, "nor a speaker selection")
+        assertFalse(rig.audio.holdsFocus)
+    }
+
+    @Test
+    fun `a reply that reaches playback before a burst's end pre-warms gets the one track`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(1_000)
+        rig.playback.play(1, byteArrayOf(1), false) // the reply's first packet, as the burst ends
+        tx.controller.stop()
+        rig.burst(9, startMs = FRAME_MS.toLong())
+        rig.run(1_500)
+        assertEquals(1, rig.track.opens)
+        assertEquals(10 * FRAME_SAMPLES, rig.track.voice)
+        assertEquals(listOf("focus", "open", "unfocus"), rig.events, "the reply's own request opened it")
+    }
+
+    @Test
+    fun `a route change transmit held back reaches playback ahead of the pre-warm, which then keeps its track`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        // A wired headset came mid-burst: the router fans the change out at PTT_IDLE.
+        tx.onIdle = { rig.clock.execute { rig.sink.onRoute(AudioDeviceInfo.TYPE_WIRED_HEADSET) } }
+        tx.press()
+        rig.run(1_000)
+        tx.controller.stop()
+        rig.run(10)
+        assertEquals(listOf("open"), rig.events, "the change found no track to take down")
+        assertTrue(rig.sink.playing)
+    }
+
+    @Test
     fun `a permit tone that plays leads to TALKING, its completion after the write of its last sample`() {
         val rig = PlaybackRig()
         val tx = TxOnPlayback(rig)
@@ -250,13 +374,14 @@ class PlaybackPathTest {
     /**
      * A TxController with tones on whose tones play through [rig], wired as root B wires it: one audio controller for
      * both directions, and the completion posted to the audio thread (the rig's clock too). A press primes on loud
-     * frames.
+     * frames. [onIdle] runs at each PTT_IDLE, where root B flushes a route change transmit held back.
      */
     private class TxOnPlayback(
         private val rig: PlaybackRig,
     ) {
         val ptt = mutableListOf<Int>()
         val writtenAtDone = mutableListOf<Int>() // the tone samples written when each completion came
+        var onIdle: () -> Unit = {}
         private var burst: Int? = null
 
         val controller: TxController =
@@ -275,9 +400,16 @@ class PlaybackPathTest {
                 },
                 newEncoder = { FakeEncoder() },
                 emit = { _, _ -> },
-                onPtt = { ptt += it },
+                onPtt = {
+                    ptt += it
+                    if (it == PTT_IDLE) onIdle()
+                },
                 ensureForeground = {},
                 screenOn = { true },
+                prewarm = {
+                    rig.controller.routeForWarmTrack()
+                    rig.clock.execute { rig.sink.prewarm() }
+                },
             ).also {
                 it.canTalk = true
                 it.foreground = true
