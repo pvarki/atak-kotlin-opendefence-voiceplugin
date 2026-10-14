@@ -50,7 +50,7 @@ internal class FakeAudioController : AudioController {
  * The OpusEncoder seam: one byte per frame, its number, and the frames it took kept by identity; it throws when told
  * to. With [holdFirst] the first frame's packet comes out with the second's, as from a codec late for its first call.
  * [finish] hands back what is still held, then [tail]: the packets a codec puts out at the end of the stream; none
- * from an encoder never given a frame.
+ * from an encoder never given a frame. [calls] counts encode and finish: an encoder with none has no codec state.
  */
 internal class FakeEncoder(
     private val throwAlways: Boolean = false,
@@ -63,10 +63,13 @@ internal class FakeEncoder(
         private set
     var finished = false
         private set
+    var calls = 0
+        private set
     private val held = mutableListOf<ByteArray>()
 
     override fun encode(pcm: ShortArray): List<ByteArray> {
         check(!closed && !finished) { "encode after the end of the stream" }
+        calls++
         fail()
         inputs += pcm
         held += byteArrayOf(inputs.size.toByte())
@@ -75,6 +78,7 @@ internal class FakeEncoder(
 
     override fun finish(): List<ByteArray> {
         check(!closed && !finished) { "a second end of the stream" }
+        calls++
         finished = true
         fail()
         return if (inputs.isEmpty()) emptyList() else out() + tail
@@ -133,6 +137,7 @@ internal class TxRig(
     val tones = mutableListOf<ToneCall>()
     val encoders = mutableListOf<FakeEncoder>()
     var encoderFails = false
+    var encoderCreationError: Exception? = null // thrown by the factory as it is, a checked one too
     var encodersThrow = false
     var encodersHoldFirst = false
     var encoderTail = emptyList<ByteArray>()
@@ -162,6 +167,7 @@ internal class TxRig(
             },
             newEncoder = {
                 check(!encoderFails) { "simulated codec creation failure" }
+                encoderCreationError?.let { throw it }
                 FakeEncoder(encodersThrow, encodersHoldFirst, encoderTail).also { encoders += it }
             },
             emit = { opus, last -> emitted += opus to last },
@@ -246,12 +252,17 @@ internal class TxRig(
     fun gateMs(queuedMs: Long = FRESH_TRACK_MS): Long =
         queuedMs + (if (scoNeeded || link.state == ScoLink.State.CONNECTED) TONE_TAIL_SCO_MS else TONE_TAIL_MS) + FRAME_MS
 
-    /** What every path to IDLE leaves behind: no focus, no capture, no open encoder, and SCO released in time. */
+    /**
+     * What every path to IDLE leaves behind: no focus, no capture, every encoder that was used closed, and SCO released
+     * in time. One unused encoder may stand ready for the next burst.
+     */
     fun assertIdleAndReleased() {
         assertEquals(TxController.State.IDLE, tx.state)
         assertTrue(!audio.txOn, "transmit's focus is given back")
         assertNull(capturing, "capture is off")
-        assertTrue(encoders.all { it.closed }, "every encoder is closed")
+        assertTrue(encoders.all { it.closed || it.calls == 0 }, "every encoder that was used is closed")
+        scheduler.runUntilIdle() // the next burst's encoder is built
+        assertTrue(encoders.count { !it.closed } <= 1, "one encoder at most stands ready")
         assertEquals(PTT_IDLE, ptt.last(), "the last state reported is IDLE")
         scheduler.advance(fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS)
         assertEquals(0, link.holdersCount(), "SCO is released after the cool-down at the latest")

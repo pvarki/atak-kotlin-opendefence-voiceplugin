@@ -115,8 +115,14 @@ private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
  * input, which carries no audio without the link. A repeated CONNECTED, or CONNECTING during a re-selection,
  * changes nothing; DISCONNECTED or SUSPENDED ends a burst that used the link.
  *
- * Timing (M2, [Timing]): the burst's start, TALKING with the encoder's creation time, and each frame given to the
- * encoder with its capture index (the burst's frames counted from 0, as capture counts them), the encode call's
+ * Encoders: a fresh codec per burst, closed at the burst's end and never reused, so no codec state outlives its
+ * burst. The next burst's is built ahead of the press, on this thread once the task at hand is done: when the
+ * service is armed ([foreground]) and when a burst's encoder is closed. TALKING takes it, or builds one when none is
+ * ready. The ready one is closed when the arm or the attach ends ([foreground] false, or [abort] without the tone;
+ * a re-attach leaves the service armed, so a fresh one is built for it) and when an encode fails.
+ *
+ * Timing (M2, [Timing]): the burst's start, TALKING with the time it took to get its encoder, and each frame given to
+ * the encoder with its capture index (the burst's frames counted from 0, as capture counts them), the encode call's
  * duration and how many packets it emitted, the terminator counted with the packets ahead of it.
  */
 internal class TxController(
@@ -146,11 +152,16 @@ internal class TxController(
     /** Whether the permit, deny and warning tones play: the plugin's setting, off by default. */
     var tones = false
 
-    /** True while the service runs in the foreground with the microphone type. False is treated like !canTalk. */
+    /** Armed: the service runs in the foreground with the microphone type. False is treated like !canTalk. */
     var foreground = false
         set(value) {
             field = value
-            if (!value) abort(withTone = true)
+            if (value) {
+                prepare()
+            } else {
+                abort(withTone = true)
+                closeReady()
+            }
         }
 
     private var burst = 0
@@ -166,7 +177,8 @@ internal class TxController(
     private var pendingTone: TptTone? = null
     private var cancelTone: (() -> Unit)? = null
     private var denyWaitsForSco = false
-    private var encoder: OpusEncoder? = null
+    private var encoder: OpusEncoder? = null // this burst's
+    private var ready: OpusEncoder? = null // the next burst's: built while armed, never fed
     private var encodeFailures = 0
     private var sent = false // a voice frame went out in this burst
     private var gateOpen = false // the last tone can no longer be heard
@@ -282,8 +294,9 @@ internal class TxController(
     /**
      * Ends a burst from outside the dispatcher's release. With the tone (the cap, can-talk or foreground lost, a
      * capture fault): the terminator if anything was sent, then one deny tone, and exitTx and the SCO cool-down once
-     * it ends; nothing happens while a deny tone already plays. Without it (unbind, binder death, teardown): IDLE at
-     * once, with SCO released at once; a deny tone already playing is left to play out.
+     * it ends; nothing happens while a deny tone already plays. Without it (unbind, binder death, re-attach,
+     * teardown): IDLE at once, with SCO released at once; a deny tone already playing is left to play out. The attach
+     * ends with it, and the ready encoder with the attach.
      */
     fun abort(withTone: Boolean) {
         val busy = state != State.IDLE && state != State.DENYING
@@ -296,6 +309,8 @@ internal class TxController(
         if (busy) windDown()
         if (state != State.IDLE) toIdle()
         releaseSco()
+        closeReady()
+        prepare()
     }
 
     /** A captured frame. Frames of any other burst than the current one are dropped. */
@@ -425,18 +440,19 @@ internal class TxController(
         onPtt(PTT_PERMIT)
     }
 
-    /** TALKING; the gate opens once the permit tone's [queuedMs] and tail have played, or at once without a tone. */
+    /**
+     * TALKING on the encoder built ahead, or on a new one; the gate opens once the permit tone's [queuedMs] and tail
+     * have played, or at once without a tone.
+     */
     private fun talk(queuedMs: Long?) {
         encodeFailures = 0
         val made = System.nanoTime()
-        encoder =
-            try {
-                newEncoder()
-            } catch (e: RuntimeException) {
-                Log.e(TAG, "no opus encoder for transmit", e)
-                abort(withTone = true)
-                return
-            }
+        encoder = ready ?: build()
+        ready = null
+        if (encoder == null) {
+            abort(withTone = true)
+            return
+        }
         state = State.TALKING
         Timing.event("tx.talking b=%d enc_new=%d", burst.toLong(), System.nanoTime() - made)
         sent = false
@@ -495,8 +511,9 @@ internal class TxController(
     }
 
     /**
-     * A codec that throws is replaced, so the next frame encodes on fresh state. The [ENCODE_FAILURES_MAX]th failure
-     * in a burst, or a codec that cannot be replaced, ends the burst instead.
+     * A codec that throws is replaced by a new one, so the next frame encodes on fresh state, and the ready one goes
+     * too, as it may share the fault. The [ENCODE_FAILURES_MAX]th failure in a burst, or a codec that cannot be
+     * replaced, ends the burst instead.
      */
     private fun encode(pcm: ShortArray): List<ByteArray> {
         val enc = encoder ?: return emptyList()
@@ -505,20 +522,15 @@ internal class TxController(
         } catch (e: RuntimeException) {
             enc.close()
             encoder = null
+            closeReady()
             if (++encodeFailures >= ENCODE_FAILURES_MAX) {
                 Log.e(TAG, "opus encode failed $encodeFailures times: ending the burst", e)
                 abortLater()
                 return emptyList()
             }
             Log.w(TAG, "opus encode failed: a fresh encoder takes the next frame", e)
-            encoder =
-                try {
-                    newEncoder()
-                } catch (e2: RuntimeException) {
-                    Log.e(TAG, "no opus encoder for transmit", e2)
-                    abortLater()
-                    null
-                }
+            encoder = build()
+            if (encoder == null) abortLater()
             emptyList()
         }
     }
@@ -675,10 +687,33 @@ internal class TxController(
         heldSamples = 0
     }
 
+    /** The burst's encoder ends with it, and the next burst's is built. */
     private fun closeEncoder() {
-        encoder?.close()
+        val enc = encoder ?: return
         encoder = null
+        enc.close()
+        prepare()
     }
+
+    /** Builds the next burst's encoder once the task at hand is done, while armed and none is ready. */
+    private fun prepare() =
+        scheduler.execute {
+            if (foreground && ready == null) ready = build()
+        }
+
+    private fun closeReady() {
+        ready?.close()
+        ready = null
+    }
+
+    /** A new encoder, or null when the platform has none for transmit. */
+    private fun build(): OpusEncoder? =
+        try {
+            newEncoder()
+        } catch (e: Exception) {
+            Log.e(TAG, "no opus encoder for transmit", e)
+            null
+        }
 
     private fun cancelTimer() {
         cancel(timer)

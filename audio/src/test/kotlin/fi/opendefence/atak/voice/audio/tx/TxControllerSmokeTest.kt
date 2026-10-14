@@ -17,12 +17,14 @@ class TxControllerSmokeTest {
     @Test
     fun `the controller stands up clean, idle and silent`() {
         val rig = TxRig()
+        rig.scheduler.runUntilIdle()
         assertEquals(TxController.State.IDLE, rig.tx.state)
         assertTrue(rig.ptt.isEmpty(), "nothing is reported before a press")
         assertTrue(rig.captures.isEmpty() && rig.tones.isEmpty() && rig.emitted.isEmpty())
         assertEquals(0, rig.audio.enters)
         assertEquals(0, rig.link.holdersCount())
         assertEquals(0, rig.scheduler.queued, "no timer runs while idle")
+        assertEquals(0, rig.encoders.single().calls, "armed, the next burst's encoder stands ready, unused")
     }
 
     @Test

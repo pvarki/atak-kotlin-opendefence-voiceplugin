@@ -906,13 +906,13 @@ class TxControllerStateMachineTest {
         r.tx.start()
         r.feed(level = 30_000, burst = 1)
         assertEquals(TxController.State.ACQUIRING_SCO, r.tx.state)
-        assertTrue(r.encoders.isEmpty())
+        assertTrue(r.encoders.all { it.calls == 0 })
 
         assertTrue(tx.start())
         rig.feed(level = 1_000)
         rig.feedMany(10)
         assertEquals(TxController.State.PERMIT, tx.state)
-        assertTrue(rig.encoders.isEmpty(), "no encoder exists before TALKING")
+        assertTrue(rig.encoders.all { it.calls == 0 }, "no encoder is used before TALKING")
         assertTrue(rig.emitted.isEmpty())
     }
 

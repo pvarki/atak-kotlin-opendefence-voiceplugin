@@ -4,9 +4,12 @@ package fi.opendefence.atak.voice.audio.codec
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
 import android.media.MediaFormat
+import android.util.Log
+import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 
 // Opus on the platform's MediaCodec, so no codec library ships (spike Q7). The encoder needs API 29; minSdk is 31.
 // Both classes are used from one thread each and never log audio.
@@ -23,6 +26,9 @@ internal const val PRE_SKIP_SAMPLES = 312
 
 /** RFC 7845 §4.6: the recommended seek pre-roll. */
 internal const val SEEK_PRE_ROLL_NS = 80_000_000L
+
+/** The process's first encoder logs its codec's component name, a platform name, for diagnosis. */
+private val encoderNamed = AtomicBoolean()
 
 /**
  * 48 kHz mono, [FRAME_MS] frames, [OPUS_BITRATE] at a constant bitrate, so every packet is the same size and packet
@@ -56,6 +62,10 @@ internal class MediaCodecOpusEncoder(
     private var ptsUs = 0L
     private var frames = 0L // given to the codec
     private var packets = 0L // put out by it
+
+    init {
+        if (encoderNamed.compareAndSet(false, true)) Log.i(TAG, "opus encoder ${codec.name}")
+    }
 
     override fun encode(pcm: ShortArray): List<ByteArray> {
         require(pcm.size == FRAME_SAMPLES) { "expected $FRAME_SAMPLES samples, got ${pcm.size}" }

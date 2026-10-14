@@ -228,6 +228,30 @@ class PlantTest {
     }
 
     @Test
+    fun `only an arm builds the next burst's encoder, and every end of the attach closes it`() {
+        token = plant.attach(FakeListener(), admit())
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), rig.encoders, "a bind that never arms builds none")
+        arm()
+        val first = rig.encoders.single()
+        attach() // a re-attach, still armed
+        val second = rig.encoders.last()
+        assertTrue(first.closed)
+        assertTrue(second !== first && !second.closed, "the new attach gets a fresh one")
+        scheduler.execute { plant.unbound(gate.generation) } // the last unbind, and VoiceService.onDestroy
+        scheduler.runUntilIdle()
+        assertTrue(second.closed)
+        assertEquals(2, rig.encoders.size, "none is built once the attach is over")
+    }
+
+    @Test
+    fun `a refused arm builds no encoder`() {
+        foregroundAllowed = false
+        attach()
+        assertEquals(emptyList(), rig.encoders)
+    }
+
+    @Test
     fun `every attach has a new token, and an older one arms nothing`() {
         val old = assertNotNull(plant.attach(FakeListener(), admit()))
         val new = assertNotNull(plant.attach(FakeListener(), admit()))
