@@ -5,9 +5,11 @@ package fi.opendefence.atak.voice.audio.playback
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 
@@ -70,6 +72,9 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * into a track with room for it and the replay never blocks the playback thread, and whether the track plays over
  * SCO, where the pinned communication device routes it rather than the router. [pendingMs] is the audio the track
  * holds and has not played yet: the idle close waits for it, since closing drops it.
+ *
+ * Timing (M2, [Timing]): each new track's silent pad, logged once it is written, so the audio after it starts at
+ * track position n.
  */
 internal class TrackSink(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
@@ -139,6 +144,7 @@ internal class TrackSink(
         }
         state = State.ACTIVE
         put(ShortArray(PREROLL_SAMPLES))
+        Timing.event("rx.pad n=%d", PREROLL_SAMPLES.toLong())
         replay()
         armIdle()
     }
@@ -164,6 +170,7 @@ internal class TrackSink(
         trackOverSco = true
         state = State.ACTIVE
         if (cushion > 0) put(ShortArray(cushion))
+        Timing.event("rx.pad n=%d", cushion.toLong())
         replay()
         armIdle()
     }
@@ -239,6 +246,7 @@ internal class TrackSink(
         trackOverSco = true
         state = State.ACTIVE
         put(ShortArray(PREROLL_SAMPLES))
+        Timing.event("rx.pad n=%d", PREROLL_SAMPLES.toLong())
         put(pcm)
     }
 
@@ -313,6 +321,11 @@ internal class TrackSink(
  * never fills. TrackSink starts every track with at least [PREROLL_SAMPLES] queued, the margin the default threshold
  * gave. It joins the capture's audio session when there is one, so the platform's echo canceller has the downlink to
  * subtract from the microphone. Used from the playback thread only.
+ *
+ * Timing (M2, [Timing]): each write with its start position in the track (the next write's shows how much it took),
+ * the track's latest presentation timestamp and its underrun count so far, and that count again at each close. A
+ * playing track that runs dry underruns, so the count at a close includes the drain after every burst it played; a
+ * burst's own underruns are the count's rise between its first and its last write.
  */
 internal class PcmTrack(
     private val captureSession: () -> Int,
@@ -376,6 +389,11 @@ internal class PcmTrack(
     fun put(pcm: ShortArray) {
         val t = track ?: return
         val n = t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+        if (Timing.on) {
+            // Where this write starts in the track, and the track's latest presented (position, time): zeros until one.
+            val stamp = AudioTimestamp().also { t.getTimestamp(it) }
+            Timing.event("rx.put pos=%d ppos=%d pts=%d u=%d", framesWritten, stamp.framePosition, stamp.nanoTime, t.underrunCount.toLong())
+        }
         if (n < 0) Log.w(TAG, "AudioTrack write failed") else framesWritten += n
     }
 
@@ -389,6 +407,7 @@ internal class PcmTrack(
     fun close() {
         val t = track ?: return
         track = null
+        if (Timing.on) Timing.event("rx.close underruns=%d", t.underrunCount.toLong())
         try {
             t.stop()
         } catch (_: IllegalStateException) {

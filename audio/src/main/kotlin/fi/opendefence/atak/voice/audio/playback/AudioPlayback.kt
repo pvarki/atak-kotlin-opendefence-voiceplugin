@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.playback
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
@@ -57,6 +58,10 @@ internal const val MAX_LAG_MS = 5L * FRAME_MS
  * whenever their packets arrive. Each speaker keeps one frame of jitter buffer ([JITTER_MS]), so packets that
  * arrive a little apart still meet in one frame. Requests are taken as they arrive, between frames, so a tone or
  * its cancellation never waits behind a burst of voice.
+ *
+ * Timing (M2, [Timing]): each packet's arrival, each decode with its duration, and a speaker's first frame mixed after
+ * it was silent, logged before the frame is written. No line names the speaker: its session number, with Murmur's
+ * session-to-name map, would tell who talked when.
  */
 internal class AudioPlayback(
     private val newDecoder: () -> OpusDecoder,
@@ -85,13 +90,15 @@ internal class AudioPlayback(
 
     /**
      * Any thread. Dropped while [PLAY_QUEUE_MAX] packets wait. An empty [opus] carries only the end of a burst.
-     * [last] is the binder contract's end-of-burst flag; a speaker's queue simply runs out, so it goes no further.
+     * [last] is the binder contract's end-of-burst flag; a speaker's queue simply runs out, so only the timing line
+     * carries it.
      */
     fun play(
         session: Int,
         opus: ByteArray,
-        @Suppress("UNUSED_PARAMETER") last: Boolean,
+        last: Boolean,
     ) {
+        Timing.event("rx.play last=%d", if (last) 1 else 0)
         while (true) {
             val waiting = pending.get()
             if (waiting >= PLAY_QUEUE_MAX) {
@@ -190,6 +197,7 @@ internal class AudioPlayback(
                 mute(p.session, t, "no decoder for a speaker", e)
                 return
             }
+        val decoding = System.nanoTime()
         val pcm =
             try {
                 decoder.decode(p.opus)
@@ -200,6 +208,7 @@ internal class AudioPlayback(
                 if (failed(p.session, t)) mute(p.session, t, "a speaker's decoder keeps failing", e)
                 return
             }
+        Timing.event("rx.dec dur=%d", System.nanoTime() - decoding)
         speaker.add(pcm, t)
     }
 
@@ -357,6 +366,7 @@ internal class AudioPlayback(
                 return false
             }
             if (!playing && t < readyAt && queued < 2 * FRAME_SAMPLES) return false
+            if (!playing) Timing.event("rx.mix")
             playing = true
             var i = 0
             while (i < sum.size && chunks.isNotEmpty()) {
