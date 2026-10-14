@@ -24,6 +24,7 @@ class AudioControllerImplSuspendTest {
     private val audio = FakeAudio()
     private var suspends = 0
     private var losses = 0
+    private var givenBack = 0
     private val controller =
         AudioControllerImpl(
             scheduler,
@@ -31,6 +32,7 @@ class AudioControllerImplSuspendTest {
             useSpeaker = { false },
             onSuspend = { suspends++ },
             onFocusLost = { losses++ },
+            onGiveBack = { givenBack++ },
         )
 
     @Test
@@ -137,6 +139,7 @@ class AudioControllerImplSuspendTest {
         controller.exitTx()
         controller.exitRx()
         assertEquals(1, audio.abandons, "the callers' ends find nothing to give back")
+        assertEquals(1, givenBack)
     }
 
     @Test
@@ -160,6 +163,7 @@ class AudioControllerImplSuspendTest {
         assertFalse(controller.warm)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertEquals(0, losses, "playback had already ended")
+        assertEquals(1, givenBack, "playback's warm track goes at once")
         assertEquals(0, scheduler.queued, "nothing left to fire during the call")
     }
 
@@ -170,6 +174,7 @@ class AudioControllerImplSuspendTest {
         assertEquals(AudioControllerImpl.State.IDLE, controller.state)
         assertEquals(0, audio.abandons)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertEquals(0, givenBack, "nothing was held")
     }
 }
 

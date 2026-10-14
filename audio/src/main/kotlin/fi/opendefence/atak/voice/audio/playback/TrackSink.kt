@@ -12,7 +12,11 @@ import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 
-/** Silence after the last audible frame before the track goes; a following burst then needs a new one. */
+/**
+ * Silence written after the last audible frame that ends playback's turn: without SCO focus goes back and the track
+ * plays on (WARM); over SCO the track goes, and focus and SCO stay (SCO_HOT). FAILED also ends after this long without
+ * new audio.
+ */
 internal const val TRACK_IDLE_MS = 600L
 
 /**
@@ -49,6 +53,11 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * - PENDING_SCO: focus held and SCO asked for; the mix buffers (up to [SCO_PENDING_MAX_SAMPLES] a speaker) until
  *   [onScoUp], for at most [SCO_PENDING_MAX_MS].
  * - ACTIVE: the track plays, silence while nobody talks.
+ * - WARM: [TRACK_IDLE_MS] of silence gave playback's focus back (exitRx), which starts the controller's cool-down,
+ *   and the track, never one over SCO, plays silence on until the controller gives focus and the mode back
+ *   ([onFocusReturned]: the cool-down's end, a focus loss, a teardown), the route changes or the teardown. New audio
+ *   plays on it at once, unless the route needs SCO by then: focus is asked for again, which ends the cool-down or
+ *   joins a running transmit, and nothing waits for the answer.
  * - SCO_HOT: [TRACK_IDLE_MS] of silence released the track, but focus and SCO stay for [SCO_HOLD_MS].
  * - FAILED: focus was refused or lost, SCO did not come or went down, or the track did not open or stopped taking
  *   audio: the burst's audio is discarded, holding nothing, until [TRACK_IDLE_MS] pass without new audio. One refusal
@@ -68,7 +77,9 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * on and [retarget] re-applies the router's choice to it.
  *
  * Every focus(true) is answered by one [onFocus] call, posted back to the playback thread with enterRx's result;
- * nothing plays before a grant. A focus loss reaches [onFocusLost] the same way. Every sco(true) is answered by
+ * nothing plays before a grant, except in the warm window. The controller posts a focus loss to [onFocusLost], and
+ * each give-back to [onFocusReturned], from the audio thread in its own order: a give-back that ended the cool-down
+ * before a window burst's enterRx ran comes ahead of that request's answer. Every sco(true) is answered by
  * [onScoUp] or [onScoDown], posted back the same way, also when the link is already CONNECTED for another holder:
  * root B acquires the link, posts [onScoUp] at once if it is CONNECTED, and otherwise forwards its next CONNECTED
  * (onScoUp), DISCONNECTED or SUSPENDED (onScoDown). A missing answer ends the wait after [SCO_PENDING_MAX_MS].
@@ -87,10 +98,14 @@ internal class TrackSink(
     private val routedType: () -> Int?,
     private val retarget: () -> Unit,
 ) {
-    internal enum class State { IDLE, AWAITING_FOCUS, PENDING_SCO, ACTIVE, SCO_HOT, FAILED }
+    internal enum class State { IDLE, AWAITING_FOCUS, PENDING_SCO, ACTIVE, WARM, SCO_HOT, FAILED }
 
     internal var state = State.IDLE
         private set
+
+    /** A track plays: ACTIVE or WARM. */
+    internal val playing: Boolean
+        get() = track != 0
 
     private var track = 0 // the open track's number
     private var trackOverSco = false
@@ -103,6 +118,7 @@ internal class TrackSink(
     fun demand() {
         when (state) {
             State.IDLE -> begin()
+            State.WARM -> if (needsSco()) rebuild() else rewarm()
             State.SCO_HOT -> resume()
             State.FAILED -> discardBurst()
             State.AWAITING_FOCUS, State.PENDING_SCO, State.ACTIVE -> Unit // the mix holds it until the track plays
@@ -111,15 +127,16 @@ internal class TrackSink(
 
     /**
      * The answer to a focus(true). Answers come in the order asked, so while a newer request is still due an older
-     * answer is stale. A refusal drops the buffered audio and the rest of the burst.
+     * answer is stale. A refusal drops the buffered audio and the rest of the burst, one on the warm track too.
      */
     fun onFocus(granted: Boolean) {
         if (focusAnswersDue > 0) focusAnswersDue--
-        if (focusAnswersDue > 0 || state != State.AWAITING_FOCUS) return
+        if (focusAnswersDue > 0 || (state != State.AWAITING_FOCUS && state != State.ACTIVE)) return
         if (!granted) {
             fail()
             return
         }
+        if (state == State.ACTIVE) return // a window burst, on the warm track already
         if (needsSco()) {
             state = State.PENDING_SCO
             holdingSco = true
@@ -168,14 +185,15 @@ internal class TrackSink(
     }
 
     /**
-     * The writer wrote [TRACK_IDLE_MS] of silence into track [n]. Without SCO the track and focus go; over SCO only
-     * the track does, and focus and SCO stay for [SCO_HOLD_MS]: media apps stay paused, and a reply within it starts
-     * at once.
+     * The writer wrote [TRACK_IDLE_MS] of silence into track [n]. Without SCO focus goes and the track plays on
+     * (WARM); over SCO only the track goes, and focus and SCO stay for [SCO_HOLD_MS]: media apps stay paused, and a
+     * reply within it starts at once.
      */
     fun onIdle(n: Int) {
         if (state != State.ACTIVE || n != track || queued() > 0) return
         if (!trackOverSco) {
-            teardown()
+            state = State.WARM
+            focus(false)
             return
         }
         close()
@@ -185,24 +203,39 @@ internal class TrackSink(
         armSco(SCO_HOLD_MS) { if (state == State.SCO_HOT) teardown() }
     }
 
-    /** A write into track [n] did not block: the track stopped or failed, and the rest of the burst is dropped. */
+    /**
+     * The controller gave focus and the mode back: the warm track goes. A window burst whose focus answer is still due
+     * waits for it as a cold burst does, since the give-back came first and that answer is a new request's.
+     */
+    fun onFocusReturned() {
+        if (state == State.WARM) {
+            teardown()
+        } else if (state == State.ACTIVE && focusAnswersDue > 0) {
+            close()
+            track = 0
+            state = State.AWAITING_FOCUS
+        }
+    }
+
+    /** A write into track [n] did not block: the track stopped or failed, and the rest of a burst is dropped. */
     fun onWriteFailed(n: Int) {
-        if (state != State.ACTIVE || n != track) return
-        Log.w(TAG, "the playback track stopped taking audio: dropping the rest of the burst")
-        fail()
+        if (n != track || (state != State.ACTIVE && state != State.WARM)) return
+        Log.w(TAG, "the playback track stopped taking audio")
+        if (state == State.WARM) teardown() else fail()
     }
 
     /**
-     * The router's preferred output changed to a device of [type] (null: none). A track built for SCO goes when the
-     * output leaves Bluetooth, and so does one left on the other internal device when the output flips between
-     * speaker and earpiece: audio the mix still holds then starts a track on the new route. A track over SCO is
-     * otherwise left to the communication device, never retargeted (an A2DP output is suspended while SCO runs); any
-     * other track is.
+     * The router's preferred output changed to a device of [type] (null: none). A warm track goes. A track built for
+     * SCO goes when the output leaves Bluetooth, and so does one left on the other internal device when the output
+     * flips between speaker and earpiece: audio the mix still holds then starts a track on the new route. A track over
+     * SCO is otherwise left to the communication device, never retargeted (an A2DP output is suspended while SCO
+     * runs); any other track is.
      */
     fun onRoute(type: Int?) {
         val offBluetooth = type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO && type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         val internal = type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         when {
+            state == State.WARM -> teardown()
             offBluetooth && (state == State.SCO_HOT || (state == State.ACTIVE && trackOverSco)) -> rebuild()
             internal && state == State.ACTIVE && !trackOverSco && routedType() != type -> rebuild()
             state == State.ACTIVE && !trackOverSco -> retarget()
@@ -214,20 +247,35 @@ internal class TrackSink(
         cancelIdle?.invoke()
         cancelIdle = null
         cancelScoTimer()
-        if (state == State.ACTIVE) close()
+        if (track != 0) close()
         track = 0
         if (holdingSco) {
             holdingSco = false
             sco(false)
         }
         trackOverSco = false
-        // A focus answer still due finds the sink no longer waiting; the controller gets exitRx after enterRx.
-        if (state != State.IDLE && state != State.FAILED) focus(false)
+        // A focus answer still due finds the sink no longer waiting; the controller gets exitRx after enterRx. WARM
+        // gave focus back already.
+        if (state != State.IDLE && state != State.FAILED && state != State.WARM) focus(false)
         state = State.IDLE
     }
 
     private fun begin() {
         state = State.AWAITING_FOCUS
+        askFocus()
+    }
+
+    /**
+     * A window burst plays at once, on the router's choice as it is now, as a new track would: transmit holds route
+     * changes back (AudioRouter). Its request ends the controller's cool-down or joins transmit's focus; nothing waits.
+     */
+    private fun rewarm() {
+        retarget()
+        state = State.ACTIVE
+        askFocus()
+    }
+
+    private fun askFocus() {
         focusAnswersDue++
         focus(true)
     }

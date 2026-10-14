@@ -9,6 +9,8 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The playback track's focus, SCO and idle lifecycle against a recording fake of the hardware, the mix and the
@@ -79,8 +81,17 @@ class TrackSinkTest {
         assertEquals(TrackSink.State.SCO_HOT, sink.state)
     }
 
+    /** A burst without SCO that played and went quiet: focus given back, the track playing silence. */
+    private fun warm() {
+        audio()
+        clock.runUntilIdle()
+        idle()
+        assertEquals(TrackSink.State.WARM, sink.state)
+        events.clear()
+    }
+
     @Test
-    fun `a burst without Bluetooth gets focus and a track without a pad, and both go once the writer is idle`() {
+    fun `a burst without Bluetooth gets focus and a track without a pad, the idle gives focus back and the give-back the track`() {
         audio()
         audio()
         assertEquals(listOf("focus"), events, "nothing opens before focus is granted")
@@ -92,8 +103,86 @@ class TrackSinkTest {
         clock.advance(TRACK_IDLE_MS * 10)
         assertEquals(TrackSink.State.ACTIVE, sink.state, "only the writer's report ends it")
         idle()
-        assertEquals(listOf("focus", "open", "close", "unfocus"), events)
+        assertEquals(listOf("focus", "open", "unfocus"), events, "the track plays on")
+        assertEquals(TrackSink.State.WARM, sink.state)
+        assertTrue(sink.playing)
+        sink.onIdle(tracks) // the writer's next silence changes nothing
+        sink.onFocusReturned() // the controller's cool-down ended
+        assertEquals(listOf("focus", "open", "unfocus", "close"), events)
         assertEquals(TrackSink.State.IDLE, sink.state)
+        assertFalse(sink.playing)
+        sink.onFocusReturned() // nothing left to close
+        assertEquals(4, events.size)
+        assertEquals(0, clock.queued)
+    }
+
+    @Test
+    fun `a burst in the warm window plays at once on the same track, on the route as it is now, and waits for no answer`() {
+        warm()
+        audio()
+        assertEquals(TrackSink.State.ACTIVE, sink.state, "no wait for the answer")
+        assertEquals(listOf("retarget", "focus"), events, "no new track, on the router's choice as a new one would be")
+        clock.runUntilIdle() // the grant changes nothing
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        idle()
+        assertEquals(TrackSink.State.WARM, sink.state)
+        assertEquals(listOf("retarget", "focus", "unfocus"), events)
+        assertEquals(1, opened.size)
+    }
+
+    @Test
+    fun `a window burst after the route came to need SCO starts over SCO`() {
+        warm()
+        hfpOnly = true // an HFP-only headset came during a press, while transmit held the route change back
+        audio()
+        clock.runUntilIdle()
+        assertEquals(listOf("close", "focus", "sco"), events)
+        assertEquals(TrackSink.State.PENDING_SCO, sink.state)
+    }
+
+    @Test
+    fun `a give-back that came before a window burst's answer reopens the track once that answer grants focus`() {
+        warm()
+        audio() // the cool-down ended just before this request reached the controller
+        sink.onFocusReturned()
+        assertEquals(TrackSink.State.AWAITING_FOCUS, sink.state)
+        assertFalse(sink.playing)
+        assertEquals(listOf("retarget", "focus", "close"), events)
+        clock.runUntilIdle() // the answer to what is now a new request
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        assertEquals(listOf("retarget", "focus", "close", "open"), events)
+        assertEquals(FRAME_SAMPLES, queued, "the mix kept the audio for the new track")
+    }
+
+    @Test
+    fun `a refused answer drops a window burst with its track`() {
+        warm()
+        grant = false
+        audio()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.FAILED, sink.state)
+        assertEquals(listOf("retarget", "focus", "close", "unfocus", "discard"), events)
+        assertEquals(0, queued)
+    }
+
+    @Test
+    fun `the window ends at a focus loss, a route change, a stopped track or the teardown, with no focus given back twice`() {
+        warm()
+        sink.onFocusLost()
+        assertEquals(listOf("close", "discard"), events)
+        clock.advance(TRACK_IDLE_MS)
+        warm()
+        sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(TrackSink.State.IDLE, sink.state)
+        assertEquals(listOf("close"), events)
+        warm()
+        sink.onWriteFailed(tracks + 1) // another track's
+        sink.onWriteFailed(tracks)
+        assertEquals(TrackSink.State.IDLE, sink.state, "no burst to drop: the next one opens a new track")
+        assertEquals(listOf("close"), events)
+        warm()
+        sink.teardown()
+        assertEquals(listOf("close"), events)
         assertEquals(0, clock.queued)
     }
 
@@ -108,7 +197,7 @@ class TrackSinkTest {
         sink.onIdle(tracks - 1)
         assertEquals(TrackSink.State.ACTIVE, sink.state)
         sink.onIdle(tracks)
-        assertEquals(TrackSink.State.IDLE, sink.state)
+        assertEquals(TrackSink.State.WARM, sink.state)
     }
 
     @Test

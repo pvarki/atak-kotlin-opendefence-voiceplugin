@@ -5,21 +5,25 @@ import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
+import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
+import fi.opendefence.atak.voice.audio.focus.FakeAudio
 import java.util.concurrent.TimeUnit
 
 /**
  * The playback path as root B wires it, on one manual clock for the playback and audio threads: AudioPlayback with
- * decoders whose first payload byte is the level they decode to, TrackSink with focus granted at once ([grant]) and
- * SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test calls onScoUp), and Playout
- * writing into [track], driven on the test's thread by [run]. The writer's reports are posted, as root B posts them.
+ * decoders whose first payload byte is the level they decode to, TrackSink with focus from a real [controller] over
+ * [audio] (whose grant refuses it), SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test
+ * calls onScoUp), and Playout writing into [track] unless it will not open ([opens]), driven on the test's thread by
+ * [run]. The writer's and the controller's reports are posted, as root B posts them.
  */
 internal class PlaybackRig(
     val clock: ManualScheduler = ManualScheduler(),
     val track: FakeTrack = FakeTrack(clock),
 ) {
     var hfpOnly = false
-    var grant = true
     var scoAnswers = true
+    var opens = true
+    val audio = FakeAudio()
     val events = mutableListOf<String>()
     val pads = mutableListOf<Int>()
     val closedAt = mutableListOf<Long>()
@@ -32,7 +36,16 @@ internal class PlaybackRig(
         }
 
     lateinit var sink: TrackSink
-    val playback = AudioPlayback({ decoder }, { clock.now }, clock.delayed(), { sink.state == TrackSink.State.ACTIVE }, { sink.demand() })
+    val controller =
+        AudioControllerImpl(
+            scheduler = clock,
+            system = audio.system,
+            useSpeaker = { false },
+            onSuspend = {},
+            onFocusLost = { clock.execute { sink.onFocusLost() } },
+            onGiveBack = { clock.execute { sink.onFocusReturned() } },
+        )
+    val playback = AudioPlayback({ decoder }, { clock.now }, clock.delayed(), { sink.playing }, { sink.demand() })
     val playout =
         Playout(
             threads = NO_THREAD,
@@ -48,8 +61,14 @@ internal class PlaybackRig(
                 schedule = clock.delayed(),
                 focus = { on ->
                     events += if (on) "focus" else "unfocus"
-                    val granted = grant
-                    if (on) clock.execute { sink.onFocus(granted) }
+                    clock.execute {
+                        if (on) {
+                            val granted = controller.enterRx()
+                            clock.execute { sink.onFocus(granted) }
+                        } else {
+                            controller.exitRx()
+                        }
+                    }
                 },
                 needsSco = { hfpOnly },
                 sco = { on ->
@@ -59,7 +78,7 @@ internal class PlaybackRig(
                 open = { overSco, pad ->
                     events += "open"
                     pads += pad
-                    playout.attach(track.open(), pad, overSco)
+                    if (opens) playout.attach(track.open(), pad, overSco) else 0
                 },
                 close = {
                     events += "close"

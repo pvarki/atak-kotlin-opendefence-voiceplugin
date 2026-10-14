@@ -58,6 +58,9 @@ internal class SystemAudio(
  * again, which the platform refuses while the call lasts; no AUDIOFOCUS_GAIN is awaited, since a request given back
  * never receives one. A loss that only asks to duck is ignored: the platform never ducks speech itself, and voice
  * stays at full level to stay intelligible.
+ *
+ * [onGiveBack] runs each time focus and the mode are given back, after the cool-down or at once: playback's warm
+ * track, which plays silence through the cool-down, goes with them.
  */
 internal class AudioControllerImpl(
     private val scheduler: ScheduledExecutorService,
@@ -65,6 +68,7 @@ internal class AudioControllerImpl(
     private val useSpeaker: () -> Boolean,
     private val onSuspend: () -> Unit,
     private val onFocusLost: () -> Unit,
+    private val onGiveBack: () -> Unit,
 ) : AudioController {
     internal enum class State { IDLE, RX, TX, RX_TX }
 
@@ -170,6 +174,7 @@ internal class AudioControllerImpl(
         system.abandonFocus()
         cooling = false
         state = State.IDLE
+        onGiveBack()
     }
 
     /** The end of the cool-down: restores, then gives back the focus kept through it. */
@@ -179,6 +184,7 @@ internal class AudioControllerImpl(
             cooling = false
             system.abandonFocus()
         }
+        onGiveBack()
     }
 
     private fun focus(what: String): Boolean {
@@ -242,6 +248,7 @@ internal class AudioControllerImpl(
             useSpeaker: () -> Boolean,
             onSuspend: () -> Unit,
             onFocusLost: () -> Unit,
+            onGiveBack: () -> Unit,
         ): AudioControllerImpl {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             lateinit var controller: AudioControllerImpl
@@ -296,6 +303,7 @@ internal class AudioControllerImpl(
                     useSpeaker = useSpeaker,
                     onSuspend = onSuspend,
                     onFocusLost = onFocusLost,
+                    onGiveBack = onGiveBack,
                 )
             return controller
         }

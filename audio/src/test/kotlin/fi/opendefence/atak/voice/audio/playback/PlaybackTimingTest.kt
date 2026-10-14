@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.playback
 
+import android.media.AudioDeviceInfo
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.timings
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -96,7 +98,7 @@ class PlaybackTimingTest {
     }
 
     @Test
-    fun `a burst's start is warm while the sink's track is still open`() {
+    fun `a burst's start is warm while the sink's track plays, in the window too`() {
         Timing.on = true
         val rig = PlaybackRig()
         rig.burst(3)
@@ -104,11 +106,14 @@ class PlaybackTimingTest {
         rig.burst(3)
         rig.run(200) // a reply within the idle time
         rig.run(TRACK_IDLE_MS + 200)
-        assertEquals(1, rig.track.opens)
         rig.burst(3)
-        rig.run(200) // after the idle close: a new track again
+        rig.run(200) // a reply in the window
+        assertEquals(1, rig.track.opens)
+        rig.run(SCO_COOLDOWN_MS + TRACK_IDLE_MS)
+        rig.burst(3)
+        rig.run(200) // after the window: a new track again
         assertEquals(
-            listOf("rx.mix warm=0 cushion=$JITTER_MS", "rx.mix warm=1 cushion=$JITTER_MS", "rx.mix warm=0 cushion=$JITTER_MS"),
+            listOf(0, 1, 1, 0).map { "rx.mix warm=$it cushion=$JITTER_MS" },
             timings().filter { it.startsWith("rx.mix") },
         )
     }
@@ -142,6 +147,7 @@ class PlaybackTimingTest {
         rig.burst(3)
         rig.run(TRACK_IDLE_MS + 200)
         rig.hfpOnly = true
+        rig.sink.onRoute(AudioDeviceInfo.TYPE_BLUETOOTH_SCO) // the headset connects: the warm track goes
         rig.burst(3)
         rig.run(TRACK_IDLE_MS + 200) // played, and the track closed: SCO_HOT
         assertEquals(TrackSink.State.SCO_HOT, rig.sink.state)

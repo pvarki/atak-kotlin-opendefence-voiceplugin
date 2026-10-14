@@ -167,6 +167,7 @@ class VoiceService : Service() {
                     tx.abort(withTone = true)
                 },
                 onFocusLost = { onPlay { sink.onFocusLost() } },
+                onGiveBack = { onPlay { sink.onFocusReturned() } },
             )
         capture =
             AudioCapture(
@@ -215,7 +216,7 @@ class VoiceService : Service() {
                 newDecoder = { MediaCodecOpusDecoder() },
                 now = SystemClock::elapsedRealtime,
                 schedule = playSchedule,
-                trackOpen = { sink.state == TrackSink.State.ACTIVE },
+                trackOpen = { sink.playing },
                 demand = { sink.demand() },
             )
         playout =

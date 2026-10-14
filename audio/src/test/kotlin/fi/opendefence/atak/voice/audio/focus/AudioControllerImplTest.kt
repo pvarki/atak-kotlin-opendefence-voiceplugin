@@ -15,8 +15,16 @@ class AudioControllerImplTest {
     private val audio = FakeAudio()
     private var speakerRoute = false
     private var suspends = 0
+    private var givenBack = 0
     private val controller =
-        AudioControllerImpl(scheduler, audio.system, useSpeaker = { speakerRoute }, onSuspend = { suspends++ }, onFocusLost = {})
+        AudioControllerImpl(
+            scheduler,
+            audio.system,
+            useSpeaker = { speakerRoute },
+            onSuspend = { suspends++ },
+            onFocusLost = {},
+            onGiveBack = { givenBack++ },
+        )
 
     @Test
     fun `denied focus leaves the controller idle and untouched`() {
@@ -110,6 +118,23 @@ class AudioControllerImplTest {
         assertTrue(controller.warm, "playback holds them too")
         controller.returnToIdle()
         assertFalse(controller.warm)
+    }
+
+    @Test
+    fun `each give-back of focus and the mode is told once, after the cool-down or at a teardown, never before`() {
+        controller.enterRx()
+        controller.exitRx()
+        controller.enterTx() // a press in the cool-down keeps everything
+        controller.exitTx()
+        scheduler.advance(SCO_COOLDOWN_MS - 1)
+        assertEquals(0, givenBack, "the warm track plays through the cool-down")
+        scheduler.advance(1)
+        assertEquals(1, givenBack)
+        controller.enterTx()
+        controller.returnToIdle()
+        assertEquals(2, givenBack, "a teardown gives back at once")
+        controller.returnToIdle() // nothing held
+        assertEquals(2, givenBack)
     }
 
     @Test

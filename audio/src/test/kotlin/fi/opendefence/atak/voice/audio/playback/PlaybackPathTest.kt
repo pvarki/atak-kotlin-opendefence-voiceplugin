@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.playback
 
+import android.media.AudioManager
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
-import fi.opendefence.atak.voice.audio.tx.FakeAudioController
 import fi.opendefence.atak.voice.audio.tx.FakeEncoder
 import fi.opendefence.atak.voice.audio.tx.TptTone
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
@@ -16,6 +17,7 @@ import fi.opendefence.atak.voice.audio.tx.TxController
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -27,34 +29,108 @@ class PlaybackPathTest {
     fun `a burst plays whole on a fresh track, behind no pre-roll`() {
         val rig = PlaybackRig()
         rig.burst(50)
-        rig.run(3_000)
+        rig.run(3_000 + SCO_COOLDOWN_MS)
         assertEquals(50 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(listOf(0), rig.pads)
         assertTrue(rig.track.leadIn < PREROLL_SAMPLES, "${rig.track.leadIn} samples of silence ahead of the voice")
         assertEquals(0, rig.track.allUnderruns)
-        assertEquals(listOf("focus", "open", "close", "unfocus"), rig.events)
+        assertEquals(listOf("focus", "open", "unfocus", "close"), rig.events)
     }
 
     @Test
-    fun `silence plays between bursts inside the idle time, on the same track`() {
+    fun `silence plays between bursts inside the window, on the same track, and a reply asks for nothing it waits on`() {
         val rig = PlaybackRig()
         rig.burst(10)
-        rig.burst(10, startMs = 500)
-        rig.run(2_000)
+        rig.burst(10, startMs = 3_000) // past the idle, inside the cool-down
+        rig.run(4_000)
         assertEquals(1, rig.track.opens)
         assertEquals(20 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(0, rig.track.allUnderruns, "the writer filled the gap with silence")
+        assertEquals(listOf("focus", "open", "unfocus", "focus", "unfocus"), rig.events)
+        assertEquals(1, rig.audio.requests, "the reply's enterRx only ended the cool-down")
     }
 
     @Test
-    fun `the track goes TRACK_IDLE_MS after the last audible sample, which has played`() {
+    fun `focus goes TRACK_IDLE_MS after the last audible sample, and the track with the controller's give-back`() {
         val rig = PlaybackRig()
         rig.burst(10) // the last packet comes at 180 ms
         rig.run(2_000)
+        assertEquals(listOf("focus", "open", "unfocus"), rig.events)
+        assertTrue(rig.sink.playing, "warm")
+        rig.run(SCO_COOLDOWN_MS)
         val closed = rig.closedAt.single()
-        assertTrue(closed in 180 + TRACK_IDLE_MS..180 + TRACK_IDLE_MS + 100, "closed at $closed ms")
+        val idleAt = 180 + TRACK_IDLE_MS
+        assertTrue(closed in idleAt + SCO_COOLDOWN_MS..idleAt + SCO_COOLDOWN_MS + 100, "closed at $closed ms")
         assertEquals(10 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(0, rig.track.discarded)
+        assertFalse(rig.audio.holdsFocus)
+        rig.burst(1)
+        rig.run(100)
+        assertEquals(2, rig.track.opens, "after the window a burst opens a new track")
+    }
+
+    @Test
+    fun `a focus loss in the window closes the warm track at once`() {
+        val rig = PlaybackRig()
+        rig.burst(5)
+        rig.run(1_000)
+        assertTrue(rig.sink.playing)
+        val lostAt = rig.clock.now
+        rig.controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) // a phone call
+        rig.run(10)
+        assertEquals(listOf(lostAt), rig.closedAt)
+        assertEquals(TrackSink.State.IDLE, rig.sink.state)
+    }
+
+    @Test
+    fun `a window burst whose audio never plays still gives focus and the track back`() {
+        val rig = PlaybackRig()
+        rig.burst(5)
+        rig.run(1_000)
+        assertEquals(TrackSink.State.WARM, rig.sink.state)
+        rig.playback.tone(ShortArray(FRAME_SAMPLES) { 1 }) { _, _ -> }() // a permit tone that a quick release cancelled
+        rig.run(TRACK_IDLE_MS + 100)
+        assertEquals(TrackSink.State.WARM, rig.sink.state, "the writer's next idle report gave focus back")
+        rig.run(SCO_COOLDOWN_MS)
+        assertEquals(TrackSink.State.IDLE, rig.sink.state)
+        assertFalse(rig.audio.holdsFocus)
+    }
+
+    @Test
+    fun `a release with a packet in flight takes no focus back`() {
+        val rig = PlaybackRig()
+        rig.burst(5)
+        rig.run(1_000)
+        rig.playback.play(1, byteArrayOf(1), false)
+        // releaseAudio's order: the controller, the mix, then the sink on the playback thread.
+        rig.controller.returnToIdle()
+        rig.playback.clear()
+        rig.clock.execute {
+            rig.sink.teardown()
+            rig.playout.end()
+        }
+        rig.run(SCO_COOLDOWN_MS)
+        assertEquals(1, rig.audio.requests)
+        assertFalse(rig.audio.holdsFocus)
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        assertEquals(TrackSink.State.IDLE, rig.sink.state)
+    }
+
+    @Test
+    fun `a burst over SCO after the window taught the speaker a small buffer plays whole`() {
+        val rig = PlaybackRig()
+        rig.burst(5)
+        rig.run(SCO_COOLDOWN_MS + 3_000)
+        assertEquals(PULL_SAMPLES, rig.playout.size, "learned in the window's silence")
+        rig.hfpOnly = true
+        rig.track.period = FRAME_SAMPLES + 2 // a resampling SCO output
+        rig.track.periodMs = FRAME_MS.toLong()
+        val underran = rig.track.allUnderruns
+        rig.burst(100)
+        rig.run(3_000)
+        assertEquals(underran, rig.track.allUnderruns)
+        assertEquals(105 * FRAME_SAMPLES, rig.track.voice)
+        assertEquals(PULL_SAMPLES, rig.playout.size, "the speaker's size is kept")
     }
 
     @Test
@@ -154,12 +230,12 @@ class PlaybackPathTest {
     @Test
     fun `a permit tone the sink cannot play never leads to TALKING`() {
         val rig = PlaybackRig()
-        rig.grant = false // playback focus refused: the sink drops the tone
+        rig.opens = false // no track: the sink drops the tone
         val tx = TxOnPlayback(rig)
         tx.press()
         rig.run(2_000)
         assertTrue(PTT_TALKING !in tx.ptt, "states: ${tx.ptt}")
-        assertEquals(0, rig.track.opens)
+        assertEquals(TxController.State.IDLE, tx.controller.state)
     }
 
     /** A rig over HFP-only Bluetooth whose SCO comes up at [scoUpAt]. */
@@ -172,8 +248,9 @@ class PlaybackPathTest {
     }
 
     /**
-     * A TxController with tones on whose tones play through [rig], wired as root B wires it: the completion is posted
-     * to the audio thread (the rig's clock too). A press primes on loud frames.
+     * A TxController with tones on whose tones play through [rig], wired as root B wires it: one audio controller for
+     * both directions, and the completion posted to the audio thread (the rig's clock too). A press primes on loud
+     * frames.
      */
     private class TxOnPlayback(
         private val rig: PlaybackRig,
@@ -186,7 +263,7 @@ class PlaybackPathTest {
             TxController(
                 scoLink = ScoLink(scheduler = rig.clock, pin = { false }, pinned = { false }, unpin = {}, watch = { {} }),
                 scheduler = rig.clock,
-                audio = FakeAudioController(),
+                audio = rig.controller,
                 needsSco = { false },
                 capture = { burst = it },
                 tone = { tone, id ->
