@@ -154,6 +154,23 @@ repos:
         stages: [pre-commit]
         entry: 'android\.(media|speech|telecom|bluetooth)\.|fi\.opendefence\.atak\.voice\.audio\.(?!ipc\.)'
         files: '^app/.*\.kt$'
+      # No app may capture the voice played. The JVM has no AudioTrack and PcmTrackTest runs on a device only, so these
+      # keep ALLOW_CAPTURE_BY_NONE on PcmTrack's builder, the only one.
+      - id: playback-capture-policy
+        name: The playback track allows no capture
+        language: pygrep
+        stages: [pre-commit]
+        entry: '\.setAllowedCapturePolicy\(AudioAttributes\.ALLOW_CAPTURE_BY_NONE\)'
+        args: [--negate]
+        files: '^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/TrackSink\.kt$'
+      - id: playback-one-builder
+        name: Only PcmTrack builds an AudioTrack
+        language: pygrep
+        stages: [pre-commit]
+        entry: '\bAudioTrack\s*(\.\s*Builder\s*)?\('
+        args: [--multiline]
+        files: '^audio/src/main/.*\.kt$'
+        exclude: '^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/TrackSink\.kt$'
       # Every Kotlin file starts with its SPDX licence identifier.
       - id: kotlin-spdx
         name: Kotlin files start with an SPDX licence identifier

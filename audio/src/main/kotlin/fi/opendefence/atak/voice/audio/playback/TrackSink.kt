@@ -319,8 +319,8 @@ internal class TrackSink(
  * backlog [open] is given, so replaying audio buffered during focus and SCO set-up never blocks. It starts playing
  * from its first frame: the default start threshold is the whole buffer, which a short tone or a replayed backlog
  * never fills. TrackSink starts every track with at least [PREROLL_SAMPLES] queued, the margin the default threshold
- * gave. It joins the capture's audio session when there is one, so the platform's echo canceller has the downlink to
- * subtract from the microphone. Used from the playback thread only.
+ * gave. No app may capture it (ALLOW_CAPTURE_BY_NONE). It joins the capture's audio session when there is one, so the
+ * platform's echo canceller has the downlink to subtract from the microphone. Used from the playback thread only.
  *
  * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
  * and the type of the device it is routed to (-1 for none); each write with its start position in the track (the next
@@ -332,7 +332,9 @@ internal class PcmTrack(
     private val captureSession: () -> Int,
     private val preferred: () -> AudioDeviceInfo?,
 ) {
-    private var track: AudioTrack? = null
+    /** The open track; read by the device tests. */
+    internal var track: AudioTrack? = null
+        private set
     private var framesWritten = 0L
 
     /** Over SCO the track has no explicit device: the communication device ScoLink pinned routes it. */
@@ -353,6 +355,7 @@ internal class PcmTrack(
                         .Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
                         .build(),
                 ).setAudioFormat(
                     AudioFormat
