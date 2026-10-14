@@ -8,11 +8,19 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import fi.opendefence.atak.voice.audio.ipc.armIntent
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
+
+/**
+ * How long after its bind the client still arms the service (plan §11.4): Android checks a service record's first
+ * startForeground against the APK's own state, which refuses the microphone, once the record is over 10 s old; the
+ * platform makes the record at the bind. The rest covers the arm's own way to the service's startForeground.
+ */
+internal const val ARM_FRESH_MS = 8_000L
 
 /** Where the binder to the voice service stands, as the pane shows it (plan §11.6). */
 internal enum class PlantLink {
@@ -52,6 +60,17 @@ internal enum class PlantLink {
  * service; it does nothing while unattached or without the APK's RECORD_AUDIO grant ([micGranted]), since a start
  * the service cannot honour would get its process killed. ATAK's refusal of the start is logged and dropped.
  *
+ * Android checks a service record's first startForeground against the APK's own state once the record is over 10 s
+ * old, which refuses the microphone type; later arms of a record that was in the foreground keep the grant of ATAK's
+ * arm start. The platform makes the record at the bind and keeps it across a restart of the APK's process. So [arm]
+ * binds anew instead, for a new record, when the binding is over [ARM_FRESH_MS] old ([now]) and no arm went out for
+ * the attach, or when the attach's last arm was refused (FAULT_ARM_REFUSED, with no transmission since). The service
+ * undoes a refused arm's start before it reports the fault, so the unbind ends the old service unless something else
+ * holds its record: another app's bind, or a start still in force. The bind then gets the old binder back, which logs
+ * AUDIT `service_record_held`, and [arm] never binds anew away from that binder. At most one rebind per
+ * [ARM_FRESH_MS], and [arm] starts the service as before meanwhile, so a service that cannot be armed even when new is
+ * never rebound in a loop.
+ *
  * Callbacks: [onTx] runs on the binder thread that delivered the frame (the voice client posts it to its own
  * thread); [onLink], [onPtt], [onDevice] and [onFault] run on main, through [post]. [bindService] and
  * [unbindService] are the platform's calls for the plugin's one bind intent; [wrap] turns the client's listener
@@ -65,6 +84,7 @@ internal class PlantClient(
     private val unbindService: (ServiceConnection) -> Unit,
     private val startForegroundService: (token: ByteArray) -> Unit,
     private val micGranted: () -> Boolean,
+    private val now: () -> Long,
     private val post: (Runnable) -> Unit,
     private val onLink: (PlantLink) -> Unit,
     private val onTx: (opus: ByteArray, last: Boolean) -> Unit,
@@ -85,6 +105,14 @@ internal class PlantClient(
     // Main only: the attach's arm token, while its binder is published.
     private var armToken: ByteArray? = null
 
+    // Main only, for arming (see the class): until when the binding's service can be armed, whether an arm went out
+    // for the attach and whether one was refused since, the earliest next rebind, and the binder the last rebind left.
+    private var armableUntil = Long.MIN_VALUE
+    private var armSent = false
+    private var armFailed = false
+    private var nextRebind = Long.MIN_VALUE
+    private var replaced: IBinder? = null
+
     /** Main: binds the service after the signer check; [onLink] reports an unpinned signer or a failed bind. */
     fun bind() {
         if (bound) return
@@ -94,6 +122,7 @@ internal class PlantClient(
             return
         }
         bound = true
+        armableUntil = now() + ARM_FRESH_MS // a new record, unless something else still holds the old one
         if (!bindService(connection)) {
             Log.w(TAG, "the voice service did not bind")
             unbind()
@@ -138,12 +167,22 @@ internal class PlantClient(
 
     fun selectPtt(address: String?) = call { it.selectPtt(address) }
 
-    /** Main, while ATAK is in front: arms the attached service; see the class comment. */
+    /** Main, while ATAK is in front: arms the attached service, or binds anew for one that can be; see the class. */
     fun arm() {
         val token = armToken ?: return
         if (!micGranted()) return
+        val t = now()
+        val unarmable = armFailed || (!armSent && t > armableUntil)
+        if (unarmable && t >= nextRebind && plant?.asBinder() !== replaced) {
+            nextRebind = t + ARM_FRESH_MS
+            Log.i(TAG, "the voice service can no longer be armed: binding it anew")
+            rebind()
+            return
+        }
         try {
             startForegroundService(token)
+            armSent = true
+            armFailed = false // until this arm is refused too
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException: ATAK is not in front after all.
             Log.w(TAG, "the voice service may not be armed now: ${e.javaClass.simpleName}")
@@ -178,13 +217,7 @@ internal class PlantClient(
             override fun onServiceDisconnected(name: ComponentName?) = guarded("voice service disconnect") { if (bound) lost() }
 
             // The binding cannot come back on its own (the package was replaced): bind again.
-            override fun onBindingDied(name: ComponentName?) =
-                guarded("voice service binding died") {
-                    if (!bound) return@guarded
-                    unbind()
-                    onLink(PlantLink.UNBOUND)
-                    bind()
-                }
+            override fun onBindingDied(name: ComponentName?) = guarded("voice service binding died") { if (bound) rebind() }
 
             // The service handed out no binder: the intent did not match. Nothing will connect.
             override fun onNullBinding(name: ComponentName?) =
@@ -201,7 +234,11 @@ internal class PlantClient(
     private fun connected(service: IBinder?) {
         if (!bound) return
         val p = IVoicePlant.Stub.asInterface(service) ?: return
+        // The old binder after a rebind: the old service outlived the unbind, as something else holds its record.
+        if (service === replaced) Log.e(TAG, "AUDIT service_record_held") else replaced = null
         val gen = ++bindGen
+        armSent = false // nothing armed in this generation yet
+        armFailed = false
         val token =
             try {
                 p.attach(wrap(Listener(gen)))
@@ -217,12 +254,21 @@ internal class PlantClient(
         onLink(PlantLink.ATTACHED)
     }
 
-    // Main: the service's process is gone; the next connect starts a new generation.
+    // Main: the service's process is gone; the next connect starts a new generation. The platform restarts the
+    // service under its old record, whose age still counts from the bind.
     private fun lost() {
         plant = null
         armToken = null
         bindGen++
         onLink(PlantLink.UNBOUND)
+    }
+
+    // Main: a new binding, so a new service record once nothing else holds the old one; ATTACHED follows its attach.
+    private fun rebind() {
+        replaced = plant?.asBinder()
+        unbind()
+        onLink(PlantLink.UNBOUND)
+        bind()
     }
 
     // Any thread: the service refused this generation. On main, unless a newer generation came first, it logs one
@@ -252,7 +298,12 @@ internal class PlantClient(
             last: Boolean,
         ) = guarded("voice frame") { if (gen == bindGen && opus != null) this@PlantClient.onTx(opus, last) }
 
-        override fun onPtt(state: Int) = event { this@PlantClient.onPtt(state) }
+        // A transmission shows the service armed after all.
+        override fun onPtt(state: Int) =
+            event {
+                if (state == IVoiceListener.PTT_PERMIT || state == IVoiceListener.PTT_TALKING) armFailed = false
+                this@PlantClient.onPtt(state)
+            }
 
         override fun onPttDevice(
             name: String?,
@@ -260,7 +311,13 @@ internal class PlantClient(
             connected: Boolean,
         ) = event { onDevice(name, address, connected) }
 
-        override fun onFault(code: Int) = event { this@PlantClient.onFault(code) }
+        // The pane shows a refused arm as a refused press: either way ATAK's next focus restores PTT.
+        override fun onFault(code: Int) =
+            event {
+                val refused = code == IVoiceListener.FAULT_ARM_REFUSED
+                if (refused) armFailed = true
+                this@PlantClient.onFault(if (refused) IVoiceListener.FAULT_NOT_FOREGROUND else code)
+            }
 
         // Only the binder that wraps this listener crosses the process boundary.
         override fun asBinder(): IBinder? = null
@@ -296,6 +353,7 @@ internal class PlantClient(
                 unbindService = { c -> atak.unbindService(c) },
                 startForegroundService = { token -> atak.startForegroundService(armIntent(pkg, token)) },
                 micGranted = { pm.checkPermission(Manifest.permission.RECORD_AUDIO, pkg) == PackageManager.PERMISSION_GRANTED },
+                now = SystemClock::elapsedRealtime,
                 post = post,
                 onLink = onLink,
                 onTx = onTx,

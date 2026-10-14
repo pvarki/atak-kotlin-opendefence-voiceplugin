@@ -32,6 +32,7 @@ class PlantClientTest {
     private val arms = mutableListOf<List<Byte>>()
     private var mic = true
     private var armRefusal: RuntimeException? = null
+    private var clock = 0L // elapsedRealtime
 
     private fun client(pins: List<String> = listOf(SDK_KEY)) =
         PlantClient(
@@ -52,6 +53,7 @@ class PlantClientTest {
                 arms += token.toList()
             },
             micGranted = { mic },
+            now = { clock },
             post = { main.addLast(it) },
             onLink = { links += it },
             onTx = { opus, last -> events += "tx ${opus.size} $last" },
@@ -162,6 +164,208 @@ class PlantClientTest {
         armRefusal = null
         client.arm()
         assertEquals(1, arms.size)
+    }
+
+    @Test
+    fun `an arm up to ARM_FRESH_MS after the bind starts the service`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        clock = ARM_FRESH_MS
+        client.arm()
+        assertEquals(listOf(plant.token.toList()), arms)
+        assertEquals(1, binds)
+        assertEquals(0, unbinds)
+    }
+
+    @Test
+    fun `the age counts from the bind, not from a late attach`() {
+        val client = client()
+        client.bind()
+        clock = 7_000 // a slow cold start of the APK's process
+        client.connect(FakePlant())
+        clock = ARM_FRESH_MS + 1
+        client.arm()
+        assertEquals(emptyList(), arms, "the record is as old as the bind")
+        assertEquals(2, binds)
+    }
+
+    @Test
+    fun `a start ATAK could not send is no arm, so a stale binding is still bound anew`() {
+        val client = client()
+        client.bind()
+        client.connect(FakePlant())
+        armRefusal = IllegalStateException("not in front")
+        client.arm()
+        armRefusal = null
+        clock = ARM_FRESH_MS + 1
+        client.arm()
+        assertEquals(emptyList(), arms)
+        assertEquals(2, binds)
+    }
+
+    @Test
+    fun `a binding older than ARM_FRESH_MS with no arm is bound anew, and its new attach arms`() {
+        val client = client()
+        client.bind() // ATAK's Plugins screen is in front: no focus, no arm
+        val first = FakePlant()
+        client.connect(first)
+        clock = ARM_FRESH_MS + 1 // the map gains focus
+        mic = false
+        client.arm()
+        assertEquals(0, unbinds, "without the grant no service could be armed")
+        mic = true
+        client.arm()
+        assertEquals(emptyList(), arms, "Android would refuse this service the microphone")
+        assertEquals(1, unbinds)
+        assertEquals(2, binds)
+        assertEquals(listOf(PlantLink.ATTACHED, PlantLink.UNBOUND), links)
+        assertEquals(1, Log.lines.count { "binding it anew" in it })
+        val second = FakePlant()
+        client.connect(second)
+        client.arm() // plantLinked(ATTACHED), with ATAK in front
+        assertEquals(listOf(second.token.toList()), arms)
+        assertEquals(2, binds)
+        assertEquals(listOf("attach"), first.calls)
+    }
+
+    @Test
+    fun `a FAULT_ARM_REFUSED makes the next arm bind anew`() {
+        val client = client()
+        client.bind()
+        val first = FakePlant()
+        val l = client.connect(first)
+        client.arm()
+        l.onFault(IVoiceListener.FAULT_ARM_REFUSED) // the record was older than the binding
+        runMain()
+        assertEquals(listOf("fault ${IVoiceListener.FAULT_NOT_FOREGROUND}"), events, "the pane shows it as a refused press")
+        client.arm() // ATAK's window gains focus again
+        assertEquals(1, arms.size)
+        assertEquals(2, binds)
+        val second = FakePlant()
+        client.connect(second)
+        client.arm()
+        assertEquals(listOf(first.token.toList(), second.token.toList()), arms)
+    }
+
+    @Test
+    fun `other faults bind nothing anew, nor does a refused arm a transmission followed`() {
+        val client = client()
+        client.bind()
+        val l = client.connect(FakePlant())
+        listOf(IVoiceListener.FAULT_NOT_FOREGROUND, IVoiceListener.FAULT_MIC_PERMISSION).forEach {
+            l.onFault(it) // a press refused while unarmed, or no grant
+            runMain()
+            client.arm()
+        }
+        listOf(IVoiceListener.PTT_PERMIT, IVoiceListener.PTT_TALKING).forEach {
+            l.onFault(IVoiceListener.FAULT_ARM_REFUSED)
+            l.onPtt(it) // a transmission: a later arm held after all
+            runMain()
+            client.arm()
+        }
+        assertEquals(4, arms.size)
+        assertEquals(1, binds)
+        assertEquals(0, unbinds)
+    }
+
+    @Test
+    fun `a press denied after a refused arm still makes the next arm bind anew`() {
+        val client = client()
+        client.bind()
+        val l = client.connect(FakePlant())
+        client.arm()
+        l.onFault(IVoiceListener.FAULT_ARM_REFUSED)
+        l.onFault(IVoiceListener.FAULT_NOT_FOREGROUND) // then a press, refused as the service is unarmed
+        l.onPtt(IVoiceListener.PTT_DENIED)
+        l.onPtt(IVoiceListener.PTT_IDLE)
+        l.onFault(IVoiceListener.FAULT_CAPTURE)
+        runMain()
+        assertEquals("fault ${IVoiceListener.FAULT_CAPTURE}", events.last(), "only the refused arm shows as another fault")
+        client.arm()
+        assertEquals(1, arms.size)
+        assertEquals(2, binds)
+    }
+
+    @Test
+    fun `an arm that goes out clears a refused one, so an arm Android took is never bound anew`() {
+        val client = client()
+        client.bind()
+        client.connect(FakePlant())
+        clock = ARM_FRESH_MS + 1
+        client.arm() // stale: bound anew
+        val l = client.connect(FakePlant())
+        client.arm() // plantLinked(ATTACHED)
+        l.onFault(IVoiceListener.FAULT_ARM_REFUSED) // refused although new
+        runMain()
+        client.arm() // within ARM_FRESH_MS of the rebind the start goes again, and Android takes it
+        clock += ARM_FRESH_MS
+        client.arm() // a later focus
+        assertEquals(3, arms.size)
+        assertEquals(2, binds)
+    }
+
+    @Test
+    fun `an armed service whose process restarted arms again on its binding`() {
+        val client = client()
+        client.bind()
+        client.connect(FakePlant())
+        client.arm()
+        assertNotNull(connection).onServiceDisconnected(null) // the APK process died
+        clock = 1_000
+        val second = FakePlant()
+        client.connect(second) // BIND_AUTO_CREATE restarted it, under its old record
+        client.arm()
+        assertEquals(second.token.toList(), arms.last(), "a record that was in the foreground arms again")
+        assertEquals(1, binds)
+    }
+
+    @Test
+    fun `a rebind that gets the old binder back logs AUDIT service_record_held and never rebinds away from it`() {
+        val client = client()
+        client.bind()
+        val held = FakePlant()
+        client.connect(held)
+        clock = ARM_FRESH_MS + 1
+        client.arm() // stale: bound anew
+        val l = client.connect(held) // another app's bind kept the old record: its binder again
+        assertEquals(listOf("E/ODVoice: AUDIT service_record_held"), audits())
+        repeat(3) {
+            clock += ARM_FRESH_MS
+            client.arm()
+            l.onFault(IVoiceListener.FAULT_ARM_REFUSED) // that record refuses every arm
+            runMain()
+        }
+        assertEquals(3, arms.size)
+        assertEquals(2, binds, "binding anew cannot replace that record")
+        client.unbind() // voice off and on in Settings: the plugin's own bind
+        client.bind()
+        client.connect(FakePlant()) // nothing holds the old record any more: a new service
+        clock += ARM_FRESH_MS + 1
+        client.arm()
+        assertEquals(4, binds, "a new binder may be bound anew again")
+        assertEquals(1, audits().size)
+    }
+
+    @Test
+    fun `rebinds come at most once per ARM_FRESH_MS, so a service that is never armable is never rebound in a loop`() {
+        val client = client()
+        client.bind()
+        var l = client.connect(FakePlant())
+        var seen = binds
+        while (clock < 20_000) {
+            client.arm() // ATAK's window gains focus
+            if (binds > seen) {
+                seen = binds
+                l = client.connect(FakePlant())
+                client.arm() // plantLinked(ATTACHED)
+            }
+            l.onFault(IVoiceListener.FAULT_ARM_REFUSED) // every arm refused, even by a new service
+            runMain()
+            clock += 500
+        }
+        assertEquals(4, binds, "the first bind, then a rebind at 0.5 s, 8.5 s and 16.5 s: not one per focus")
     }
 
     @Test
@@ -351,6 +555,7 @@ class PlantClientTest {
                 unbindService = { connection = null },
                 startForegroundService = {},
                 micGranted = { true },
+                now = { clock },
                 post = { main.addLast(it) },
                 onLink = { if (it == PlantLink.ATTACHED) mirror.resend() }, // root A posts this to odvoice-core
                 onTx = { _, _ -> },

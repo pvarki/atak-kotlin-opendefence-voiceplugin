@@ -82,7 +82,9 @@ internal fun timePress(
  *
  * Arming: the service's microphone foreground service starts only from ATAK's own start while ATAK is in front
  * ([PlantClient.arm]), so the plugin arms after every attach while ATAK's window has focus, and whenever it gains
- * focus again; an armed service stays armed until the attach ends.
+ * focus again; an armed service stays armed until the attach ends. Android takes a service's first such start only
+ * within 10 s of the service's creation: a service too old to arm is bound anew there instead, and its new attach
+ * arms.
  *
  * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key, [SamsungKey] reads ATAK's key
  * events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
@@ -460,8 +462,8 @@ class VoicePlugin(
         render()
     }
 
-    // Main: ATAK is in front, so the service is armed. A "not in the foreground" fault is stale from here on, and so
-    // is a missing microphone grant once the user has granted it.
+    // Main: ATAK is in front, so the service is armed, or bound anew to be. A "not in the foreground" fault is stale
+    // from here on, and so is a missing microphone grant once the user has granted it.
     private fun arm() {
         plant?.arm()
         val stale =
