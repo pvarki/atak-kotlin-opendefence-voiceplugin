@@ -7,6 +7,8 @@ import java.util.Collections
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 // Server messages for tests, built the way Murmur sends them: unset fields stay unset.
 
@@ -180,3 +182,10 @@ internal fun audits(records: List<LogRecord>): List<String> = records.filter { i
 
 /** The messages of the WARNING lines in [records]. */
 internal fun warnings(records: List<LogRecord>): List<String> = records.filter { it.level == Level.WARNING }.map { it.message }
+
+/** The TIMING lines in [records], each at FINE and ending in its monotonic time, which is cut off here. */
+internal fun timings(records: List<LogRecord>): List<String> =
+    records.filter { it.message.startsWith("TIMING ") }.map {
+        assertEquals(Level.FINE, it.level, it.message)
+        assertNotNull(Regex("TIMING (.+) t=\\d+").matchEntire(it.message), it.message).groupValues[1]
+    }

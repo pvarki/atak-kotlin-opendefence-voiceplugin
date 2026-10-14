@@ -6,6 +6,7 @@ import com.google.protobuf.InvalidProtocolBufferException
 import com.google.protobuf.MessageLite
 import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.log
+import fi.opendefence.atak.voice.core.logTiming
 import fi.opendefence.atak.voice.core.tls.Tls
 import fi.opendefence.atak.voice.core.wire.Mumble
 import fi.opendefence.atak.voice.core.wire.MumbleMessageType
@@ -61,6 +62,10 @@ internal sealed class Event {
  *
  * [deliver] hands an event to the client and returns false once nobody takes it (the core scheduler shut down,
  * plan §11.3). The session then closes itself and its thread exits instead of holding the link open.
+ *
+ * With [timing], each voice packet read logs a TIMING line ([logTiming]) before it is handed on: the packet's index in
+ * its speaker's burst (a terminator ends it), its sequence number and whether it ends the burst. The speaker's
+ * session number stays out of the line: with Murmur's session-to-name map it would tell who talked when.
  */
 internal class MumbleSession(
     private val factory: SSLSocketFactory,
@@ -68,8 +73,12 @@ internal class MumbleSession(
     private val port: Int,
     private val deliver: (Event) -> Boolean,
     private val readTimeoutMs: Int = READ_TIMEOUT_MS,
+    private val timing: Boolean = false,
 ) {
     private val closed = AtomicBoolean(false)
+
+    // With timing: each speaker's packets read since its last terminator. The session thread's own.
+    private val burstIndex = HashMap<Long, Int>()
 
     @Volatile
     private var raw: Socket? = null
@@ -224,8 +233,16 @@ internal class MumbleSession(
     }
 
     private fun voice(body: ByteArray): Event.Ended? {
-        MumbleVoicePacket.parse(body)?.let { post(Event.Voice(it)) } // a malformed packet is dropped
+        val packet = MumbleVoicePacket.parse(body) ?: return null // a malformed packet is dropped
+        if (timing) timeRead(packet)
+        post(Event.Voice(packet))
         return null
+    }
+
+    private fun timeRead(p: MumbleVoicePacket.Parsed) {
+        val k = burstIndex.getOrDefault(p.session, 0)
+        if (p.terminator) burstIndex.remove(p.session) else burstIndex[p.session] = k + 1
+        logTiming("rx.read k=$k seq=${p.sequence} last=${if (p.terminator) 1 else 0}")
     }
 
     // After our own close() nothing is classified, so a closed session writes no AUDIT or WARNING line.

@@ -74,6 +74,7 @@ internal fun FakeMurmur.Peer.assertNothingSent() {
  */
 internal class ClientRig(
     murmur: Boolean = false,
+    timing: Boolean = false,
 ) : Closeable {
     val ca = TestCa.root("Platform CA")
     val scheduler = ManualScheduler()
@@ -93,6 +94,7 @@ internal class ClientRig(
             CLIENT_HOST,
             fake?.port ?: silent!!.port,
             scheduler,
+            timing,
         ).apply {
             onState = { states += it }
             onVoice = { session, opus, last -> voices += Triple(session, opus.toList(), last) }

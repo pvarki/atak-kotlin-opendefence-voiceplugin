@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit
  * Murmur drops some requests without a word (its rate limit, a vanished channel), so an unanswered one is sent
  * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
  * inside Murmur's default bucket. After [disconnect] returns, no callback runs.
+ *
+ * [timing] turns on the M2 measurement lines ([logTiming]): each voice packet written and read. Debug builds only.
  */
 class VoiceClient(
     private val dial: () -> Dial,
@@ -38,6 +40,7 @@ class VoiceClient(
     val host: String,
     private val port: Int,
     private val scheduler: ScheduledExecutorService,
+    private val timing: Boolean = false,
 ) {
     /** Every new snapshot, on the core thread. */
     @Volatile
@@ -184,7 +187,7 @@ class VoiceClient(
             }
         username = name
         link = Link.CONNECTING
-        session = MumbleSession(factory, host, port, deliver = { e -> onEvent(g, e) }).also { it.start() }
+        session = MumbleSession(factory, host, port, deliver = { e -> onEvent(g, e) }, timing = timing).also { it.start() }
         publishNow()
     }
 
@@ -346,6 +349,7 @@ class VoiceClient(
                 return
             }
         s.sendVoice(packet)
+        if (timing) logTiming("tx.write k=${sequence / SEQUENCE_STEP} last=${if (last) 1 else 0}") // k: index in the burst
         sequence = if (last) 0 else sequence + SEQUENCE_STEP
     }
 

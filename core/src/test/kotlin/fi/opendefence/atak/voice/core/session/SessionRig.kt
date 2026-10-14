@@ -22,6 +22,7 @@ internal const val HOST = "127.0.0.1"
  */
 internal class SessionRig(
     private val readTimeoutMs: Int = MumbleSession.READ_TIMEOUT_MS,
+    private val timing: Boolean = false,
 ) : Closeable {
     val ca = TestCa.root("Platform CA")
     val factory = Tls.socketFactory(Dial(ca.client("Alpha"), setOf(ca.cert), "Alpha---a3f8b2VS1"))
@@ -48,7 +49,7 @@ internal class SessionRig(
                     events += e
                 }
                 accepting
-            }, readTimeoutMs = readTimeoutMs)
+            }, readTimeoutMs = readTimeoutMs, timing = timing)
         return s.also { sessions += it }
     }
 
