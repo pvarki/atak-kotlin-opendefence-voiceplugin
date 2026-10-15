@@ -332,9 +332,6 @@ class VoiceService : Service() {
         return true
     }
 
-    /** The plugin's intent bound again after its onUnbind: the binder was handed out already; this re-arms onUnbind. */
-    override fun onRebind(intent: Intent) = Unit
-
     override fun onStartCommand(
         intent: Intent?,
         flags: Int,
