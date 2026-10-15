@@ -5,6 +5,7 @@ import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.channel
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
 import fi.opendefence.atak.voice.core.logged
+import fi.opendefence.atak.voice.core.logging
 import fi.opendefence.atak.voice.core.sync
 import fi.opendefence.atak.voice.core.warnings
 import fi.opendefence.atak.voice.core.wire.Mumble
@@ -70,11 +71,10 @@ class MumbleSessionTest {
         peer.sendRaw(99, ByteArray(MumbleSession.FRAME_CAP_BYTES))
         peer.send(MumbleMessageType.SERVER_SYNC, sync(3))
         assertEquals(3, assertIs<Event.Synced>(rig.next()).session)
-        lateinit var ended: Event.Ended
-        val records =
-            logged {
+        val (ended, records) =
+            logging {
                 peer.sendHeader(MumbleMessageType.USER_STATE, MumbleSession.FRAME_CAP_BYTES + 1L)
-                ended = assertIs<Event.Ended>(rig.next())
+                assertIs<Event.Ended>(rig.next())
             }
         assertEquals(Refusal.LINK_LOST, ended.refusal)
         assertNull(ended.serverText)
@@ -85,11 +85,10 @@ class MumbleSessionTest {
     @Test
     fun `a length past Int MAX_VALUE is read unsigned, so it is over the cap too`() {
         val (_, peer) = rig.secured()
-        lateinit var ended: Event.Ended
-        val records =
-            logged {
+        val (ended, records) =
+            logging {
                 peer.sendHeader(MumbleMessageType.USER_STATE, 0xFFFF_FFFFL)
-                ended = assertIs<Event.Ended>(rig.next())
+                assertIs<Event.Ended>(rig.next())
             }
         assertEquals(Refusal.LINK_LOST, ended.refusal)
         assertTrue(warnings(records).any { "over the" in it }, "${warnings(records)}")

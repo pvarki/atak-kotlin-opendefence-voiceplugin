@@ -5,7 +5,7 @@ import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.Retry
 import fi.opendefence.atak.voice.core.audits
 import fi.opendefence.atak.voice.core.fixtures.TestCa
-import fi.opendefence.atak.voice.core.logged
+import fi.opendefence.atak.voice.core.logging
 import fi.opendefence.atak.voice.core.tls.BadServerName
 import fi.opendefence.atak.voice.core.tls.Dial
 import fi.opendefence.atak.voice.core.tls.NotTls13
@@ -37,8 +37,7 @@ class RefusalsTest {
     ) = SSLHandshakeException(message).apply { cause?.let { initCause(it) } }
 
     private fun classified(e: IOException): Triple<Refusal, List<String>, List<String>> {
-        lateinit var refusal: Refusal
-        val records = logged { refusal = Refusals.classify(e) }
+        val (refusal, records) = logging { Refusals.classify(e) }
         return Triple(refusal, audits(records), warnings(records))
     }
 
@@ -58,8 +57,7 @@ class RefusalsTest {
             )
         assertEquals(RejectType.entries.toSet(), expected.keys)
         for ((type, outcome) in expected) {
-            lateinit var refusal: Refusal
-            val records = logged { refusal = Refusals.of(type) }
+            val (refusal, records) = logging { Refusals.of(type) }
             assertEquals(outcome, refusal to refusal.retry, type.name)
             assertEquals(listOf("server_refused type=${type.name}"), audits(records))
         }
@@ -142,8 +140,7 @@ class RefusalsTest {
 
     @Test
     fun `a kick is audited without the server's text`() {
-        lateinit var refusal: Refusal
-        val records = logged { refusal = Refusals.kicked() }
+        val (refusal, records) = logging { Refusals.kicked() }
         assertEquals(Refusal.KICKED, refusal)
         assertEquals(Retry.LONG, refusal.retry)
         assertEquals(listOf("kicked"), audits(records))
@@ -151,8 +148,7 @@ class RefusalsTest {
 
     @Test
     fun `a throwing dial or socket factory is no identity, with no audit line of its own`() {
-        lateinit var refusal: Refusal
-        val records = logged { refusal = Refusals.identity(IllegalArgumentException("CN ends in -")) }
+        val (refusal, records) = logging { Refusals.identity(IllegalArgumentException("CN ends in -")) }
         assertEquals(Refusal.NO_IDENTITY, refusal)
         assertEquals(Retry.STOP, refusal.retry)
         assertEquals(emptyList(), audits(records))
@@ -162,11 +158,10 @@ class RefusalsTest {
     @Test
     fun `an empty anchor set throws in the socket factory, which Tls alone audits`() {
         val ca = TestCa.root()
-        lateinit var refusal: Refusal
-        val records =
-            logged {
+        val (refusal, records) =
+            logging {
                 val e = assertFailsWith<GeneralSecurityException> { Tls.socketFactory(Dial(ca.client("Alpha"), emptySet(), "Alpha---x")) }
-                refusal = Refusals.identity(e)
+                Refusals.identity(e)
             }
         assertEquals(Refusal.NO_IDENTITY, refusal)
         assertEquals(listOf("tls_rejected reason=no_anchor"), audits(records))

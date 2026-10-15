@@ -154,8 +154,11 @@ internal fun voicePacket(
     return out.toByteArray()
 }
 
-/** Records what the ODVoice logger writes, from any thread, while [block] runs. */
-internal fun logged(block: () -> Unit): List<LogRecord> {
+/**
+ * Runs [block] and records what the ODVoice logger writes meanwhile, from any thread: the block's result and the
+ * records. The logger's level is restored afterwards, since a TIMING line lowers it.
+ */
+internal fun <T> logging(block: () -> T): Pair<T, List<LogRecord>> {
     val records = Collections.synchronizedList(mutableListOf<LogRecord>())
     val handler =
         object : Handler() {
@@ -167,14 +170,20 @@ internal fun logged(block: () -> Unit): List<LogRecord> {
 
             override fun close() = Unit
         }
+    val level = log.level
     log.addHandler(handler)
-    try {
-        block()
-    } finally {
-        log.removeHandler(handler)
-    }
-    return synchronized(records) { records.toList() }
+    val result =
+        try {
+            block()
+        } finally {
+            log.removeHandler(handler)
+            log.level = level
+        }
+    return result to synchronized(records) { records.toList() }
 }
+
+/** Records what the ODVoice logger writes, from any thread, while [block] runs. */
+internal fun logged(block: () -> Unit): List<LogRecord> = logging(block).second
 
 /** The messages of the AUDIT lines in [records]. */
 internal fun audits(records: List<LogRecord>): List<String> = records.filter { it.level == Audit }.map { it.message }

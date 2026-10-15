@@ -4,7 +4,7 @@ package fi.opendefence.atak.voice.core.tls
 import fi.opendefence.atak.voice.core.audits
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
 import fi.opendefence.atak.voice.core.fixtures.TestCa
-import fi.opendefence.atak.voice.core.logged
+import fi.opendefence.atak.voice.core.logging
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -135,9 +135,8 @@ class TlsConnectionTest {
     @Test
     fun `a close mid-handshake fails the handshake at once, with no audit line`() {
         val server = LoopbackServer.closingMidHandshake().used()
-        lateinit var e: Exception
         val started = System.nanoTime()
-        val records = logged { e = assertFailsWith<Exception> { dial(factory, server.port) } }
+        val (e, records) = logging { assertFailsWith<Exception> { dial(factory, server.port) } }
         val ms = (System.nanoTime() - started) / 1_000_000
         assertTrue(ms < TIMEOUT_MS / 4, "took $ms ms of a $TIMEOUT_MS ms timeout")
         assertTrue(causes(e).none { it is SocketTimeoutException || it is CertificateException }, "${causes(e)}")

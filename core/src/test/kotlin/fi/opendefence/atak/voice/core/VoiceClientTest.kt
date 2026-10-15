@@ -165,12 +165,10 @@ class VoiceClientTest {
     @Test
     fun `a throwing dial is NO_IDENTITY with no timer, and the next connect dials again`() {
         rig.dial = { throw GeneralSecurityException("no client key valid now") }
-        lateinit var audit: List<String>
         val records = logged { rig.connect() }
-        audit = audits(records)
         assertEquals(VoiceState(link = Link.REFUSED, refusal = Refusal.NO_IDENTITY), rig.state)
         assertEquals(0, rig.scheduler.pending)
-        assertEquals(emptyList(), audit)
+        assertEquals(emptyList(), audits(records))
         rig.connect()
         assertEquals(2, rig.dials)
     }

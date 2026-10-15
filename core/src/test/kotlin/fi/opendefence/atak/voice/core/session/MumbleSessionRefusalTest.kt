@@ -7,6 +7,7 @@ import fi.opendefence.atak.voice.core.fixtures.FakeMurmur
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
 import fi.opendefence.atak.voice.core.fixtures.TestCa
 import fi.opendefence.atak.voice.core.logged
+import fi.opendefence.atak.voice.core.logging
 import fi.opendefence.atak.voice.core.reject
 import fi.opendefence.atak.voice.core.sync
 import fi.opendefence.atak.voice.core.userRemove
@@ -36,11 +37,10 @@ class MumbleSessionRefusalTest {
         protocols: List<String> = listOf("TLSv1.3"),
     ): Pair<Event.Ended, List<String>> {
         val server = rig.using(FakeMurmur.start(identity, setOf(rig.ca.cert), protocols))
-        lateinit var ended: Event.Ended
-        val records =
-            logged {
+        val (ended, records) =
+            logging {
                 rig.session(server.port).start()
-                ended = assertIs<Event.Ended>(rig.next())
+                assertIs<Event.Ended>(rig.next())
             }
         return ended to audits(records)
     }
@@ -76,11 +76,10 @@ class MumbleSessionRefusalTest {
     @Test
     fun `a close mid-handshake is a lost link, with no audit line`() {
         val server = rig.using(LoopbackServer.closingMidHandshake())
-        lateinit var ended: Event.Ended
-        val records =
-            logged {
+        val (ended, records) =
+            logging {
                 rig.session(server.port).start()
-                ended = assertIs<Event.Ended>(rig.next())
+                assertIs<Event.Ended>(rig.next())
             }
         assertEquals(Refusal.LINK_LOST, ended.refusal)
         assertEquals(emptyList(), audits(records))
@@ -89,11 +88,10 @@ class MumbleSessionRefusalTest {
     @Test
     fun `a reject ends the session with its refusal and the cleaned reason, and closes the socket`() {
         val (session, peer) = rig.secured()
-        lateinit var ended: Event.Ended
-        val records =
-            logged {
+        val (ended, records) =
+            logging {
                 peer.send(MumbleMessageType.REJECT, reject(Mumble.Reject.RejectType.WrongUserPW, "revoked\u0007"))
-                ended = assertIs<Event.Ended>(rig.next())
+                assertIs<Event.Ended>(rig.next())
             }
         assertEquals(Refusal.WRONG_USER_PW, ended.refusal)
         assertEquals("revoked\\u0007", ended.serverText)
@@ -121,11 +119,10 @@ class MumbleSessionRefusalTest {
         assertIs<Event.Synced>(rig.next())
         peer.send(MumbleMessageType.USER_REMOVE, userRemove(6))
         assertEquals(6, rig.message<Mumble.UserRemove>().session)
-        lateinit var ended: Event.Ended
-        val records =
-            logged {
+        val (ended, records) =
+            logging {
                 peer.send(MumbleMessageType.USER_REMOVE, userRemove(5, "username 'Alpha' does not match certificate CN 'Bravo'"))
-                ended = assertIs<Event.Ended>(rig.next())
+                assertIs<Event.Ended>(rig.next())
             }
         assertEquals(Refusal.KICKED, ended.refusal)
         assertEquals("username 'Alpha' does not match certificate CN 'Bravo'", ended.serverText)
