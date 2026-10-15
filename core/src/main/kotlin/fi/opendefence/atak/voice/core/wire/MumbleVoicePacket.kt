@@ -59,38 +59,17 @@ internal object MumbleVoicePacket {
         value: Long,
     ) {
         require(value >= 0) { "negative varint $value" }
+        if (value >= 0x1_0000_0000L) {
+            out.write(0xF4)
+            return writeBigEndian(out, value, 8)
+        }
+        // The length prefix ORed into the value's top byte; the 32-bit form puts 0xF0 in a byte of its own.
         when {
-            value < 0x80L -> {
-                out.write(value.toInt())
-            }
-
-            value < 0x4000L -> {
-                out.write(((value shr 8) or 0x80).toInt())
-                out.write((value and 0xFF).toInt())
-            }
-
-            value < 0x200000L -> {
-                out.write(((value shr 16) or 0xC0).toInt())
-                out.write(((value shr 8) and 0xFF).toInt())
-                out.write((value and 0xFF).toInt())
-            }
-
-            value < 0x10000000L -> {
-                out.write(((value shr 24) or 0xE0).toInt())
-                out.write(((value shr 16) and 0xFF).toInt())
-                out.write(((value shr 8) and 0xFF).toInt())
-                out.write((value and 0xFF).toInt())
-            }
-
-            value < 0x100000000L -> {
-                out.write(0xF0)
-                writeBigEndian(out, value, 4)
-            }
-
-            else -> {
-                out.write(0xF4)
-                writeBigEndian(out, value, 8)
-            }
+            value < 0x80L -> out.write(value.toInt())
+            value < 0x4000L -> writeBigEndian(out, value or 0x8000L, 2)
+            value < 0x20_0000L -> writeBigEndian(out, value or 0xC0_0000L, 3)
+            value < 0x1000_0000L -> writeBigEndian(out, value or 0xE000_0000L, 4)
+            else -> writeBigEndian(out, value or 0xF0_0000_0000L, 5)
         }
     }
 
