@@ -171,13 +171,13 @@ repos:
         args: [--multiline]
         files: '^audio/src/main/.*\.kt$'
         exclude: '^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/TrackSink\.kt$'
-      # Playback has an audio session of its own and joins none, the capture's included (PcmTrackTest, on a device).
-      # Capture may still read its own record's session.
-      - id: playback-own-session
-        name: Playback joins no other audio session
+      # Playback joins no audio session but the live capture's, so the echo canceller sees the downlink; with no
+      # capture it gets one of its own (PcmTrackTest, on a device).
+      - id: playback-capture-session
+        name: Playback joins only the capture's audio session
         language: pygrep
         stages: [pre-commit]
-        entry: "setSessionId|audioSessionId"
+        entry: 'setSessionId\s*\((?!captureSession\(\)\))'
         files: "^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/"
       # Every Kotlin file starts with its SPDX licence identifier.
       - id: kotlin-spdx

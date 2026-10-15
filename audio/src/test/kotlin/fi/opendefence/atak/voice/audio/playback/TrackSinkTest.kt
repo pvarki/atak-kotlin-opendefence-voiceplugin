@@ -28,6 +28,7 @@ class TrackSinkTest {
     private var queued = 0
     private var tracks = 0
     private var routed: Int? = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    private var joined = true
 
     private val sink: TrackSink =
         TrackSink(
@@ -56,6 +57,7 @@ class TrackSinkTest {
             },
             routedType = { routed },
             retarget = { events += "retarget" },
+            joined = { joined },
         )
 
     private fun warnings() = Log.lines.count { it.startsWith("W/") }
@@ -140,6 +142,30 @@ class TrackSinkTest {
         clock.runUntilIdle()
         assertEquals(listOf("close", "focus", "sco"), events)
         assertEquals(TrackSink.State.PENDING_SCO, sink.state)
+    }
+
+    @Test
+    fun `a capture outside the warm track's session reopens it there, in silence, and one inside keeps it`() {
+        warm()
+        sink.onCapture()
+        assertEquals(emptyList(), events, "already in the capture's session")
+        joined = false
+        sink.onCapture()
+        assertEquals(listOf("open"), events)
+        assertEquals(TrackSink.State.WARM, sink.state)
+        opens = false
+        sink.onCapture()
+        assertEquals(TrackSink.State.IDLE, sink.state, "no track: nothing plays warm")
+    }
+
+    @Test
+    fun `a window burst during a capture outside the warm track's session opens a new track`() {
+        warm()
+        joined = false // a press started a capture in another session
+        audio()
+        clock.runUntilIdle()
+        assertEquals(listOf("close", "focus", "prepare", "open"), events)
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
     }
 
     @Test

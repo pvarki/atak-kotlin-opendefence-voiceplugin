@@ -27,6 +27,7 @@ internal class PlaybackRig(
     var opens = true
     var onSuspend: () -> Unit = {}
     var speakerRoute = false
+    var joined = true // the open track plays in the live capture's session, or none runs
     var holdNext = false
     val audio = FakeAudio()
     val events = mutableListOf<String>()
@@ -105,6 +106,7 @@ internal class PlaybackRig(
                 discard = playback::discard,
                 routedType = { null },
                 retarget = {},
+                joined = { joined },
             )
     }
 

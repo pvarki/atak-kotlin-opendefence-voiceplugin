@@ -58,6 +58,7 @@ class TrackSinkScoTest {
             discard = { queued = 0 },
             routedType = { null },
             retarget = {},
+            joined = { true },
         )
 
     init {

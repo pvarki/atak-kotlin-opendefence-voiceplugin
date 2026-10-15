@@ -57,8 +57,11 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * - WARM: [TRACK_IDLE_MS] of silence gave playback's focus back (exitRx), which starts the controller's cool-down,
  *   and the track, never one over SCO, plays silence on until the controller gives focus and the mode back
  *   ([onFocusReturned]: the cool-down's end, a focus loss, a teardown), the route changes or the teardown. New audio
- *   plays on it at once, unless the route needs SCO by then: focus is asked for again, which ends the cool-down or
- *   joins a running transmit, and nothing waits for the answer. A transmit burst's end opens one from IDLE in the
+ *   plays on it at once, unless the route needs SCO by then or a capture runs outside its audio session ([joined]):
+ *   then a new track opens, in the capture's session ([onCapture] reopens it there already as transmit starts).
+ *   Otherwise focus is asked for again, which ends the cool-down or joins a running transmit, and nothing waits for
+ *   the answer. A burst already playing when a capture starts keeps its track, out of the canceller's reach until it
+ *   ends. A transmit burst's end opens one from IDLE in the
  *   cool-down its exitTx started ([prewarm]), so a reply finds it playing.
  * - SCO_HOT: [TRACK_IDLE_MS] of silence released the track, but focus and SCO stay for [SCO_HOLD_MS].
  * - FAILED: focus was refused or lost, SCO did not come or went down, or the track did not open or stopped taking
@@ -77,7 +80,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * and starts another, over SCO behind the silence it is given, hands it to the writer and returns its number (0 for
  * none), and [close] takes it back and releases it, a built one too; [queued] is the most audio the mix holds for any
  * speaker or the tone, and [discard] drops all of it; [routedType] is the device the track plays on and [retarget]
- * re-applies the router's choice to it.
+ * re-applies the router's choice to it; [joined] says the open track plays in the live capture's audio session, or
+ * that no capture runs.
  *
  * Every focus(true) is answered by one [onFocus] call, posted back to the playback thread with enterRx's result;
  * nothing plays before a grant, except in the warm window. The controller posts a focus loss to [onFocusLost], and
@@ -101,6 +105,7 @@ internal class TrackSink(
     private val discard: () -> Unit,
     private val routedType: () -> Int?,
     private val retarget: () -> Unit,
+    private val joined: () -> Boolean,
 ) {
     internal enum class State { IDLE, AWAITING_FOCUS, PENDING_SCO, ACTIVE, WARM, SCO_HOT, FAILED }
 
@@ -123,7 +128,7 @@ internal class TrackSink(
     fun demand() {
         when (state) {
             State.IDLE -> begin()
-            State.WARM -> if (needsSco()) rebuild() else rewarm()
+            State.WARM -> if (needsSco() || !joined()) rebuild() else rewarm()
             State.SCO_HOT -> resume()
             State.FAILED -> discardBurst()
             State.AWAITING_FOCUS, State.PENDING_SCO, State.ACTIVE -> Unit // the mix holds it until the track plays
@@ -218,6 +223,16 @@ internal class TrackSink(
         if (state != State.IDLE || needsSco()) return
         track = open(false, 0)
         if (track != 0) state = State.WARM
+    }
+
+    /**
+     * A capture runs (transmit is TALKING): a warm track outside its audio session reopens in it, in silence, so the
+     * echo canceller sees every burst that plays during it, its first frames included.
+     */
+    fun onCapture() {
+        if (state != State.WARM || joined()) return
+        track = open(false, 0)
+        if (track == 0) state = State.IDLE
     }
 
     /**
@@ -366,9 +381,13 @@ internal class TrackSink(
 /**
  * The playback AudioTrack: voice communication and speech, 48 kHz mono 16-bit, with [TRACK_CAPACITY_FRAMES] of
  * capacity, of which the writer keeps only the effective size filled (Playout). It starts once that is full, which
- * the writer's first writes do at once. No app may capture it (ALLOW_CAPTURE_BY_NONE), and it has an audio session of
- * its own. [prepare], [open] and [close] run on the playback thread, after the writer let go of the previous track and
- * before it takes the new one; the writer makes every call in between, through the [OutTrack] [open] returns.
+ * the writer's first writes do at once. No app may capture it (ALLOW_CAPTURE_BY_NONE). It joins the live capture's
+ * audio session ([captureSession]), so the echo canceller has the downlink to subtract from the microphone, and has
+ * one of its own while none runs (0 asks the platform for a new one). On an SM-A356B, playback outside the capture's
+ * session leaked into the uplink at about -25 to -35 dB through a whole full-duplex run; inside it the canceller
+ * converged after the first burst (VOICE-LATENCY-PLAN). [prepare], [open] and [close] run on the playback thread,
+ * after the writer let go of the previous track and before it takes the new one; the writer makes every call in
+ * between, through the [OutTrack] [open] returns.
  *
  * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
  * and the type of the device it is routed to (-1 for none); each write once it returns, with its start position in
@@ -376,6 +395,7 @@ internal class TrackSink(
  * size in frames; and that count again at each close.
  */
 internal class PcmTrack(
+    private val captureSession: () -> Int,
     private val preferred: () -> AudioDeviceInfo?,
 ) {
     /** The open track; read by the device tests. */
@@ -461,6 +481,7 @@ internal class PcmTrack(
                             .build(),
                     ).setBufferSizeInBytes(bytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setSessionId(captureSession())
                     .build()
             } catch (e: UnsupportedOperationException) {
                 Log.e(TAG, "AudioTrack refused the format", e)
@@ -471,6 +492,9 @@ internal class PcmTrack(
     }
 
     fun routedType(): Int? = track?.routedDevice?.type
+
+    /** The open track plays in the live capture's audio session, or no capture runs. */
+    fun joined(): Boolean = captureSession().let { it == 0 || it == track?.audioSessionId }
 
     /** Re-applies the router's choice; TrackSink never retargets a track over SCO. */
     fun retarget() {

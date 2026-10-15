@@ -305,6 +305,26 @@ class PlaybackPathTest {
     }
 
     @Test
+    fun `transmit reopens a warm track outside its capture's session in it, so a burst during it plays there whole`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(1_000)
+        tx.controller.stop()
+        rig.run(100) // the warm track opens; past the refractory
+        rig.joined = false // the next capture's session, which the warm track is not in
+        tx.press()
+        rig.run(200)
+        assertEquals(listOf("open", "open"), rig.events, "reopened at TALKING, in silence")
+        rig.joined = true
+        rig.burst(10, startMs = 100)
+        rig.run(1_500)
+        assertEquals(2, rig.track.opens)
+        assertEquals(10 * FRAME_SAMPLES, rig.track.voice)
+    }
+
+    @Test
     fun `the track a burst's end opens goes with its cool-down's give-back, and a re-press in the window keeps it`() {
         val rig = PlaybackRig()
         val tx = TxOnPlayback(rig)
@@ -580,6 +600,7 @@ class PlaybackPathTest {
                 onPtt = {
                     ptt += it
                     if (it == PTT_IDLE) onIdle()
+                    if (it == PTT_TALKING) rig.clock.execute { rig.sink.onCapture() }
                 },
                 ensureForeground = {},
                 screenOn = { true },

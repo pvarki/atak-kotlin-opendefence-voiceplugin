@@ -40,6 +40,7 @@ import fi.opendefence.atak.voice.audio.ipc.GatedStub
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_BLUETOOTH_OFF
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 import fi.opendefence.atak.voice.audio.playback.AudioPlayback
 import fi.opendefence.atak.voice.audio.playback.PcmTrack
@@ -181,7 +182,7 @@ class VoiceService : Service() {
                 },
                 onSilenced = { burst, silenced -> onAudio { tx.onCaptureSilenced(burst, silenced) } },
             )
-        track = PcmTrack(preferred = { router.preferredDevice() })
+        track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })
         playbackSco = PlaybackSco(scoLink) { up -> onPlay { if (up) sink.onScoUp() else sink.onScoDown() } }
         sink =
             TrackSink(
@@ -211,6 +212,7 @@ class VoiceService : Service() {
                 discard = { playback.discard() },
                 routedType = { track.routedType() },
                 retarget = { track.retarget() },
+                joined = { track.joined() },
             )
         playback =
             AudioPlayback(
@@ -246,6 +248,7 @@ class VoiceService : Service() {
                 emit = { opus, last -> plant.onTx(opus, last) },
                 onPtt = { state ->
                     if (state == PTT_IDLE) router.flushPendingRouteChange()
+                    if (state == PTT_TALKING) onPlay { sink.onCapture() }
                     plant.onPtt(state)
                 },
                 ensureForeground = { plant.pressedUnarmed() },

@@ -238,6 +238,10 @@ internal class AudioCapture(
 
     @Volatile private var run: Run? = null
 
+    /** The live record's audio session, or 0: playback joins it, so the echo canceller sees the downlink (PcmTrack). */
+    val sessionId: Int
+        get() = run?.record?.audioSessionId ?: 0
+
     /**
      * Starts capture tagged with [burst]. While already running, later frames carry the new burst, and a silencing
      * already reported is not reported again for it: transmit stops capture at the end of every burst.
