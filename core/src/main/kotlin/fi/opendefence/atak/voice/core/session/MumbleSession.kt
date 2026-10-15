@@ -32,7 +32,6 @@ internal sealed class Event {
 
     /** A channel, user or permission message, parsed. */
     class Message(
-        val type: Int,
         val body: MessageLite,
     ) : Event()
 
@@ -197,7 +196,7 @@ internal class MumbleSession(
                 log.warning("dropped a malformed frame of type $type")
                 return null
             }
-        post(Event.Message(type, message))
+        post(Event.Message(message))
         return null
     }
 
@@ -221,7 +220,7 @@ internal class MumbleSession(
             val reason = remove.reason.takeIf { remove.hasReason() }
             return Event.Ended(Refusals.kicked(), reason?.let(Refusals::clean))
         }
-        post(Event.Message(MumbleMessageType.USER_REMOVE, remove))
+        post(Event.Message(remove))
         return null
     }
 

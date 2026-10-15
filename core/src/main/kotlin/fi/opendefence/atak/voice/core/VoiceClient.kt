@@ -165,7 +165,7 @@ class VoiceClient(
         when (e) {
             Event.Secured -> secured()
             is Event.Synced -> synced(e.session)
-            is Event.Message -> message(e.type, e.body)
+            is Event.Message -> message(e.body)
             is Event.Voice -> voice(e.packet)
             is Event.Ended -> fail(e.refusal, e.serverText)
         }
@@ -276,14 +276,11 @@ class VoiceClient(
         publishNow()
     }
 
-    private fun message(
-        type: Int,
-        body: MessageLite,
-    ) {
-        if (type == MumbleMessageType.PERMISSION_DENIED) denied(body as Mumble.PermissionDenied)
+    private fun message(body: MessageLite) {
+        if (body is Mumble.PermissionDenied) denied(body)
         val before = nets.currentPath(self)
         // A flush keeps the request: Murmur flushes us on our own move too, before the move itself arrives.
-        val toQuery = nets.apply(type, body, self)
+        val toQuery = nets.apply(body, self)
         if (link != Link.SYNCED) return // the tree before ServerSync is queried and published with it
         toQuery.forEach(::query)
         if (nets.currentPath(self) != before) requested = null // answered

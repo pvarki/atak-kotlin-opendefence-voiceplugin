@@ -4,7 +4,6 @@ package fi.opendefence.atak.voice.core
 import fi.opendefence.atak.voice.core.session.Event
 import fi.opendefence.atak.voice.core.tls.Dial
 import fi.opendefence.atak.voice.core.wire.Mumble
-import fi.opendefence.atak.voice.core.wire.MumbleMessageType
 import fi.opendefence.atak.voice.core.wire.MumbleVoicePacket
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -229,7 +228,7 @@ class VoiceClientTest {
     fun `a redial starts from an empty tree, so removed channels and old users are gone`() {
         rig.connect()
         rig.sync()
-        rig.message(MumbleMessageType.USER_STATE, user(8, "Bravo---b1VS1", channel = 12))
+        rig.message(user(8, "Bravo---b1VS1", channel = 12))
         rig.event(Event.Ended(Refusal.LINK_LOST, null))
         rig.connect()
         rig.sync(without = 14) // Missions/Guard was deleted while we were away
@@ -242,7 +241,7 @@ class VoiceClientTest {
     fun `a move out of the net drops canSpeak while the link stays up`() {
         rig.connect()
         rig.speaking()
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 0))
+        rig.message(user(SELF, channel = 0))
         assertFalse(rig.state.canSpeak)
         assertNull(rig.state.currentPath)
         assertEquals(Link.SYNCED, rig.state.link)
@@ -333,8 +332,8 @@ class VoiceClientTest {
     fun `incoming voice reaches onVoice and the talker list until the TTL or the terminator`() {
         rig.connect()
         rig.sync()
-        rig.message(MumbleMessageType.USER_STATE, user(8, "Bravo---b1VS1", channel = 12))
-        rig.message(MumbleMessageType.USER_STATE, user(9, "Charlie---c1VS1", channel = 12))
+        rig.message(user(8, "Bravo---b1VS1", channel = 12))
+        rig.message(user(9, "Charlie---c1VS1", channel = 12))
         rig.event(Event.Voice(parsed(8, byteArrayOf(1, 2))))
         assertEquals(listOf(Triple(8, listOf<Byte>(1, 2), false)), rig.voices)
         assertEquals(listOf("Bravo---b1VS1"), rig.state.talkers)
@@ -357,13 +356,13 @@ class VoiceClientTest {
         val half = VoiceClient.TALKER_TTL_MS / 2
         rig.connect()
         rig.sync()
-        rig.message(MumbleMessageType.USER_STATE, user(8, "Bravo---b1VS1", channel = 12))
+        rig.message(user(8, "Bravo---b1VS1", channel = 12))
         rig.event(Event.Voice(parsed(8, byteArrayOf(1)))) // its TTL ends at TALKER_TTL_MS
         rig.scheduler.advance(half)
         rig.event(Event.Ended(Refusal.LINK_LOST, null))
         rig.connect()
         rig.sync()
-        rig.message(MumbleMessageType.USER_STATE, user(8, "Charlie---c1VS1", channel = 12)) // Murmur reuses session ids
+        rig.message(user(8, "Charlie---c1VS1", channel = 12)) // Murmur reuses session ids
         rig.event(Event.Voice(parsed(8, byteArrayOf(2))))
         rig.scheduler.advance(half)
         assertEquals(listOf("Charlie---c1VS1"), rig.state.talkers, "the old session's TTL cut the new talker short")
@@ -409,12 +408,12 @@ class VoiceClientTest {
     @Test
     fun `channel and permission messages before sync are published with it`() {
         rig.connect()
-        rig.message(MumbleMessageType.CHANNEL_STATE, channel(3, 0, "Teams"))
-        rig.message(MumbleMessageType.CHANNEL_STATE, channel(12, 3, "Red"))
+        rig.message(channel(3, 0, "Teams"))
+        rig.message(channel(12, 3, "Red"))
         assertEquals(1, rig.states.size)
         rig.event(Event.Synced(SELF))
         assertEquals(listOf("Teams/Red"), rig.state.nets.map { it.path })
-        rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.Text))
+        rig.message(denied(Mumble.PermissionDenied.DenyType.Text))
         assertEquals(Link.SYNCED, rig.state.link)
     }
 }

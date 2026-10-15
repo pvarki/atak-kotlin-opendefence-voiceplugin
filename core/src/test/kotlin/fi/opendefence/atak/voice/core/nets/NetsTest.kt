@@ -16,7 +16,6 @@ import fi.opendefence.atak.voice.core.permissions
 import fi.opendefence.atak.voice.core.user
 import fi.opendefence.atak.voice.core.userRemove
 import fi.opendefence.atak.voice.core.wire.Mumble
-import fi.opendefence.atak.voice.core.wire.MumbleMessageType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,18 +30,7 @@ class NetsTest {
     private fun apply(
         message: MessageLite,
         self: Int = SELF,
-    ): List<Int> {
-        val type =
-            when (message) {
-                is Mumble.ChannelState -> MumbleMessageType.CHANNEL_STATE
-                is Mumble.ChannelRemove -> MumbleMessageType.CHANNEL_REMOVE
-                is Mumble.UserState -> MumbleMessageType.USER_STATE
-                is Mumble.UserRemove -> MumbleMessageType.USER_REMOVE
-                is Mumble.PermissionQuery -> MumbleMessageType.PERMISSION_QUERY
-                else -> error("not a nets message")
-            }
-        return nets.apply(type, message, self)
-    }
+    ) = nets.apply(message, self)
 
     // Root, the four containers, and nets with the same name in three branches.
     private fun tree() {
@@ -404,7 +392,7 @@ class NetsTest {
         val before = synced()
         assertEquals(emptyList(), apply(Mumble.ChannelState.getDefaultInstance()))
         assertEquals(emptyList(), apply(Mumble.UserState.getDefaultInstance()))
-        assertEquals(emptyList(), nets.apply(MumbleMessageType.PERMISSION_DENIED, Mumble.PermissionDenied.getDefaultInstance(), SELF))
+        assertEquals(emptyList(), apply(Mumble.PermissionDenied.getDefaultInstance()))
         val unanswered =
             Mumble.PermissionQuery
                 .newBuilder()

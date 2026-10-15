@@ -6,7 +6,6 @@ import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Net
 import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.wire.Mumble
-import fi.opendefence.atak.voice.core.wire.MumbleMessageType
 
 /**
  * Murmur's channel tree, its users and our permissions, as one session sees them (plan §5.4, §11.2). Coded
@@ -54,16 +53,15 @@ internal class Nets {
      * the answer the flush itself carries counts as fresh.
      */
     fun apply(
-        type: Int,
         body: MessageLite,
         self: Int,
     ): List<Int> {
-        when (type) {
-            MumbleMessageType.CHANNEL_STATE -> return channelState(body as Mumble.ChannelState)
-            MumbleMessageType.PERMISSION_QUERY -> return permission(body as Mumble.PermissionQuery)
-            MumbleMessageType.CHANNEL_REMOVE -> channelRemove(body as Mumble.ChannelRemove)
-            MumbleMessageType.USER_STATE -> userState(body as Mumble.UserState, self)
-            MumbleMessageType.USER_REMOVE -> users.remove((body as Mumble.UserRemove).session)
+        when (body) {
+            is Mumble.ChannelState -> return channelState(body)
+            is Mumble.PermissionQuery -> return permission(body)
+            is Mumble.ChannelRemove -> channelRemove(body)
+            is Mumble.UserState -> userState(body, self)
+            is Mumble.UserRemove -> users.remove(body.session)
         }
         return emptyList()
     }

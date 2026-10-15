@@ -111,10 +111,7 @@ internal class ClientRig(
         pump()
     }
 
-    fun message(
-        type: Int,
-        body: com.google.protobuf.MessageLite,
-    ) = event(Event.Message(type, body))
+    fun message(body: com.google.protobuf.MessageLite) = event(Event.Message(body))
 
     fun connect() {
         client.connect()
@@ -155,19 +152,19 @@ internal class ClientRig(
 
     /** The root and the standard [TREE], our session in the root, then ServerSync. [without] leaves one channel out. */
     fun sync(without: Int? = null) {
-        message(MumbleMessageType.CHANNEL_STATE, channel(0, name = "Root"))
+        message(channel(0, name = "Root"))
         TREE
             .filter { it.first != without }
-            .forEach { (id, parent, name) -> message(MumbleMessageType.CHANNEL_STATE, channel(id, parent, name)) }
-        message(MumbleMessageType.USER_STATE, user(SELF, USERNAME, channel = 0))
+            .forEach { (id, parent, name) -> message(channel(id, parent, name)) }
+        message(user(SELF, USERNAME, channel = 0))
         event(Event.Synced(SELF))
     }
 
     /** Synced, in `Teams/Red` with Enter and Speak there: canSpeak. */
     fun speaking() {
         sync()
-        message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        message(permissions(12, ENTER or SPEAK))
+        message(user(SELF, channel = 12, actor = SELF))
         assertTrue(state.canSpeak, "$state")
     }
 

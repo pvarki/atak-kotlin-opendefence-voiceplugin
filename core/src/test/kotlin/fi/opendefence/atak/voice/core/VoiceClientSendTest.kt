@@ -111,13 +111,13 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin())
         rig.event(Event.Ended(Refusal.LINK_LOST, null)) // before the move arrives
         peer = rig.secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin())
     }
 
@@ -127,14 +127,14 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin()) // at t = 0
         rig.scheduler.advance(DROP_AT_MS)
         rig.event(Event.Ended(Refusal.LINK_LOST, null))
         peer = rig.secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin()) // at DROP_AT_MS
         rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS - DROP_AT_MS)
         peer.assertNothingSent() // the first session's timer would fire here
@@ -150,9 +150,9 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14), peer.expectQueries())
-        rig.message(MumbleMessageType.CHANNEL_STATE, channel(20, 3, "Blue"))
+        rig.message(channel(20, 3, "Blue"))
         assertEquals(listOf(20), peer.expectQueries(1))
-        rig.message(MumbleMessageType.CHANNEL_STATE, channel(20, 3, "Teal")) // known: no query
+        rig.message(channel(20, 3, "Teal")) // known: no query
         peer.assertNothingSent()
     }
 
@@ -163,16 +163,16 @@ class VoiceClientSendTest {
         rig.sync()
         peer.expectQueries()
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, LISTEN))
+        rig.message(permissions(12, LISTEN))
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(permissions(12, ENTER or SPEAK))
         assertEquals(12, peer.expectJoin())
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
+        rig.message(permissions(13, ENTER))
         peer.assertNothingSent() // the request is out; no second join before the server answers
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        rig.message(user(SELF, channel = 12, actor = SELF))
         assertEquals("Teams/Red", rig.state.currentPath)
         assertTrue(rig.state.canSpeak)
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK or LISTEN))
+        rig.message(permissions(12, ENTER or SPEAK or LISTEN))
         peer.assertNothingSent() // already there
     }
 
@@ -180,13 +180,13 @@ class VoiceClientSendTest {
     fun `a user join during sync replaces the stored net`() {
         rig.client.join("Teams/Red")
         secured()
-        rig.message(MumbleMessageType.CHANNEL_STATE, channel(2, 0, "Missions"))
+        rig.message(channel(2, 0, "Missions"))
         rig.client.join("Missions/Red")
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
+        rig.message(permissions(13, ENTER))
         assertEquals(13, peer.expectJoin())
     }
 
@@ -195,7 +195,7 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(14, ENTER or SPEAK))
+        rig.message(permissions(14, ENTER or SPEAK))
         rig.client.join("Missions/Guard")
         rig.pump()
         assertEquals(14, peer.expectJoin())
@@ -207,18 +207,18 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(permissions(12, ENTER or SPEAK))
         assertEquals(12, peer.expectJoin())
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        rig.message(user(SELF, channel = 12, actor = SELF))
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over: only the block holds a join back
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 0)) // the agent moves us out, with no actor
+        rig.message(user(SELF, channel = 0)) // the agent moves us out, with no actor
         assertNull(rig.state.currentPath)
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(permissions(12, ENTER or SPEAK))
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, flush())
+        rig.message(flush())
         assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14), peer.expectQueries())
         peer.assertNothingSent() // the answers are stale: still nothing before the new one
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(permissions(12, ENTER or SPEAK))
         assertEquals(12, peer.expectJoin())
     }
 
@@ -228,28 +228,28 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over: only the block holds a join back
-        rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.Permission, 12, permission = ENTER))
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(denied(Mumble.PermissionDenied.DenyType.Permission, 12, permission = ENTER))
+        rig.message(permissions(12, ENTER or SPEAK))
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, flush())
+        rig.message(flush())
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin()) // the flush lifted the block, and the request was kept
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS)
         // No channel id: the full net is the one last requested.
-        rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.ChannelFull))
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or LISTEN))
+        rig.message(denied(Mumble.PermissionDenied.DenyType.ChannelFull))
+        rig.message(permissions(12, ENTER or LISTEN))
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, flush())
+        rig.message(flush())
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS)
-        rig.message(MumbleMessageType.PERMISSION_DENIED, denied(Mumble.PermissionDenied.DenyType.Permission, 13, permission = SPEAK))
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
+        rig.message(denied(Mumble.PermissionDenied.DenyType.Permission, 13, permission = SPEAK))
+        rig.message(permissions(13, ENTER))
         rig.client.join("Missions/Red")
         rig.pump()
         assertEquals(13, peer.expectJoin()) // a Speak denial blocks nothing
@@ -261,13 +261,13 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
+        rig.message(permissions(12, ENTER))
         assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS - 1) // the server stays silent
         peer.assertNothingSent()
         rig.scheduler.advance(1)
         assertEquals(12, peer.expectJoin())
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        rig.message(user(SELF, channel = 12, actor = SELF))
         rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS)
         peer.assertNothingSent() // there now: no more joins
     }
@@ -277,8 +277,8 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER))
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(13, ENTER))
+        rig.message(permissions(12, ENTER))
+        rig.message(permissions(13, ENTER))
         rig.client.join("Teams/Red")
         rig.pump()
         assertEquals(12, peer.expectJoin())
@@ -295,16 +295,16 @@ class VoiceClientSendTest {
         secured()
         rig.sync()
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(permissions(12, ENTER or SPEAK))
         assertEquals(12, peer.expectJoin())
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over, so only the request holds a resend
         // Murmur's userEnterChannel: flush with the last channel queried, the new channel, its parent, the move.
-        rig.message(MumbleMessageType.PERMISSION_QUERY, flush(14, ENTER or LISTEN))
+        rig.message(flush(14, ENTER or LISTEN))
         peer.expectQueries()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(3, 0))
+        rig.message(permissions(12, ENTER or SPEAK))
+        rig.message(permissions(3, 0))
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        rig.message(user(SELF, channel = 12, actor = SELF))
         assertEquals("Teams/Red", rig.state.currentPath)
         rig.scheduler.advance(VoiceClient.ANSWER_TIMEOUT_MS)
         peer.assertNothingSent()
@@ -316,12 +316,12 @@ class VoiceClientSendTest {
         rig.speaking()
         peer.expectQueries()
         val before = rig.states.size
-        rig.message(MumbleMessageType.PERMISSION_QUERY, flush(14, ENTER or LISTEN)) // an ACL changed elsewhere
+        rig.message(flush(14, ENTER or LISTEN)) // an ACL changed elsewhere
         peer.expectQueries()
         rig.client.sendVoice(byteArrayOf(1), false)
         rig.pump()
         assertContentEquals(byteArrayOf(1), nextVoice().opus)
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
+        rig.message(permissions(12, ENTER or SPEAK))
         assertTrue(rig.states.drop(before).all { it.canSpeak }, "${rig.states.drop(before)}")
         assertTrue(rig.state.canSpeak)
     }
@@ -351,17 +351,17 @@ class VoiceClientSendTest {
         rig.client.sendVoice(byteArrayOf(1), false) // in the root
         rig.pump()
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.PERMISSION_QUERY, permissions(12, ENTER or SPEAK))
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        rig.message(permissions(12, ENTER or SPEAK))
+        rig.message(user(SELF, channel = 12, actor = SELF))
         rig.client.sendVoice(byteArrayOf(1), false)
         rig.client.sendVoice(byteArrayOf(2), false)
         rig.pump()
         assertEquals(listOf(0, 2), List(2) { nextVoice().sequence })
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 0)) // moved out mid-burst
+        rig.message(user(SELF, channel = 0)) // moved out mid-burst
         rig.client.sendVoice(byteArrayOf(3), false)
         rig.pump()
         peer.assertNothingSent()
-        rig.message(MumbleMessageType.USER_STATE, user(SELF, channel = 12, actor = SELF))
+        rig.message(user(SELF, channel = 12, actor = SELF))
         rig.client.sendVoice(byteArrayOf(4), false)
         rig.pump()
         assertEquals(0, nextVoice().sequence)

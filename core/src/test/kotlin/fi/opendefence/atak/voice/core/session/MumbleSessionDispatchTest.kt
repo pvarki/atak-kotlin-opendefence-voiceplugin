@@ -56,11 +56,7 @@ class MumbleSessionDispatchTest {
                 MumbleMessageType.PERMISSION_DENIED to denied(Mumble.PermissionDenied.DenyType.Permission, 6),
             )
         sent.forEach { (type, message) -> peer.send(type, message) }
-        sent.forEach { (type, message) ->
-            val e = assertIs<Event.Message>(rig.next())
-            assertEquals(type, e.type)
-            assertEquals(message, e.body)
-        }
+        sent.forEach { (_, message) -> assertEquals(message, assertIs<Event.Message>(rig.next()).body) }
     }
 
     @Test
