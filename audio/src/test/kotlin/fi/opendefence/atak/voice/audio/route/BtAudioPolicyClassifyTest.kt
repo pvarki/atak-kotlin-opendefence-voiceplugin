@@ -21,7 +21,7 @@ class BtAudioPolicyClassifyTest {
 
     @Test
     fun `the HEADSET profile reports a device - HFP_ONLY`() {
-        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("headset-1"), sco = true, a2dp = true))
+        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("headset-1")))
     }
 
     @Test
@@ -48,17 +48,17 @@ class BtAudioPolicyClassifyTest {
 
     @Test
     fun `several live HFP devices - HFP_ONLY`() {
-        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("headset-1", "headset-2"), sco = true))
+        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("headset-1", "headset-2")))
     }
 
     @Test
     fun `one stale and one live HFP device - HFP_ONLY`() {
-        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("stale", "live"), aclDown = setOf("stale"), sco = true))
+        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("stale", "live"), aclDown = setOf("stale")))
     }
 
     @Test
     fun `HFP precedes A2DP when both are present`() {
-        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("headset-1"), sco = true, a2dp = true))
+        assertEquals(BtAudioMode.HFP_ONLY, classify(hfp = listOf("headset-1"), a2dp = true))
     }
 
     @Test
@@ -105,4 +105,5 @@ class BtAudioPolicyClassifyTest {
         assertEquals(BtAudioMode.HFP_ONLY, policy.classify())
         assertEquals(before + 1, reads, "stop clears the cache")
     }
+
 }
