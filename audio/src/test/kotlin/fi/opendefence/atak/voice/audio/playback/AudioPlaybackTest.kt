@@ -707,8 +707,12 @@ class AudioPlaybackTest {
                     taken.addAndGet(buffer.sumOf { it.toLong() })
                 }
             }
+        val behind = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         repeat(STRESS_PACKETS) {
-            while (p.waiting > PLAY_QUEUE_MAX / 2) Thread.sleep(1) // none dropped at the queue's bound
+            while (p.waiting > PLAY_QUEUE_MAX / 2) { // none dropped at the queue's bound
+                assertTrue(System.nanoTime() < behind, "the playback thread stayed behind for 30 s")
+                Thread.sleep(1)
+            }
             p.play(1 + it % 3, packet(1), false) // three speakers, so the queues grow, wrap and run dry
             if (it % 50 == 0) Thread.sleep(1)
         }

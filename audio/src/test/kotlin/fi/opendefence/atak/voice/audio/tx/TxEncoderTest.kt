@@ -32,7 +32,7 @@ class TxEncoderTest {
     /** A press through TALKING, then frames until the encoders have taken [count] of them. */
     private fun TxRig.speak(count: Int = 2) {
         talk()
-        while (delivered.size < count) feed()
+        feedUntilDelivered(count)
     }
 
     /** [speak] on a new rig, over a warm SCO link with [sco]. */

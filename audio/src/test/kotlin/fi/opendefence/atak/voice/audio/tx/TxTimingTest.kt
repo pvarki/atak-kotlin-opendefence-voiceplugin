@@ -158,7 +158,7 @@ class TxTimingTest {
             }
         assertTrue(rig.tx.start())
         rig.feed(level = 1_000)
-        while (rig.delivered.size < 2) rig.feed()
+        rig.feedUntilDelivered(2)
         rig.tx.stop()
         val emits = timings().filter { it.startsWith("tx.emit ") }.map { it.replace(Regex(" enc=\\d+"), "") }
         assertEquals(listOf("tx.emit b=1 f=0 out=0", "tx.emit b=1 f=1 out=2", "tx.emit b=1 f=-1 out=2"), emits)

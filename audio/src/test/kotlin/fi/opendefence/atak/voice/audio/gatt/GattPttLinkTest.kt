@@ -96,8 +96,20 @@ class GattPttLinkTest {
         val before = port.connects.size
         val failedAt = scheduler.now
         link.disconnected(port.connects.last())
-        while (port.connects.size == before) scheduler.advance(1_000)
+        advanceUntil { port.connects.size > before }
         return port.connects.last().at - failedAt to port.connects.last().auto
+    }
+
+    /** Advances the clock a second at a time until [done], failing after [limitMs] rather than hanging. */
+    private fun advanceUntil(
+        limitMs: Long = 600_000,
+        done: () -> Boolean,
+    ) {
+        val end = scheduler.now + limitMs
+        while (!done()) {
+            assertTrue(scheduler.now < end, "nothing happened within $limitMs ms")
+            scheduler.advance(1_000)
+        }
     }
 
     @Test
@@ -173,7 +185,7 @@ class GattPttLinkTest {
                 link.subscribed(c, false)
                 assertEquals(c, port.closes.last())
                 val failedAt = scheduler.now
-                while (port.connects.last() === c) scheduler.advance(1_000)
+                advanceUntil { port.connects.last() !== c }
                 port.connects.last().at - failedAt
             }
         assertEquals(listOf(2_000L, 4_000L, 8_000L), delays, "a link that never subscribes still backs off")

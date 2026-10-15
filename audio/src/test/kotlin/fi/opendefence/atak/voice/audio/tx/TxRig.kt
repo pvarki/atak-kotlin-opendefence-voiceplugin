@@ -238,6 +238,18 @@ internal class TxRig(
     /** [count] frames, one per frame period. */
     fun feedMany(count: Int): List<ShortArray> = List(count) { feed() }
 
+    /** Frames until the encoders have taken [count], failing after [limit] frames rather than hanging. */
+    fun feedUntilDelivered(
+        count: Int,
+        limit: Int = 100,
+    ) {
+        repeat(limit) {
+            if (delivered.size >= count) return
+            feed()
+        }
+        assertTrue(delivered.size >= count, "the encoders took ${delivered.size} of $count frames in $limit")
+    }
+
     /**
      * The mixer wrote the last sample of the newest tone, with [queuedMs] still in the track ahead of it (by default
      * a fresh track's pre-roll), into a playing track unless [played] is false: root B posts the completion to the
