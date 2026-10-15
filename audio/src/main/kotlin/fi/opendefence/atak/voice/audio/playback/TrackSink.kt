@@ -466,12 +466,7 @@ internal class PcmTrack(
         val t = track ?: return
         track = null
         if (Timing.on) Timing.event("rx.close underruns=%d", t.underrunCount.toLong())
-        try {
-            t.stop()
-        } catch (_: IllegalStateException) {
-            // Never played.
-        }
-        t.release()
+        t.release() // stops it first
     }
 
     private fun build(overSco: Boolean): AudioTrack? {
@@ -527,15 +522,10 @@ internal class PcmTrack(
         private val stamp = AudioTimestamp()
 
         override val underruns: Int
-            get() =
-                try {
-                    t.underrunCount
-                } catch (_: IllegalStateException) {
-                    0 // released under the writer, once a detach gave up waiting for it
-                }
+            get() = unlessReleased(0) { t.underrunCount }
 
         override fun write(pcm: ShortArray): Int =
-            try {
+            unlessReleased(-1) {
                 val n = t.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                 if (Timing.on) {
                     // Where this write starts in the track, and the track's latest presented (position, time).
@@ -554,22 +544,24 @@ internal class PcmTrack(
                 }
                 if (n > 0) written += n
                 n
-            } catch (_: IllegalStateException) {
-                -1 // released under the write, once a detach gave up waiting for it
             }
 
-        override fun resize(frames: Int): Int =
-            try {
-                t.setBufferSizeInFrames(frames)
-            } catch (_: IllegalStateException) {
-                -1 // released under the writer, once a detach gave up waiting for it
-            }
+        override fun resize(frames: Int): Int = unlessReleased(-1) { t.setBufferSizeInFrames(frames) }
 
-        override fun pendingMs(): Long =
+        override fun pendingMs(): Long = unlessReleased(0L) { unplayedMs(written, t.playbackHeadPosition) }
+
+        /**
+         * [call]'s answer, or [released] once the track was released under the writer, by a detach that gave up
+         * waiting for it.
+         */
+        private inline fun <T> unlessReleased(
+            released: T,
+            call: () -> T,
+        ): T =
             try {
-                unplayedMs(written, t.playbackHeadPosition)
+                call()
             } catch (_: IllegalStateException) {
-                0 // released under the writer, once a detach gave up waiting for it
+                released
             }
     }
 }
