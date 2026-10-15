@@ -277,7 +277,7 @@ class PlaybackPathTest {
     }
 
     @Test
-    fun `on the speaker route the track a burst's end opens finds the speaker selected, as a cold reply's does`() {
+    fun `on the speaker route the track a burst's end opens finds the speaker selected, and a cold burst engages at its end`() {
         val rig = PlaybackRig()
         rig.speakerRoute = true
         val tx = TxOnPlayback(rig)
@@ -297,8 +297,11 @@ class PlaybackPathTest {
         assertFalse(rig.audio.speaker, "the give-back took it back with the track")
         rig.burst(5) // a cold burst
         rig.run(100)
-        assertEquals(listOf(true, true), rig.speakerAtOpen)
+        assertEquals(listOf(true, false), rig.speakerAtOpen, "it plays on its track's own route")
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode, "without the mode's switch")
+        rig.run(1_000) // its end engages, the speaker first, for a reply press
         assertEquals(listOf(true, false, true), rig.audio.speakerCalls)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, rig.audio.mode)
     }
 
     @Test

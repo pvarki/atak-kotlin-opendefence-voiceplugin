@@ -40,17 +40,25 @@ internal class SystemAudio(
  * thread, which [scheduler] is.
  *
  * One focus request is held while either direction runs: leaving IDLE asks for it, and it is given back only when
- * both directions have ended, so ending one never takes focus from the other. Engaging sets MODE_IN_COMMUNICATION
- * and raises a voice-call volume at its minimum to [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other
- * volume alone; for playback it first selects the speaker when [useSpeaker] says the route is the speaker
+ * both directions have ended, so ending one never takes focus from the other. Either direction raises a voice-call
+ * volume at its minimum to [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other volume alone. Engaging sets
+ * MODE_IN_COMMUNICATION; around playback it first selects the speaker when [useSpeaker] says the route is the speaker
  * (otherwise a voice-communication stream plays on the earpiece). Selected ahead of the mode, the speaker comes with
  * it; selected after, the call path starts on the earpiece and moves, which on an SM-A356B cost a cold burst about
- * 220 ms and sometimes opened its track on the earpiece. After an orderly end focus, the
- * mode and the volume are kept for [SCO_COOLDOWN_MS] and then given back together, so a quick reply finds everything
- * warm and paused media never resumes into the voice-call route in between. The restore puts the volume back only
- * while it is still the raised one: a volume the user changed is left alone. The mode is restored with MODE_NORMAL,
- * never a saved value: from Android 12 the mode is a request per process, and getMode() returns the mode owner's,
- * which may be another app's, so setting a saved value back could leave this process in communication mode.
+ * 220 ms and sometimes opened its track on the earpiece.
+ *
+ * A cold burst on the speaker route (playback from IDLE, outside the cool-down) asks for focus only and plays at once
+ * on its track's own route, so the mode's switch (about 200 ms on an SM-A356B) never delays its first words. It
+ * engages when it ends, in silence, so a reply press finds the mode held, and at once when a press comes during it:
+ * transmit always runs in the mode. Every other route engages on entering: SCO needs the mode, and only the speaker
+ * was measured without it.
+ *
+ * After an orderly end focus, the mode and the volume are kept for [SCO_COOLDOWN_MS] and then given back together,
+ * so a quick reply finds everything warm and paused media never resumes into the voice-call route in between. The
+ * restore puts the volume back only while it is still the raised one: a volume the user changed is left alone. The
+ * mode is restored with MODE_NORMAL, never a saved value: from Android 12 the mode is a request per process, and
+ * getMode() returns the mode owner's, which may be another app's, so setting a saved value back could leave this
+ * process in communication mode.
  *
  * [returnToIdle] (unbind, death, teardown) drops everything at once in every state, the cool-down included.
  *
@@ -99,8 +107,8 @@ internal class AudioControllerImpl(
 
             State.IDLE -> {
                 if (!cooling && !focus("playback")) return false
-                selectSpeaker() // ahead of the mode: see the class comment
-                engage()
+                // A cold burst on the speaker plays without the mode: see the class comment.
+                if (cooling || !useSpeaker()) engageForPlayback() else raiseVolume()
                 state = State.RX
             }
         }
@@ -114,7 +122,7 @@ internal class AudioControllerImpl(
             }
 
             State.RX -> {
-                engage() // focus is already held
+                engageForPlayback() // focus is already held; a cold burst may be playing without the mode
                 state = State.RX_TX
             }
 
@@ -137,9 +145,18 @@ internal class AudioControllerImpl(
 
     override fun exitRx() {
         when (state) {
-            State.RX -> release()
-            State.RX_TX -> state = State.TX
-            State.IDLE, State.TX -> Unit // not playing
+            State.RX -> {
+                engageForPlayback() // in the burst's silence, for a reply press
+                release()
+            }
+
+            State.RX_TX -> {
+                state = State.TX
+            }
+
+            State.IDLE, State.TX -> {
+                // not playing
+            }
         }
     }
 
@@ -151,8 +168,8 @@ internal class AudioControllerImpl(
 
     /**
      * Ahead of the track a transmit burst's end opens, and only while the cool-down holds focus: selects the speaker on
-     * the speaker route, as enterRx does ahead of a cold burst's track, so a reply on it starts on the speaker. The
-     * give-back takes it back with the rest.
+     * the speaker route, as engaging for playback does, so a reply on it starts on the speaker. The give-back takes it
+     * back with the rest.
      */
     fun routeForWarmTrack() {
         if (cooling) selectSpeaker()
@@ -211,25 +228,32 @@ internal class AudioControllerImpl(
         ownsSpeaker = true
     }
 
-    /**
-     * Saves the volume only when it raises it from the minimum (a muted stream reads below it). Focus is held from
-     * here on, so a pending give-back is cancelled.
-     */
+    /** Engages with the speaker selected first on the speaker route: see the class comment. */
+    private fun engageForPlayback() {
+        selectSpeaker()
+        engage()
+    }
+
+    /** Focus is held from here on, so a pending give-back is cancelled. */
     private fun engage() {
         cancelRestore()
         cooling = false
         modeSet = true
         system.setMode(AudioManager.MODE_IN_COMMUNICATION)
-        if (savedVolume == null) {
-            val current = system.voiceVolume()
-            val min = system.minVoiceVolume()
-            val max = system.maxVoiceVolume()
-            val floor = maxOf(min + 1, (max * VOICE_VOLUME_FLOOR_SHARE).toInt()).coerceAtMost(max)
-            if (current <= min && floor > current) {
-                savedVolume = current
-                raisedVolume = floor
-                system.setVoiceVolume(floor)
-            }
+        raiseVolume()
+    }
+
+    /** Saves the volume only when it raises it from the minimum (a muted stream reads below it). */
+    private fun raiseVolume() {
+        if (savedVolume != null) return
+        val current = system.voiceVolume()
+        val min = system.minVoiceVolume()
+        val max = system.maxVoiceVolume()
+        val floor = maxOf(min + 1, (max * VOICE_VOLUME_FLOOR_SHARE).toInt()).coerceAtMost(max)
+        if (current <= min && floor > current) {
+            savedVolume = current
+            raisedVolume = floor
+            system.setVoiceVolume(floor)
         }
     }
 

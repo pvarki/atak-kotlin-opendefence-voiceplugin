@@ -165,24 +165,50 @@ class AudioControllerImplTest {
     fun `the speaker is selected for playback on the speaker route and given back only if still ours`() {
         speakerRoute = true
         controller.enterRx()
+        controller.exitRx()
         assertTrue(audio.speaker)
-        controller.returnToIdle()
         scheduler.advance(SCO_COOLDOWN_MS)
         assertFalse(audio.speaker)
 
         controller.enterRx()
+        controller.exitRx()
         audio.speaker = false // SCO took the communication device meanwhile
         controller.returnToIdle()
-        scheduler.advance(SCO_COOLDOWN_MS)
         assertEquals(listOf(true, false, true), audio.speakerCalls, "SCO's selection is never cleared")
     }
 
     @Test
-    fun `a cold burst selects the speaker before the mode, so the mode starts on it`() {
+    fun `a cold burst on the speaker plays without the mode and engages at its end, speaker first`() {
+        speakerRoute = true
+        assertTrue(controller.enterRx())
+        assertTrue(audio.holdsFocus)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode, "the mode's switch never delays the first words")
+        assertEquals(2, audio.volume, "the volume floor holds without the mode too")
+        assertFalse(audio.speaker)
+
+        controller.exitRx()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "held for a reply press")
+        assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker, "the speaker ahead of the mode")
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertFalse(audio.holdsFocus)
+    }
+
+    @Test
+    fun `a press during a cold burst engages at once, speaker first`() {
         speakerRoute = true
         controller.enterRx()
-        assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker)
+        assertTrue(controller.enterTx())
+        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker)
+        assertEquals(1, audio.requests, "one focus request for both directions")
+    }
+
+    @Test
+    fun `off the speaker route a cold burst engages at once`() {
+        controller.enterRx()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "SCO needs the mode")
     }
 
     @Test
