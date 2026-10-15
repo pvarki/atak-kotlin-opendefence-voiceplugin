@@ -26,10 +26,6 @@ private const val READINESS_POLL_MS = 25L
 /** A selection lost again this soon after it was re-asserted means the platform took the link: suspended. */
 internal const val REPIN_WINDOW_MS = 1_000L
 
-/** While anyone holds the link, a log line every 10 s names how many; past 90 s it is a WARNING (a leak). */
-private const val WATCHDOG_MS = 10_000L
-private const val WATCHDOG_WARN_MS = 90_000L
-
 /**
  * The reference-counted Bluetooth SCO link that playback and transmit share: it is up while any holder has it
  * and goes down when the last one releases it, so back-and-forth between them never sets SCO up twice. Minimum
@@ -70,8 +66,6 @@ internal class ScoLink(
     private var ownsPin = false
     private var readiness: ScheduledFuture<*>? = null
     private var repinned: ScheduledFuture<*>? = null // the REPIN_WINDOW_MS after a re-assertion
-    private var watchdog: ScheduledFuture<*>? = null
-    private var heldMs = 0L
     private val unwatch = watch(this)
 
     /** Adds [l]; it hears the current state at once unless that is DISCONNECTED, which would read as a drop. */
@@ -88,7 +82,6 @@ internal class ScoLink(
 
     fun acquire(holder: Any) {
         if (!holders.add(holder)) return
-        if (holders.size == 1) armWatchdog()
         when (state) {
             State.DISCONNECTED, State.SUSPENDED -> connect()
 
@@ -102,17 +95,13 @@ internal class ScoLink(
 
     fun release(holder: Any) {
         if (!holders.remove(holder)) return
-        if (holders.isEmpty()) {
-            disarmWatchdog()
-            disconnect(State.DISCONNECTED)
-        }
+        if (holders.isEmpty()) disconnect(State.DISCONNECTED)
     }
 
     /** The platform took the link: clean up, keep the holders, publish SUSPENDED. */
     fun handleSystemSuspend() {
         if (state == State.DISCONNECTED) return
         Log.w(TAG, "SCO suspended by the system with ${holders.size} holder(s)")
-        disarmWatchdog()
         disconnect(State.SUSPENDED)
     }
 
@@ -138,7 +127,6 @@ internal class ScoLink(
         if (state == State.DISCONNECTED) return
         Log.w(TAG, "SCO device removed while $state")
         holders.clear()
-        disarmWatchdog()
         disconnect(State.DISCONNECTED)
     }
 
@@ -146,7 +134,6 @@ internal class ScoLink(
     fun forceStop() {
         unwatch()
         holders.clear()
-        disarmWatchdog()
         disconnect(State.DISCONNECTED)
     }
 
@@ -221,25 +208,6 @@ internal class ScoLink(
         Log.i(TAG, "SCO $state -> $next")
         state = next
         for (l in listeners.toList()) l.onScoStateChanged(next)
-    }
-
-    private fun armWatchdog() {
-        disarmWatchdog()
-        watchdog = scheduler.schedule(Runnable { onWatchdog() }, WATCHDOG_MS, TimeUnit.MILLISECONDS)
-    }
-
-    private fun disarmWatchdog() {
-        watchdog?.cancel(false)
-        watchdog = null
-        heldMs = 0
-    }
-
-    private fun onWatchdog() {
-        if (holders.isEmpty()) return
-        heldMs += WATCHDOG_MS
-        val line = "SCO held for $heldMs ms by ${holders.size} holder(s)"
-        if (heldMs >= WATCHDOG_WARN_MS) Log.w(TAG, line) else Log.i(TAG, line)
-        watchdog = scheduler.schedule(Runnable { onWatchdog() }, WATCHDOG_MS, TimeUnit.MILLISECONDS)
     }
 
     companion object {

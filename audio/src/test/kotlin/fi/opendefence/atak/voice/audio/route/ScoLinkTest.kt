@@ -2,7 +2,6 @@
 package fi.opendefence.atak.voice.audio.route
 
 import android.media.AudioDeviceInfo
-import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,7 +56,7 @@ class ScoLinkTest {
         link.release(transmit)
         assertEquals(ScoLink.State.DISCONNECTED, link.state)
         assertEquals(listOf("pin", "unpin"), calls)
-        assertEquals(0, scheduler.queued, "no readiness check or watchdog left behind")
+        assertEquals(0, scheduler.queued, "no readiness check left behind")
     }
 
     @Test
@@ -154,7 +153,7 @@ class ScoLinkTest {
         assertEquals(ScoLink.State.SUSPENDED, states.last(), "the holders hear it")
         assertEquals(1, link.holdersCount())
         assertEquals(listOf("pin", "pin", "unpin"), calls)
-        assertEquals(0, scheduler.queued, "no readiness check, window or watchdog left behind")
+        assertEquals(0, scheduler.queued, "no readiness check or window left behind")
     }
 
     @Test
@@ -191,7 +190,7 @@ class ScoLinkTest {
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) // a call took it
         assertEquals(ScoLink.State.SUSPENDED, link.state)
         assertEquals(listOf("pin", "pin", "unpin"), calls)
-        assertEquals(0, scheduler.queued, "no window or watchdog left behind")
+        assertEquals(0, scheduler.queued, "no window left behind")
     }
 
     @Test
@@ -233,16 +232,6 @@ class ScoLinkTest {
         link.removeStateListener(listener)
         link.release(playback)
         assertEquals(listOf(ScoLink.State.CONNECTED), late)
-    }
-
-    @Test
-    fun `the watchdog reports a long hold and warns past 90 seconds`() {
-        connect()
-        Log.lines.clear()
-        scheduler.advance(80_000)
-        assertTrue(Log.lines.all { it.startsWith("I/") } && Log.lines.isNotEmpty())
-        scheduler.advance(10_000)
-        assertTrue(Log.lines.last().startsWith("W/ODVoice: SCO held for 90000 ms"), Log.lines.last())
     }
 
     @Test
