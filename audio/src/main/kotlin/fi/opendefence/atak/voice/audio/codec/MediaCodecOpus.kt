@@ -153,10 +153,7 @@ private fun MediaCodec.startOrRelease(
     try {
         configure(format, null, null, flags)
         start()
-    } catch (e: IllegalStateException) {
-        release()
-        throw e
-    } catch (e: IllegalArgumentException) {
+    } catch (e: RuntimeException) {
         release()
         throw e
     }
