@@ -343,7 +343,7 @@ class VoiceClient(
         }
         val packet =
             try {
-                MumbleVoicePacket.buildOutbound(MumbleVoicePacket.TARGET_NORMAL_TALK, sequence, opus, last)
+                MumbleVoicePacket.buildOutbound(sequence, opus, last)
             } catch (_: IllegalArgumentException) {
                 log.warning("dropped a voice frame of ${opus.size} bytes")
                 return

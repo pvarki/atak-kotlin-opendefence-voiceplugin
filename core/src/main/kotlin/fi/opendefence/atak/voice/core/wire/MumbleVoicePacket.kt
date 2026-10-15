@@ -20,32 +20,25 @@ import java.io.ByteArrayOutputStream
  */
 internal object MumbleVoicePacket {
     const val TYPE_OPUS_AUDIO = 4
-    const val TARGET_NORMAL_TALK = 0
 
     /** Murmur drops a larger voice packet. */
     const val VOICE_PACKET_MAX = 1024
-
-    /** Targets 1..30 are whisper targets; 31 is the server loopback, which no client sends to its net. */
-    private const val MAX_TARGET = 30
 
     private const val TERMINATOR = 1L shl 13
     private const val LENGTH_MASK = 0x1FFFL
 
     /**
-     * A client-to-server packet: the [parse] layout without the session, which the server fills in.
-     * [target] is 0..30, the packet at most [VOICE_PACKET_MAX], and an empty [opusPayload] is allowed only
-     * as a [terminator].
+     * A client-to-server packet: the [parse] layout without the session, which the server fills in. The packet
+     * is at most [VOICE_PACKET_MAX], and an empty [opusPayload] is allowed only as a [terminator].
      */
     fun buildOutbound(
-        target: Int,
         sequence: Long,
         opusPayload: ByteArray,
         terminator: Boolean,
     ): ByteArray {
-        require(target in 0..MAX_TARGET) { "voice target $target" }
         require(opusPayload.isNotEmpty() || terminator) { "an empty Opus payload must be a terminator" }
         val out = ByteArrayOutputStream(opusPayload.size + 8)
-        out.write((TYPE_OPUS_AUDIO shl 5) or target)
+        out.write(TYPE_OPUS_AUDIO shl 5) // target 0: normal talk
         writeVarint(out, sequence)
         writeVarint(out, opusPayload.size.toLong() or (if (terminator) TERMINATOR else 0L))
         out.write(opusPayload)
@@ -84,7 +77,6 @@ internal object MumbleVoicePacket {
     }
 
     class Parsed(
-        val target: Int,
         val session: Long,
         val sequence: Long,
         val opusPayload: ByteArray,
@@ -108,7 +100,7 @@ internal object MumbleVoicePacket {
         if (r.pos + opusLen > payload.size) return null
         if (opusLen == 0 && !terminator) return null
         val opus = payload.copyOfRange(r.pos, r.pos + opusLen)
-        return Parsed(header and 0x1F, session, sequence, opus, terminator)
+        return Parsed(session, sequence, opus, terminator)
     }
 
     private class Reader(

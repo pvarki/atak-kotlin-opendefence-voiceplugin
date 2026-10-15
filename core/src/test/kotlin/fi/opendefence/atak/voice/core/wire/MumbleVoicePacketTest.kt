@@ -27,25 +27,19 @@ class MumbleVoicePacketTest {
 
     @Test
     fun `outbound packet header encodes type 4 and target 0 for normal talk`() {
-        val bytes = MumbleVoicePacket.buildOutbound(MumbleVoicePacket.TARGET_NORMAL_TALK, 1L, byteArrayOf(1, 2, 3), false)
+        val bytes = MumbleVoicePacket.buildOutbound(1L, byteArrayOf(1, 2, 3), false)
         assertEquals(0x80.toByte(), bytes[0]) // (4 shl 5) or 0
-    }
-
-    @Test
-    fun `outbound packet preserves the target in the low 5 bits`() {
-        val bytes = MumbleVoicePacket.buildOutbound(target = 7, sequence = 1L, opusPayload = byteArrayOf(0), terminator = false)
-        assertEquals(0x87.toByte(), bytes[0])
     }
 
     @Test
     fun `small sequence encodes in one byte`() {
         // header(1) + sequence(1) + opus header(1) + opus(3)
-        assertEquals(6, MumbleVoicePacket.buildOutbound(0, 1L, byteArrayOf(1, 2, 3), false).size)
+        assertEquals(6, MumbleVoicePacket.buildOutbound(1L, byteArrayOf(1, 2, 3), false).size)
     }
 
     @Test
     fun `sequence at the 14-bit boundary encodes in two bytes`() {
-        val bytes = MumbleVoicePacket.buildOutbound(0, 0x80L, byteArrayOf(1), false)
+        val bytes = MumbleVoicePacket.buildOutbound(0x80L, byteArrayOf(1), false)
         assertEquals(5, bytes.size) // header(1) + sequence(2) + opus header(1) + opus(1)
         assertEquals(0x80.toByte(), bytes[1])
     }
@@ -68,7 +62,7 @@ class MumbleVoicePacketTest {
                 Long.MAX_VALUE to 9,
             )
         for ((sequence, length) in lengths) {
-            val bytes = MumbleVoicePacket.buildOutbound(0, sequence, byteArrayOf(0x42), false)
+            val bytes = MumbleVoicePacket.buildOutbound(sequence, byteArrayOf(0x42), false)
             assertEquals(1 + length + 1 + 1, bytes.size, "sequence $sequence")
             val parsed = assertNotNull(MumbleVoicePacket.parse(serverShape(bytes)), "sequence $sequence")
             assertEquals(sequence, parsed.sequence)
@@ -79,8 +73,8 @@ class MumbleVoicePacketTest {
 
     @Test
     fun `terminator flag is encoded in opus header bit 13`() {
-        val with = MumbleVoicePacket.buildOutbound(0, 1L, byteArrayOf(1), terminator = true)
-        val without = MumbleVoicePacket.buildOutbound(0, 1L, byteArrayOf(1), terminator = false)
+        val with = MumbleVoicePacket.buildOutbound(1L, byteArrayOf(1), terminator = true)
+        val without = MumbleVoicePacket.buildOutbound(1L, byteArrayOf(1), terminator = false)
         // 1 or 0x2000 leaves the 7-bit range, so the opus header grows by one byte.
         assertEquals(without.size + 1, with.size)
         assertTrue(assertNotNull(MumbleVoicePacket.parse(serverShape(with))).terminator)
@@ -88,7 +82,7 @@ class MumbleVoicePacketTest {
 
     @Test
     fun `a terminator-only packet round-trips with an empty payload`() {
-        val bytes = MumbleVoicePacket.buildOutbound(0, 9L, ByteArray(0), terminator = true)
+        val bytes = MumbleVoicePacket.buildOutbound(9L, ByteArray(0), terminator = true)
         val parsed = assertNotNull(MumbleVoicePacket.parse(serverShape(bytes)))
         assertTrue(parsed.terminator)
         assertEquals(9L, parsed.sequence)
@@ -106,30 +100,19 @@ class MumbleVoicePacketTest {
 
     @Test
     fun `build refuses what parse would refuse`() {
-        assertFailsWith<IllegalArgumentException> { MumbleVoicePacket.buildOutbound(0, 1L, ByteArray(0), false) }
+        assertFailsWith<IllegalArgumentException> { MumbleVoicePacket.buildOutbound(1L, ByteArray(0), false) }
         // header(1) + sequence(1) + opus header(2) + opus: one byte over the cap
         assertFailsWith<IllegalArgumentException> {
-            MumbleVoicePacket.buildOutbound(0, 1L, ByteArray(MumbleVoicePacket.VOICE_PACKET_MAX - 3), false)
+            MumbleVoicePacket.buildOutbound(1L, ByteArray(MumbleVoicePacket.VOICE_PACKET_MAX - 3), false)
         }
-        assertFailsWith<IllegalArgumentException> { MumbleVoicePacket.buildOutbound(0, -1L, byteArrayOf(1), false) }
-    }
-
-    @Test
-    fun `build refuses a target outside 0 to 30 instead of masking it`() {
-        // Masked, -1 became 31 (server loopback: the net hears nothing) and 32 became 0 (normal talk).
-        for (target in listOf(-1, 31, 32)) {
-            assertFailsWith<IllegalArgumentException>("target $target") {
-                MumbleVoicePacket.buildOutbound(target, 1L, byteArrayOf(1), false)
-            }
-        }
-        assertEquals(0x9E.toByte(), MumbleVoicePacket.buildOutbound(30, 1L, byteArrayOf(1), false)[0])
+        assertFailsWith<IllegalArgumentException> { MumbleVoicePacket.buildOutbound(-1L, byteArrayOf(1), false) }
     }
 
     @Test
     fun `the largest outbound packet fills the voice packet cap`() {
         // header(1) + sequence(1) + opus header(2) + opus
         val opus = ByteArray(MumbleVoicePacket.VOICE_PACKET_MAX - 4) { it.toByte() }
-        assertEquals(MumbleVoicePacket.VOICE_PACKET_MAX, MumbleVoicePacket.buildOutbound(0, 1L, opus, false).size)
+        assertEquals(MumbleVoicePacket.VOICE_PACKET_MAX, MumbleVoicePacket.buildOutbound(1L, opus, false).size)
     }
 
     @Test
@@ -155,7 +138,6 @@ class MumbleVoicePacketTest {
     fun `parse extracts session sequence and opus payload from a server-shaped frame`() {
         val opus = frame(0x11, 0x22, 0x33, 0x44)
         val parsed = assertNotNull(MumbleVoicePacket.parse(frame(0x80, 0x05, 0x07, opus.size) + opus))
-        assertEquals(0, parsed.target)
         assertEquals(5L, parsed.session)
         assertEquals(7L, parsed.sequence)
         assertFalse(parsed.terminator)
@@ -188,7 +170,7 @@ class MumbleVoicePacketTest {
 
     @Test
     fun `parse rejects a packet over the voice packet cap`() {
-        val bytes = serverShape(MumbleVoicePacket.buildOutbound(0, 1L, byteArrayOf(1), false))
+        val bytes = serverShape(MumbleVoicePacket.buildOutbound(1L, byteArrayOf(1), false))
         assertNull(MumbleVoicePacket.parse(bytes + ByteArray(MumbleVoicePacket.VOICE_PACKET_MAX + 1 - bytes.size)))
     }
 
