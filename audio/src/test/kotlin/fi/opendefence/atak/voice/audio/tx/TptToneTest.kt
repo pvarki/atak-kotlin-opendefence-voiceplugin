@@ -8,9 +8,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The tone set. XV stored a chosen permit-tone style, NONE among them, in a preference; v1 has no tone setting, so
- * the lookup tests go and the set itself is what is pinned: a silent permit tone would let the microphone key
- * without the operator hearing it (REV 1).
+ * The tone set. XV stored a chosen permit-tone style, NONE among them, in a preference; here one setting turns all
+ * the tones on or off, with no style to choose, so the lookup tests go and the set itself is what is pinned.
  */
 class TptToneTest {
     @Test

@@ -3,9 +3,8 @@
 package fi.opendefence.atak.voice.audio.tx
 
 /**
- * The tones transmit plays locally, synthesized in code by [TptToneGenerator] (no sampled audio). They are fixed:
- * no setting turns one off or swaps it, so a squatting caller cannot key the microphone without the permit tone
- * (REV 1, plan §2.4).
+ * The tones transmit plays locally, synthesized in code by [TptToneGenerator] (no sampled audio), while the user's
+ * setting [TxController.tones] is on; it is off by default (plan B10).
  */
 internal enum class TptTone {
     /** Talk permit: the operator may speak now. */

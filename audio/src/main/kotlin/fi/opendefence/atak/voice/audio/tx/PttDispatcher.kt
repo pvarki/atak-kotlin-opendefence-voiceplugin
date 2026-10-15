@@ -18,8 +18,8 @@ internal const val WARN_LEAD_MS = 5_000L
 internal const val INPUT_GATT = "gatt"
 
 /**
- * Every PTT input reaches transmit through here: the binder's screen and key ids, and later the APK's own inputs
- * (the BLE id). Input ids are opaque strings that carry no flags.
+ * Every PTT input reaches transmit through here: the binder's screen and key ids, and the APK's own BLE id
+ * ([INPUT_GATT]). Input ids are opaque strings that carry no flags.
  *
  * - **OR-gate.** The first held id starts transmit and the burst lasts until the last held id is released. Another
  *   id going down meanwhile only joins the held set, and releasing one id never releases another.
