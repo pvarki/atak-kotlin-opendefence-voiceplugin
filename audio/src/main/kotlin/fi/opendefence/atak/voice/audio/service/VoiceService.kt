@@ -32,6 +32,7 @@ import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusDecoder
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusEncoder
 import fi.opendefence.atak.voice.audio.devices.DEVICES
 import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
+import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.gatt.BitmaskGattPttReader
 import fi.opendefence.atak.voice.audio.gatt.BlePttScanner
 import fi.opendefence.atak.voice.audio.ipc.ARM_ACTION
@@ -49,6 +50,7 @@ import fi.opendefence.atak.voice.audio.playback.TrackSink
 import fi.opendefence.atak.voice.audio.route.AudioRouter
 import fi.opendefence.atak.voice.audio.route.BtAudioMode
 import fi.opendefence.atak.voice.audio.route.BtAudioPolicy
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
@@ -169,6 +171,7 @@ class VoiceService : Service() {
                 },
                 onFocusLost = { onPlay { sink.onFocusLost() } },
                 onGiveBack = { onPlay { sink.onFocusReturned() } },
+                coolDownMs = { if (needsSco()) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
             )
         capture =
             AudioCapture(

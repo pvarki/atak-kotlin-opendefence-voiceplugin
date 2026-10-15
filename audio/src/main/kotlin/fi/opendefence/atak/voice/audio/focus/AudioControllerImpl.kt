@@ -9,13 +9,22 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
-import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /** A voice-call volume at its minimum is raised to this share of its maximum, and no further. */
 private const val VOICE_VOLUME_FLOOR_SHARE = 0.2
+
+/**
+ * How long focus, the mode and the warm track stay after the last burst, sent or received, on a route without SCO.
+ * It restarts with every burst, so it need only cover one reply gap: nearly every one on busy professional channels
+ * (fire and ambulance radio: median 0.7 s, p90 2.1 s) and an estimated 95% on slow ones (en-route ATC: p95 9-11 s).
+ * 10 s is also the top of OMA PoC's conversation timer and Zebra PTT Express's default reply window
+ * (VOICE-LATENCY-PLAN). The warm track's silence keeps Android, which drops an idle communication mode 6 s after the
+ * app's last audio, from taking the mode back meanwhile.
+ */
+internal const val WARM_WINDOW_MS = 10_000L
 
 /**
  * The platform audio calls the controller makes, as functions: production binds them to AudioManager in
@@ -53,7 +62,7 @@ internal class SystemAudio(
  * a reply press finds the mode held, and at once when a press comes during it: transmit always runs in the mode. Every other route engages on entering: SCO needs the mode, and only the speaker
  * was measured without it.
  *
- * After an orderly end focus, the mode and the volume are kept for [SCO_COOLDOWN_MS] and then given back together,
+ * After an orderly end focus, the mode and the volume are kept for [coolDownMs] and then given back together,
  * so a quick reply finds everything warm and paused media never resumes into the voice-call route in between. The
  * restore puts the volume back only while it is still the raised one: a volume the user changed is left alone. The
  * mode is restored with MODE_NORMAL, never a saved value: from Android 12 the mode is a request per process, and
@@ -70,7 +79,8 @@ internal class SystemAudio(
  * stays at full level to stay intelligible.
  *
  * [onGiveBack] runs each time focus and the mode are given back, after the cool-down or at once: playback's warm
- * track, which plays silence through the cool-down, goes with them.
+ * track, which plays silence through the cool-down, goes with them. [coolDownMs] is [WARM_WINDOW_MS], or SCO's
+ * shorter hold where the route needs SCO, as no track plays during that one to keep the mode.
  */
 internal class AudioControllerImpl(
     private val scheduler: ScheduledExecutorService,
@@ -79,6 +89,7 @@ internal class AudioControllerImpl(
     private val onSuspend: () -> Unit,
     private val onFocusLost: () -> Unit,
     private val onGiveBack: () -> Unit,
+    private val coolDownMs: () -> Long,
 ) : AudioController {
     internal enum class State { IDLE, RX, TX, RX_TX }
 
@@ -194,7 +205,7 @@ internal class AudioControllerImpl(
         state = State.IDLE
         cooling = true
         cancelRestore()
-        restore = scheduler.schedule(Runnable { giveBack() }, SCO_COOLDOWN_MS, TimeUnit.MILLISECONDS)
+        restore = scheduler.schedule(Runnable { giveBack() }, coolDownMs(), TimeUnit.MILLISECONDS)
     }
 
     /** A focus loss or a teardown: SCO suspends if transmit ran, and everything is restored at once. */
@@ -296,6 +307,7 @@ internal class AudioControllerImpl(
             onSuspend: () -> Unit,
             onFocusLost: () -> Unit,
             onGiveBack: () -> Unit,
+            coolDownMs: () -> Long,
         ): AudioControllerImpl {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             lateinit var controller: AudioControllerImpl
@@ -351,6 +363,7 @@ internal class AudioControllerImpl(
                     onSuspend = onSuspend,
                     onFocusLost = onFocusLost,
                     onGiveBack = onGiveBack,
+                    coolDownMs = coolDownMs,
                 )
             return controller
         }

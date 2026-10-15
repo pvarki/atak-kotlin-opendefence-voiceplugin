@@ -7,6 +7,8 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
 import fi.opendefence.atak.voice.audio.focus.FakeAudio
+import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import java.util.concurrent.TimeUnit
 
 /**
@@ -58,6 +60,7 @@ internal class PlaybackRig(
             onSuspend = { onSuspend() },
             onFocusLost = { clock.execute { sink.onFocusLost() } },
             onGiveBack = { clock.execute { sink.onFocusReturned() } },
+            coolDownMs = { if (hfpOnly) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
         )
     val playback = AudioPlayback({ Decoder() }, { clock.now }, clock.delayed(), { sink.playing }, { sink.demand() })
     val playout =

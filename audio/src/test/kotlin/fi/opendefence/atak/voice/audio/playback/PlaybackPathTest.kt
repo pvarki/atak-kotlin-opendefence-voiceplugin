@@ -9,10 +9,10 @@ import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
-import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.timings
 import fi.opendefence.atak.voice.audio.tx.FakeEncoder
@@ -26,6 +26,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+/** Past a reply burst's end and the warm window, so the next round starts cold. */
+private const val REST_MS = 2_000 + TRACK_IDLE_MS + WARM_WINDOW_MS + 500
 
 /**
  * The whole playback path, mix, sink and writer, on a simulated device (PlaybackRig): what is heard, and when the
@@ -46,7 +49,7 @@ class PlaybackPathTest {
     fun `a burst plays whole on a fresh track, behind no pre-roll`() {
         val rig = PlaybackRig()
         rig.burst(50)
-        rig.run(3_000 + SCO_COOLDOWN_MS)
+        rig.run(3_000 + WARM_WINDOW_MS)
         assertEquals(50 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(listOf(0), rig.pads)
         assertTrue(rig.track.leadIn < PREROLL_SAMPLES, "${rig.track.leadIn} samples of silence ahead of the voice")
@@ -74,10 +77,10 @@ class PlaybackPathTest {
         rig.run(2_000)
         assertEquals(listOf("focus", "open", "unfocus"), rig.events)
         assertTrue(rig.sink.playing, "warm")
-        rig.run(SCO_COOLDOWN_MS)
+        rig.run(WARM_WINDOW_MS)
         val closed = rig.closedAt.single()
         val idleAt = 180 + TRACK_IDLE_MS
-        assertTrue(closed in idleAt + SCO_COOLDOWN_MS..idleAt + SCO_COOLDOWN_MS + 100, "closed at $closed ms")
+        assertTrue(closed in idleAt + WARM_WINDOW_MS..idleAt + WARM_WINDOW_MS + 100, "closed at $closed ms")
         assertEquals(10 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(0, rig.track.discarded)
         assertFalse(rig.audio.holdsFocus)
@@ -108,7 +111,7 @@ class PlaybackPathTest {
         rig.playback.tone(ShortArray(FRAME_SAMPLES) { 1 }) { _, _ -> }() // a permit tone that a quick release cancelled
         rig.run(TRACK_IDLE_MS + 100)
         assertEquals(TrackSink.State.WARM, rig.sink.state, "the writer's next idle report gave focus back")
-        rig.run(SCO_COOLDOWN_MS)
+        rig.run(WARM_WINDOW_MS)
         assertEquals(TrackSink.State.IDLE, rig.sink.state)
         assertFalse(rig.audio.holdsFocus)
     }
@@ -120,7 +123,7 @@ class PlaybackPathTest {
         rig.run(1_000)
         rig.playback.play(1, byteArrayOf(1), false)
         rig.releaseAudio()
-        rig.run(SCO_COOLDOWN_MS)
+        rig.run(WARM_WINDOW_MS)
         assertEquals(1, rig.audio.requests)
         assertFalse(rig.audio.holdsFocus)
         assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
@@ -131,7 +134,7 @@ class PlaybackPathTest {
     fun `a burst over SCO after the window taught the speaker a small buffer plays whole`() {
         val rig = PlaybackRig()
         rig.burst(5)
-        rig.run(SCO_COOLDOWN_MS + 3_000)
+        rig.run(WARM_WINDOW_MS + 3_000)
         assertEquals(PULL_SAMPLES, rig.playout.size, "learned in the window's silence")
         rig.hfpOnly = true
         rig.track.period = FRAME_SAMPLES + 2 // a resampling SCO output
@@ -266,7 +269,7 @@ class PlaybackPathTest {
         assertEquals(10 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(listOf("open", "focus", "unfocus"), rig.events)
         assertEquals(1, rig.audio.requests, "transmit's: the reply's enterRx only ended the cool-down")
-        rig.run(SCO_COOLDOWN_MS)
+        rig.run(WARM_WINDOW_MS)
         assertEquals("close", rig.events.last(), "the track went with the give-back")
     }
 
@@ -286,7 +289,7 @@ class PlaybackPathTest {
         rig.burst(10, startMs = 300) // the reply
         rig.run(1_500)
         assertEquals(1, rig.track.opens)
-        rig.run(SCO_COOLDOWN_MS)
+        rig.run(WARM_WINDOW_MS)
         assertEquals("close", rig.events.last())
         assertFalse(rig.audio.speaker, "the give-back took it back with the track")
         rig.burst(5) // a cold burst
@@ -345,10 +348,10 @@ class PlaybackPathTest {
         assertEquals(2, tx.ptt.count { it == PTT_TALKING })
         val stoppedAt = rig.clock.now
         tx.controller.stop()
-        rig.run(SCO_COOLDOWN_MS + 200)
+        rig.run(WARM_WINDOW_MS + 200)
         assertEquals(listOf("open", "close"), rig.events, "one track for both bursts")
         val closed = rig.closedAt.single()
-        assertTrue(closed in stoppedAt + SCO_COOLDOWN_MS..stoppedAt + SCO_COOLDOWN_MS + 100, "closed at $closed ms")
+        assertTrue(closed in stoppedAt + WARM_WINDOW_MS..stoppedAt + WARM_WINDOW_MS + 100, "closed at $closed ms")
         assertFalse(rig.audio.holdsFocus)
     }
 
@@ -367,7 +370,7 @@ class PlaybackPathTest {
         rig.run(1_000)
         tx.controller.abort(withTone = false) // Plant's teardown: transmit, then releaseAudio
         rig.releaseAudio()
-        rig.run(SCO_COOLDOWN_MS)
+        rig.run(WARM_WINDOW_MS)
         assertEquals(2, tx.ptt.count { it == PTT_TALKING }, "both bursts went on the air")
         assertEquals(TxController.State.IDLE, tx.controller.state)
         assertEquals(emptyList(), rig.events)
@@ -473,7 +476,7 @@ class PlaybackPathTest {
             tx.controller.stop() // the pre-warm opens the track some tasks on
             // Otherwise the reply comes while the open runs, and the playback thread takes it right after.
             rig.burst(if (ahead) 74 else 75, startMs = if (ahead) FRAME_MS.toLong() else 1, terminator = false)
-            rig.run(10_500)
+            rig.run(REST_MS)
         }
         val cushions = List(3) { CUSHION_START_MS - it * CUSHION_DOWN_MS } // each reply counts the clean one before it
         assertEquals(cushions.map { "rx.mix warm=1 cushion=$it" }, starts())
@@ -538,6 +541,7 @@ class PlaybackPathTest {
     private fun dryRuns() = timings().count { it == "rx.dry" }
 
     /** A rig with the timing lines on, and transmit on it without tones, as in the reply run. */
+
     private fun replyRig(): Pair<PlaybackRig, TxOnPlayback> {
         Timing.on = true
         val rig = PlaybackRig()
@@ -546,7 +550,7 @@ class PlaybackPathTest {
         return rig to tx
     }
 
-    /** A reply run round: a 2 s press, whose end pre-warms the track, [reply] 0.8 s after the release, then 10.5 s. */
+    /** A reply run round: a 2 s press, whose end pre-warms the track, [reply] 0.8 s after the release, then [REST_MS]. */
     private fun round(
         rig: PlaybackRig,
         tx: TxOnPlayback,
@@ -557,7 +561,7 @@ class PlaybackPathTest {
         tx.controller.stop()
         rig.run(800)
         reply()
-        rig.run(10_500)
+        rig.run(REST_MS)
     }
 
     /** A rig over HFP-only Bluetooth whose SCO comes up at [scoUpAt]. */

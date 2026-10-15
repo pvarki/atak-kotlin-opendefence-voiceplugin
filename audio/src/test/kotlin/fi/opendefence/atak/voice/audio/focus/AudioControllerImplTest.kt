@@ -3,7 +3,6 @@ package fi.opendefence.atak.voice.audio.focus
 
 import android.media.AudioManager
 import fi.opendefence.atak.voice.audio.ManualScheduler
-import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,6 +23,7 @@ class AudioControllerImplTest {
             onSuspend = { suspends++ },
             onFocusLost = {},
             onGiveBack = { givenBack++ },
+            coolDownMs = { WARM_WINDOW_MS },
         )
 
     @Test
@@ -44,7 +44,7 @@ class AudioControllerImplTest {
         assertEquals(1, audio.requests)
         assertEquals(0, audio.abandons)
         controller.exitTx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertFalse(audio.holdsFocus)
         assertEquals(1, audio.abandons)
@@ -81,7 +81,7 @@ class AudioControllerImplTest {
         controller.exitTx()
         assertEquals(AudioControllerImpl.State.IDLE, controller.state)
         assertEquals(0, audio.abandons, "kept through the cool-down")
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertFalse(audio.holdsFocus, "given back once both directions ended and the cool-down passed")
         assertEquals(1, audio.abandons)
     }
@@ -93,7 +93,7 @@ class AudioControllerImplTest {
         assertEquals(AudioControllerImpl.State.IDLE, controller.state)
         assertTrue(audio.holdsFocus, "paused media must not resume into the voice-call route")
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
-        scheduler.advance(SCO_COOLDOWN_MS - 1)
+        scheduler.advance(WARM_WINDOW_MS - 1)
         assertEquals(0, audio.abandons)
         scheduler.advance(1)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
@@ -112,7 +112,7 @@ class AudioControllerImplTest {
         assertTrue(controller.warm)
         controller.exitTx()
         assertTrue(controller.warm, "the cool-down keeps them")
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertFalse(controller.warm, "given back")
         controller.enterRx()
         assertTrue(controller.warm, "playback holds them too")
@@ -126,7 +126,7 @@ class AudioControllerImplTest {
         controller.exitRx()
         controller.enterTx() // a press in the cool-down keeps everything
         controller.exitTx()
-        scheduler.advance(SCO_COOLDOWN_MS - 1)
+        scheduler.advance(WARM_WINDOW_MS - 1)
         assertEquals(0, givenBack, "the warm track plays through the cool-down")
         scheduler.advance(1)
         assertEquals(1, givenBack)
@@ -143,7 +143,7 @@ class AudioControllerImplTest {
         controller.exitTx()
         assertEquals(AudioControllerImpl.State.IDLE, controller.state)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertEquals(0, suspends, "an orderly end never suspends SCO")
     }
@@ -167,7 +167,7 @@ class AudioControllerImplTest {
         controller.enterRx()
         controller.exitRx()
         assertTrue(audio.speaker)
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertFalse(audio.speaker)
 
         controller.enterRx()
@@ -189,7 +189,7 @@ class AudioControllerImplTest {
         controller.exitRx()
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "held for a reply press")
         assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker, "the speaker ahead of the mode")
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertFalse(audio.holdsFocus)
     }
@@ -219,7 +219,7 @@ class AudioControllerImplTest {
         assertTrue(controller.enterTx())
         controller.exitRx()
         controller.exitTx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode, "the give-back takes it back with the rest")
     }
 
@@ -251,7 +251,7 @@ class AudioControllerImplTest {
         controller.enterRx() // the reply plays on with it
         assertEquals(listOf(true), audio.speakerCalls)
         controller.exitRx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(listOf(true, false), audio.speakerCalls)
         controller.enterTx()
         controller.exitTx()
@@ -265,7 +265,7 @@ class AudioControllerImplTest {
         controller.enterRx()
         assertEquals(2, audio.volume, "20% of the maximum")
         controller.exitRx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(1, audio.volume)
     }
 
@@ -275,7 +275,7 @@ class AudioControllerImplTest {
         assertEquals(2, audio.volume)
         audio.volume = 5 // the user turns the quiet burst up
         controller.exitRx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(5, audio.volume)
     }
 
@@ -288,7 +288,7 @@ class AudioControllerImplTest {
         controller.enterTx()
         controller.exitTx()
         controller.exitRx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(4, audio.volume, "the restore never overwrites it")
     }
 

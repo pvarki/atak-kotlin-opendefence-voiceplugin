@@ -4,7 +4,6 @@ package fi.opendefence.atak.voice.audio.focus
 
 import android.media.AudioManager
 import fi.opendefence.atak.voice.audio.ManualScheduler
-import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,6 +32,7 @@ class AudioControllerImplSuspendTest {
             onSuspend = { suspends++ },
             onFocusLost = { losses++ },
             onGiveBack = { givenBack++ },
+            coolDownMs = { WARM_WINDOW_MS },
         )
 
     @Test
@@ -51,7 +51,7 @@ class AudioControllerImplSuspendTest {
         assertEquals(1, audio.volume, "the pre-engage volume comes back in the same step")
         assertEquals(0, scheduler.queued, "no deferred restore can overwrite the phone call later")
         val modeAfter = audio.mode
-        scheduler.advance(SCO_COOLDOWN_MS * 2)
+        scheduler.advance(WARM_WINDOW_MS * 2)
         assertEquals(modeAfter, audio.mode)
         assertEquals(1, audio.volume)
     }
@@ -87,7 +87,7 @@ class AudioControllerImplSuspendTest {
         controller.enterRx()
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         controller.exitRx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode, "never the other app's mode, set back as ours")
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.otherAppMode, "the other app's request stays its own")
     }
@@ -96,12 +96,12 @@ class AudioControllerImplSuspendTest {
     fun `a reply within the cool-down cancels the restore and keeps the saved state`() {
         controller.enterRx()
         controller.exitRx()
-        scheduler.advance(SCO_COOLDOWN_MS - 1)
+        scheduler.advance(WARM_WINDOW_MS - 1)
         assertTrue(controller.enterTx())
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "the old restore never fires")
         controller.exitTx()
-        scheduler.advance(SCO_COOLDOWN_MS)
+        scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode, "restored to the mode before the first engagement")
         assertEquals(1, audio.volume)
         assertEquals(1, audio.requests, "the reply within the cool-down needed no new request")

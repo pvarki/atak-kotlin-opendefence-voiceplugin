@@ -7,7 +7,7 @@ import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
-import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
+import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.timings
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -110,7 +110,7 @@ class PlaybackTimingTest {
         rig.burst(3)
         rig.run(200) // a reply in the window
         assertEquals(1, rig.track.opens)
-        rig.run(SCO_COOLDOWN_MS + TRACK_IDLE_MS)
+        rig.run(WARM_WINDOW_MS + TRACK_IDLE_MS)
         rig.burst(3)
         rig.run(200) // after the window: a new track again
         assertEquals(
