@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /**
  * The playback path as root B wires it, on one manual clock for the playback and audio threads: AudioPlayback with
  * decoders whose first payload byte is the level they decode to (with [holdNext], as MediaCodec may, the next decode
- * puts out nothing and the one after it both packets' audio), TrackSink with focus from a real [controller] over
+ * puts out nothing and the decode or drain after it what it held), TrackSink with focus from a real [controller] over
  * [audio] (whose grant refuses it; a loss during transmit calls [onSuspend]; the speaker route when [speakerRoute]),
  * SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test calls onScoUp), and Playout
  * writing into [track] unless it will not open ([opens]), driven on the test's thread by [run]. The writer's and the
@@ -42,6 +42,8 @@ internal class PlaybackRig(
             held = if (holdNext) pcm else ShortArray(0)
             return if (holdNext) ShortArray(0).also { holdNext = false } else pcm
         }
+
+        override fun drain() = held.also { held = ShortArray(0) }
 
         override fun close() = Unit
     }

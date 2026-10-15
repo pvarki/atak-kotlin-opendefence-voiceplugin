@@ -19,9 +19,9 @@ import kotlin.test.assertTrue
 
 /**
  * Playback without a device: decoders are fakes whose first payload byte is the PCM level they decode to (with
- * [holdNext], as MediaCodec may, the next decode puts out nothing and that decoder's next one both packets' audio;
- * with [loseNext] the next packet's audio never comes out), the playback thread is a manual scheduler, and the test
- * pulls the mix as the writer would, 10 ms at a time.
+ * [holdNext], as MediaCodec may, the next decode puts out nothing, and that decoder's next decode or drain the audio
+ * held; with [loseNext] the next packet's audio never comes out), the playback thread is a manual scheduler, and the
+ * test pulls the mix as the writer would, 10 ms at a time.
  */
 class AudioPlaybackTest {
     private val scheduler = ManualScheduler()
@@ -32,6 +32,7 @@ class AudioPlaybackTest {
     private var trackOpen = false
     private var holdNext = false
     private var loseNext = false
+    private var drainFails = false
     private val out = ShortArray(PULL_SAMPLES)
 
     private inner class FakeDecoder : OpusDecoder {
@@ -45,6 +46,11 @@ class AudioPlaybackTest {
             val pcm = held + ShortArray(FRAME_SAMPLES) { (opus[0] * 1000).toShort() }
             held = if (holdNext) pcm else ShortArray(0)
             return if (holdNext) ShortArray(0).also { holdNext = false } else pcm
+        }
+
+        override fun drain(): ShortArray {
+            check(!drainFails) { "codec error" }
+            return held.also { held = ShortArray(0) }
         }
 
         override fun close() {
@@ -418,6 +424,53 @@ class AudioPlaybackTest {
     }
 
     @Test
+    fun `a burst's last packet brings the audio its decoder still held, not the speaker's next burst`() {
+        packets(2)
+        scheduler.runUntilIdle()
+        holdNext = true
+        playback.play(1, packet(1), true) // the burst's last packet: the codec holds its audio
+        assertEquals(6, pullFor(200).count { it == 1000 }, "every frame of the burst")
+        packets(3, level = 2) // the speaker's next burst
+        assertEquals(List(6) { 2000 }, pullFor(200).filter { it != 0 }, "its own audio only")
+    }
+
+    @Test
+    fun `a terminator alone brings the audio the speaker's decoder still held, and the wait for it is no dry run`() {
+        packets(2)
+        scheduler.runUntilIdle()
+        holdNext = true
+        packets(1) // the codec holds this one's audio
+        assertEquals(List(5) { 0 } + List(4) { 1000 } + 0, pullFor(100), "the cushion's wait, two frames, then dry")
+        playback.play(1, ByteArray(0), true)
+        assertEquals(List(2) { 1000 }, pullFor(100).filter { it != 0 }, "the third frame")
+        assertEquals(CUSHION_START_MS - CUSHION_DOWN_MS, playback.cushion, "a clean burst")
+    }
+
+    @Test
+    fun `audio a decoder still held when its burst lost its terminator is dropped at the stale gap`() {
+        packets(2)
+        scheduler.runUntilIdle()
+        holdNext = true
+        packets(1) // the burst's last packet, its audio still in the codec, and the terminator never comes
+        assertEquals(4, pullFor(200).count { it == 1000 })
+        scheduler.advance(TRACK_IDLE_MS)
+        packets(3, level = 2)
+        assertEquals(List(6) { 2000 }, pullFor(200).filter { it != 0 }, "nothing of the burst before the gap")
+    }
+
+    @Test
+    fun `a drain that fails costs only the audio the decoder held`() {
+        drainFails = true
+        packets(2)
+        playback.play(1, packet(1), true) // the burst's last packet, decoded whole
+        assertEquals(6, pullFor(200).count { it == 1000 }, "every frame decoded")
+        packets(1, session = 2)
+        playback.play(2, ByteArray(0), true) // a terminator alone
+        assertEquals(2, pullFor(200).count { it == 1000 })
+        assertEquals(CUSHION_START_MS - 2 * CUSHION_DOWN_MS, playback.cushion, "both bursts ended")
+    }
+
+    @Test
     fun `after a failed sink dropped a playing speaker's audio, its next packet waits a fresh start and is no dry run`() {
         packets(3)
         scheduler.runUntilIdle()
@@ -595,6 +648,8 @@ class AudioPlaybackTest {
                             return ShortArray(FRAME_SAMPLES)
                         }
 
+                        override fun drain() = ShortArray(0)
+
                         override fun close() = Unit
                     }
                 },
@@ -627,6 +682,8 @@ class AudioPlaybackTest {
                 newDecoder = {
                     object : OpusDecoder {
                         override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { 1 }
+
+                        override fun drain() = ShortArray(0)
 
                         override fun close() = Unit
                     }

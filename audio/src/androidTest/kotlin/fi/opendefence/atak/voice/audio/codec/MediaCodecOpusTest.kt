@@ -104,6 +104,24 @@ class MediaCodecOpusTest {
     }
 
     @Test
+    fun aDrainGivesEveryPacketsAudioTheCodecStillHolds() {
+        val encoder = MediaCodecOpusEncoder()
+        val decoder = MediaCodecOpusDecoder()
+        try {
+            val packets = (0 until FRAMES).flatMap { encoder.encode(tone(it)) }
+            val decoded = packets.sumOf { decoder.decode(it).size }
+            Thread.sleep(CATCH_UP_MS) // whatever the codec still holds is ready now
+            val drained = decoder.drain().size
+            val due = packets.size * FRAME_SAMPLES - PRE_SKIP_SAMPLES // all but the decoder's pre-skip
+            assertTrue("$decoded samples decoded and $drained drained of $due", decoded + drained >= due)
+            assertEquals("a second drain finds nothing", 0, decoder.drain().size)
+        } finally {
+            encoder.close()
+            decoder.close()
+        }
+    }
+
+    @Test
     fun malformedPacketIsRefusedWithoutHarm() {
         val decoder = MediaCodecOpusDecoder()
         try {

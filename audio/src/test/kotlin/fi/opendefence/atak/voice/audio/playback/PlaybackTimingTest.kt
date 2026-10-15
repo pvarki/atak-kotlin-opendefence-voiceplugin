@@ -35,6 +35,8 @@ class PlaybackTimingTest {
         object : OpusDecoder {
             override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
 
+            override fun drain() = ShortArray(0)
+
             override fun close() = Unit
         }
 

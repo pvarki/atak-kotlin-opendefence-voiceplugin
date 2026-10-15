@@ -109,6 +109,9 @@ internal class MediaCodecOpusEncoder(
  * Raw Opus packets of any frame duration to 48 kHz mono PCM. The codec gets the stream header that MediaCodec
  * requires: csd-0 is an RFC 7845 OpusHead, csd-1 the pre-skip and csd-2 the seek pre-roll, both in nanoseconds.
  * An empty packet, or one over the binder's MAX_OPUS_BYTES, throws IllegalArgumentException and leaves the codec as it was.
+ * A decode waits up to [CODEC_WAIT_US] for the codec's first output and returns every output it has; [drain] waits up
+ * to [CODEC_WAIT_US] for the first only while a packet decoded has put out nothing yet, and then writes such packets
+ * off, so a codec that drops one costs one wait.
  */
 internal class MediaCodecOpusDecoder : OpusDecoder {
     private val codec: MediaCodec =
@@ -124,6 +127,8 @@ internal class MediaCodecOpusDecoder : OpusDecoder {
         }
     private val info = MediaCodec.BufferInfo()
     private var ptsUs = 0L
+    private var given = 0L // packets queued
+    private var taken = 0L // outputs taken
 
     override fun decode(opus: ByteArray): ShortArray {
         // Checked before an input buffer is taken: a buffer dequeued and never queued is lost to the codec for good.
@@ -135,15 +140,24 @@ internal class MediaCodecOpusDecoder : OpusDecoder {
         input.put(opus)
         codec.queueInputBuffer(index, 0, opus.size, ptsUs, 0)
         ptsUs += FRAME_US
+        given++
+        return outputs(CODEC_WAIT_US)
+    }
+
+    override fun drain(): ShortArray = outputs(if (taken < given) CODEC_WAIT_US else 0).also { given = taken }
+
+    override fun close() = codec.stopAndRelease()
+
+    /** Every output the codec has, waiting up to [firstWaitUs] for the first. */
+    private fun outputs(firstWaitUs: Long): ShortArray {
         val pcm = ArrayList<ShortArray>(1)
-        codec.drain(info, CODEC_WAIT_US) { out ->
+        codec.drain(info, firstWaitUs) { out ->
+            taken++
             val shorts = out.order(ByteOrder.nativeOrder()).asShortBuffer()
             pcm += ShortArray(shorts.remaining()).also { shorts.get(it) }
         }
         return if (pcm.size == 1) pcm[0] else pcm.flatMap { it.asList() }.toShortArray()
     }
-
-    override fun close() = codec.stopAndRelease()
 }
 
 private fun MediaCodec.startOrRelease(

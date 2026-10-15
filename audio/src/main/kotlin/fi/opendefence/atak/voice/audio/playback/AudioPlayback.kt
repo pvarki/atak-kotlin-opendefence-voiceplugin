@@ -86,7 +86,8 @@ internal const val TRIM_FADE_SAMPLES = 5 * SAMPLES_PER_MS
  * none. A terminator ends its burst also when its packet's decode puts out nothing or fails. A packet [TRACK_IDLE_MS]
  * after the speaker's previous one begins a new burst, as one whose terminator was lost would otherwise run on; the
  * burst begins with the first audio from then on, as that packet's decode may put out none, and that is when the burst
- * before it counts as played out.
+ * before it counts as played out. What a speaker's decoder still holds at its burst's terminator plays as that burst's
+ * last audio; at a stale gap it belongs to the burst before the gap, and is dropped.
  *
  * D13's trim is the backstop that catches a speaker up after a stall: one that plays and holds more than the cushion
  * and [TRIM_ABOVE_MS] drops its oldest audio down to the cushion, cross-fading the cut over [TRIM_FADE_SAMPLES]. Audio
@@ -315,12 +316,18 @@ internal class AudioPlayback(
             muted.remove(p.session)
         }
         if (p.opus.isEmpty()) {
-            // A terminator alone: the speaker's burst is over, and running dry now is no dry run.
-            speakers[p.session]?.let { synchronized(lock) { it.end() } }
-            return false
+            // A terminator alone: the speaker's burst is over, with what its decoder still held, and running dry now
+            // is no dry run.
+            val s = speakers[p.session] ?: return false
+            val tail = s.decoder?.let(::drained) ?: ShortArray(0)
+            synchronized(lock) { s.dry = false }
+            return queue(s, tail, true, t)
         }
         val speaker = speakers[p.session] ?: admit(p.session, t)
-        if (t - speaker.lastUsed >= TRACK_IDLE_MS) speaker.stale = true
+        if (t - speaker.lastUsed >= TRACK_IDLE_MS) {
+            speaker.stale = true
+            speaker.decoder?.let(::drained) // what it still held is the burst before the gap's, too late to play
+        }
         speaker.lastUsed = t
         val decoder =
             speaker.decoder ?: try {
@@ -332,7 +339,7 @@ internal class AudioPlayback(
         val decoding = System.nanoTime()
         val pcm =
             try {
-                decoder.decode(p.opus)
+                decoder.decode(p.opus).let { if (p.last) it + drained(decoder) else it }
             } catch (e: Exception) {
                 // The next packet gets a fresh decoder, until the failures within the window reach the bound.
                 speaker.decoder = null
@@ -415,6 +422,14 @@ internal class AudioPlayback(
         if (last) s.end()
         return resumed
     }
+
+    /** What [d] still holds; nothing when that fails, as the next decode then finds the codec broken. */
+    private fun drained(d: OpusDecoder): ShortArray =
+        try {
+            d.drain()
+        } catch (_: Exception) {
+            ShortArray(0)
+        }
 
     /** Records a decoder failure; true once [DECODE_FAILURES_MAX] fall within [DECODER_IDLE_MS]. */
     private fun failed(

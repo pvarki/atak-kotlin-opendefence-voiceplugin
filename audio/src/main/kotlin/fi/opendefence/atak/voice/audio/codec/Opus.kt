@@ -47,6 +47,9 @@ internal interface OpusDecoder {
      */
     fun decode(opus: ByteArray): ShortArray
 
+    /** At a burst's end: the audio the codec still holds of the packets decoded, empty when it holds none. */
+    fun drain(): ShortArray
+
     /** Releases the codec. The decoder is unusable afterwards. */
     fun close()
 }
