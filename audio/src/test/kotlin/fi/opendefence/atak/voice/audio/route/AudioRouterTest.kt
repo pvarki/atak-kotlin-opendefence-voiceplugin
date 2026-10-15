@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** When AudioRouter tells its listeners: at once, after transmit, or on BECOMING_NOISY. */
+/** When AudioRouter calls onRoute: at once, after transmit, or on BECOMING_NOISY. */
 class AudioRouterTest {
     private var outputs = listOf(Device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER))
     private var watching = 0
@@ -16,22 +16,22 @@ class AudioRouterTest {
     private val router =
         AudioRouter(
             outputs = { outputs },
+            txActive = { tx },
+            onRoute = { changes += Unit },
             watch = {
                 watching++
                 val stop: () -> Unit = { watching-- }
                 stop
             },
-        ).also { it.txActive = { tx } }
-
-    private val listener = AudioRouter.RouteListener { changes += Unit }
+        )
 
     @Test
-    fun `nothing fans out before start or after stop`() {
+    fun `nothing is routed before start or after stop`() {
         router.onDevicesChanged()
         router.onBecomingNoisy()
         assertTrue(changes.isEmpty())
-        router.start(listener)
-        router.start(listener)
+        router.start()
+        router.start()
         assertEquals(1, watching, "one set of platform callbacks")
         router.stop()
         assertEquals(0, watching)
@@ -40,8 +40,8 @@ class AudioRouterTest {
     }
 
     @Test
-    fun `a device change while idle fans out at once`() {
-        router.start(listener)
+    fun `a device change while idle is routed at once`() {
+        router.start()
         router.onDevicesChanged()
         assertEquals(1, changes.size)
         router.flushPendingRouteChange()
@@ -50,7 +50,7 @@ class AudioRouterTest {
 
     @Test
     fun `a hot-attach during transmit waits until transmit ends`() {
-        router.start(listener)
+        router.start()
         tx = true
         router.onDevicesChanged()
         router.onDevicesChanged()
@@ -64,7 +64,7 @@ class AudioRouterTest {
 
     @Test
     fun `a route going quiet re-routes at once, even during transmit, and clears the wait`() {
-        router.start(listener)
+        router.start()
         tx = true
         router.onDevicesChanged()
         router.onBecomingNoisy()

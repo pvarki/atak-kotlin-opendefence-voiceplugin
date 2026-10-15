@@ -25,34 +25,27 @@ import java.util.concurrent.Executor
  * selected that way. [outputs] lists the current output devices and [watch] starts the platform callbacks,
  * returning their stop; [preferredDevice] is safe from any thread, everything else runs on the audio thread.
  *
- * A device change fans out to the listeners at once, except while [txActive]: swapping the route under a live
- * capture glitches the stream, so the change waits for [flushPendingRouteChange] when transmit returns to idle.
+ * A device change goes to [onRoute] at once, except while [txActive]: swapping the route under a live capture
+ * glitches the stream, so the change waits for [flushPendingRouteChange] when transmit returns to idle.
  * A route going quiet (ACTION_AUDIO_BECOMING_NOISY: headphones unplugged, a headset gone) re-routes at once,
  * transmit or not, so voice never keeps playing to a device that is no longer there.
  */
 internal class AudioRouter(
     private val outputs: () -> List<Device>,
+    private val txActive: () -> Boolean,
+    private val onRoute: (AudioDeviceInfo?) -> Unit,
     private val watch: (AudioRouter) -> () -> Unit,
 ) {
-    fun interface RouteListener {
-        fun onPreferredDeviceChanged(device: AudioDeviceInfo?)
-    }
-
-    var txActive: () -> Boolean = { false }
-
-    private val listeners = LinkedHashSet<RouteListener>()
     private var pendingChange = false
     private var unwatch: (() -> Unit)? = null
 
-    fun start(listener: RouteListener) {
-        listeners += listener
+    fun start() {
         if (unwatch == null) unwatch = watch(this)
     }
 
     fun stop() {
         unwatch?.invoke()
         unwatch = null
-        listeners.clear()
         pendingChange = false
     }
 
@@ -61,20 +54,20 @@ internal class AudioRouter(
 
     /** An output device was added or removed. */
     fun onDevicesChanged() {
-        if (listeners.isEmpty()) return
+        if (unwatch == null) return
         if (txActive()) {
             pendingChange = true
             Log.i(TAG, "route change waits for transmit to end")
             return
         }
-        fanOut()
+        onRoute(preferredDevice())
     }
 
     /** The current loud route is going away. */
     fun onBecomingNoisy() {
-        if (listeners.isEmpty()) return
+        if (unwatch == null) return
         pendingChange = false
-        fanOut()
+        onRoute(preferredDevice())
     }
 
     /** Transmit is idle again: apply a change that waited. */
@@ -82,11 +75,6 @@ internal class AudioRouter(
         if (!pendingChange) return
         pendingChange = false
         onDevicesChanged()
-    }
-
-    private fun fanOut() {
-        val device = preferredDevice()
-        for (l in listeners.toList()) l.onPreferredDeviceChanged(device)
     }
 
     companion object {
@@ -123,10 +111,14 @@ internal class AudioRouter(
         fun create(
             context: Context,
             audio: Executor,
+            txActive: () -> Boolean,
+            onRoute: (AudioDeviceInfo?) -> Unit,
         ): AudioRouter {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             return AudioRouter(
                 outputs = { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { Device(it.type, it) } },
+                txActive = txActive,
+                onRoute = onRoute,
                 watch = { router ->
                     val devices =
                         object : AudioDeviceCallback() {

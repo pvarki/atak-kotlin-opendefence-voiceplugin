@@ -152,7 +152,13 @@ class VoiceService : Service() {
         }
 
         scoLink = ScoLink.create(this, audio)
-        router = AudioRouter.create(this, audio)
+        router =
+            AudioRouter.create(
+                context = this,
+                audio = audio,
+                txActive = { tx.state != TxController.State.IDLE },
+                onRoute = { device -> onPlay { sink.onRoute(device?.type) } },
+            )
         // The adapter's state, from the policy's receiver, for the PTT scanner and reader: Plant exists before
         // policy.start() runs below.
         policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime) { on -> plant.bluetooth(on) }
@@ -262,7 +268,6 @@ class VoiceService : Service() {
                     onPlay { sink.prewarm() }
                 },
             )
-        router.txActive = { tx.state != TxController.State.IDLE }
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
         val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
@@ -299,7 +304,7 @@ class VoiceService : Service() {
         binder = PlantBinder(gate, plant)
         onAudio {
             policy.start()
-            router.start(AudioRouter.RouteListener { device -> onPlay { sink.onRoute(device?.type) } })
+            router.start()
         }
         if (Timing.on) {
             // Once per service instance: the native sample rate and buffer size (frames) of the low-latency output.
