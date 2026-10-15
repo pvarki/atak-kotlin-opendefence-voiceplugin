@@ -2,7 +2,6 @@
 // Derived from TAK-XVoice app/src/test/java/com/atakmap/android/xv/audio/TxControllerColdScoWarmupTest.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
 package fi.opendefence.atak.voice.audio.tx
 
-import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,43 +17,25 @@ import kotlin.test.assertTrue
  */
 class TxControllerColdScoWarmupTest {
     @Test
-    fun `a cold SCO burst holds COLD_SCO_HOLD_MS before the permit tone`() {
-        assertEquals(COLD_SCO_HOLD_MS, TxController.primeHoldMs(coldSco = true))
+    fun `the gates keep their tuned values`() {
         assertEquals(700L, COLD_SCO_HOLD_MS, "XV's field-tuned value")
-    }
-
-    @Test
-    fun `a warm or non-SCO burst has no hold`() {
-        assertEquals(0L, TxController.primeHoldMs(coldSco = false))
-    }
-
-    @Test
-    fun `a cold burst uses the ramp-tolerant gates`() {
-        assertEquals(PRIME_COLD_MS, TxController.primeTimeoutMs(cold = true))
-        assertEquals(1_500L, PRIME_COLD_MS)
-        assertEquals(200, TxController.primeRmsFloor(cold = true))
-        assertEquals(15, TxController.primeAliveFrames(cold = true), "300 ms of non-silent 20 ms frames")
-    }
-
-    @Test
-    fun `a warm burst uses the fast gates`() {
-        assertEquals(PRIME_MS, TxController.primeTimeoutMs(cold = false))
         assertEquals(500L, PRIME_MS)
-        assertEquals(5, TxController.primeRmsFloor(cold = false))
-        assertEquals(3, TxController.primeAliveFrames(cold = false), "50 ms rounds up to three 20 ms frames")
+        assertEquals(1_500L, PRIME_COLD_MS)
+        assertEquals(5, PRIME_RMS_FLOOR)
+        assertEquals(200, PRIME_RMS_FLOOR_COLD)
+        assertEquals(3, PRIME_ALIVE_FRAMES, "50 ms rounds up to three 20 ms frames")
+        assertEquals(15, PRIME_ALIVE_COLD_FRAMES, "300 ms of non-silent 20 ms frames")
     }
 
     @Test
-    fun `warm gates are strictly faster to confirm than cold gates`() {
-        assertTrue(TxController.primeAliveFrames(cold = false) < TxController.primeAliveFrames(cold = true))
-        assertTrue(TxController.primeTimeoutMs(cold = false) < TxController.primeTimeoutMs(cold = true))
-        assertTrue(TxController.primeRmsFloor(cold = false) < TxController.primeRmsFloor(cold = true))
-    }
-
-    @Test
-    fun `the alive count covers at least PRIME_ALIVE_MS of audio`() {
-        assertTrue(TxController.primeAliveFrames(cold = false) * FRAME_MS >= PRIME_ALIVE_MS)
-        assertTrue(TxController.primeAliveFrames(cold = true) * FRAME_MS >= PRIME_ALIVE_COLD_MS)
+    fun `a cold SCO burst waits PRIME_COLD_MS for its first frame`() {
+        val rig = TxRig(sco = true)
+        rig.tx.start()
+        rig.scoUp() // priming starts as the link comes up
+        rig.scheduler.advance(PRIME_COLD_MS - 1)
+        assertEquals(TxController.State.PRIMING, rig.tx.state, "a warm burst would have timed out at PRIME_MS")
+        rig.scheduler.advance(1)
+        assertEquals(TptTone.DENY, rig.tones.single().tone, "no frame: the microphone is dead")
     }
 
     @Test
@@ -78,7 +59,7 @@ class TxControllerColdScoWarmupTest {
         rig.tx.start()
         rig.scoUp()
         rig.feed(level = 0)
-        repeat(TxController.primeAliveFrames(cold = true) - 1) { rig.feed(level = 12) }
+        repeat(PRIME_ALIVE_COLD_FRAMES - 1) { rig.feed(level = 12) }
         assertEquals(TxController.State.PRIMING, rig.tx.state, "zeros do not count, hiss is below the floor")
         rig.feed(level = 12)
         assertEquals(TxController.State.PERMIT, rig.tx.state)
@@ -91,7 +72,7 @@ class TxControllerColdScoWarmupTest {
         rig.scoUp()
         rig.tx.start()
         assertEquals(TxController.State.PRIMING, rig.tx.state)
-        repeat(TxController.primeAliveFrames(cold = false)) { rig.feed(level = 12) }
+        repeat(PRIME_ALIVE_FRAMES) { rig.feed(level = 12) }
         assertEquals(TptTone.PERMIT, rig.tones.single().tone, "no hold on a warm link")
     }
 

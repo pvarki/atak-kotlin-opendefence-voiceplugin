@@ -57,7 +57,7 @@ class TxTonesOffTest {
         val cold = TxRig(sco = true).also { it.tx.tones = false }
         assertTrue(cold.tx.start())
         cold.scoUp()
-        repeat(TxController.primeAliveFrames(cold = true) - 1) { cold.feed(level = 12) }
+        repeat(PRIME_ALIVE_COLD_FRAMES - 1) { cold.feed(level = 12) }
         assertEquals(TxController.State.PRIMING, cold.tx.state, "hiss below the cold floor")
         cold.feed(level = 12)
         cold.scheduler.advance(COLD_SCO_HOLD_MS)
@@ -69,7 +69,7 @@ class TxTonesOffTest {
         assertTrue(warm.tx.start())
         warm.feed(level = 0)
         assertEquals(TxController.State.PRIMING, warm.tx.state, "one silent frame is not enough")
-        repeat(TxController.primeAliveFrames(cold = false) - 1) { warm.feed(level = 0) }
+        repeat(PRIME_ALIVE_FRAMES - 1) { warm.feed(level = 0) }
         assertEquals(TxController.State.TALKING, warm.tx.state)
         for (r in listOf(cold, warm)) assertTrue(r.delivered.isEmpty(), "priming's frames never go out")
     }

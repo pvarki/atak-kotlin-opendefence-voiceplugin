@@ -984,7 +984,7 @@ class TxControllerStateMachineTest {
         tx.start()
         rig.feed(level = 0)
         assertEquals(TxController.State.PRIMING, tx.state)
-        repeat(TxController.primeAliveFrames(cold = false) - 2) { rig.feed(level = 0) }
+        repeat(PRIME_ALIVE_FRAMES - 2) { rig.feed(level = 0) }
         assertEquals(TxController.State.PRIMING, tx.state)
         rig.feed(level = 0)
         assertEquals(TxController.State.PERMIT, tx.state)

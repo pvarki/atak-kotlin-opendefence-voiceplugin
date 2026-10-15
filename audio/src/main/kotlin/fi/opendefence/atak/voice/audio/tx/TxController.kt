@@ -37,7 +37,7 @@ internal const val REFRACTORY_COLD_MS = 200L
 
 /**
  * The longest wait for a live microphone before the permit tone, from the capture's start; [PRIME_COLD_MS] after a
- * cold SCO set-up.
+ * cold SCO set-up, whose first frame can take most of a second.
  */
 internal const val PRIME_MS = 500L
 internal const val PRIME_COLD_MS = 1_500L
@@ -50,6 +50,10 @@ internal const val PRIME_ALIVE_MS = 50L
 
 /** A cold SCO chipset ramps up with noise-floor hiss: this much non-silent audio, or one frame at speech level. */
 internal const val PRIME_ALIVE_COLD_MS = 300L
+
+/** [PRIME_ALIVE_MS] and [PRIME_ALIVE_COLD_MS] in frames, rounded up. */
+internal const val PRIME_ALIVE_FRAMES = ((PRIME_ALIVE_MS + FRAME_MS - 1) / FRAME_MS).toInt()
+internal const val PRIME_ALIVE_COLD_FRAMES = ((PRIME_ALIVE_COLD_MS + FRAME_MS - 1) / FRAME_MS).toInt()
 
 /** Above literal zeros (a not-yet-live input) and below a quiet room's noise floor. */
 internal const val PRIME_RMS_FLOOR = 5
@@ -415,20 +419,21 @@ internal class TxController(
         primeLiveFrames = 0
         capture(burst)
         // Only now: a cold record with the platform's voice effects can take most of the timeout just to start.
-        timer = schedule(primeTimeoutMs(coldSco)) { onPrimeTimeout() }
+        timer = schedule(if (coldSco) PRIME_COLD_MS else PRIME_MS) { onPrimeTimeout() }
     }
 
     private fun primeFrame(pcm: ShortArray) {
         primeFrames++
         val level = rms(pcm)
         if (level > 0) primeLiveFrames++
-        val alive = if (coldSco) primeLiveFrames else primeFrames
+        val floor = if (coldSco) PRIME_RMS_FLOOR_COLD else PRIME_RMS_FLOOR
+        val alive = if (coldSco) primeLiveFrames >= PRIME_ALIVE_COLD_FRAMES else primeFrames >= PRIME_ALIVE_FRAMES
         val first = !tones && !holdsSco // no tone to wait for, and no SCO input to wait out
         val exit =
             when {
                 first -> 1L
-                level >= primeRmsFloor(coldSco) -> 2L
-                alive >= primeAliveFrames(coldSco) -> 3L
+                level >= floor -> 2L
+                alive -> 3L
                 else -> return
             }
         Timing.event("tx.prime b=%d exit=%d", burst.toLong(), exit)
@@ -453,11 +458,10 @@ internal class TxController(
     private fun permit() {
         cancelTimer()
         state = State.PERMIT
-        val hold = primeHoldMs(coldSco)
-        if (hold == 0L) {
-            playPermit()
+        if (coldSco) {
+            timer = schedule(COLD_SCO_HOLD_MS) { if (state == State.PERMIT) playPermit() }
         } else {
-            timer = schedule(hold) { if (state == State.PERMIT) playPermit() }
+            playPermit()
         }
     }
 
@@ -764,27 +768,7 @@ internal class TxController(
     ): ScheduledFuture<*> = scheduler.schedule(Runnable { task() }, ms, TimeUnit.MILLISECONDS)
 
     companion object {
-        /** The priming timeout: longer after a cold SCO set-up, whose first frame can take most of a second. */
-        fun primeTimeoutMs(cold: Boolean): Long = if (cold) PRIME_COLD_MS else PRIME_MS
-
-        /** The level at which one frame alone proves a live microphone. */
-        fun primeRmsFloor(cold: Boolean): Int = if (cold) PRIME_RMS_FLOOR_COLD else PRIME_RMS_FLOOR
-
-        /** Frames that prove a live microphone by count: any frames when warm, non-silent ones when cold. */
-        fun primeAliveFrames(cold: Boolean): Int {
-            val ms = if (cold) PRIME_ALIVE_COLD_MS else PRIME_ALIVE_MS
-            return ((ms + FRAME_MS - 1) / FRAME_MS).toInt()
-        }
-
-        /** The extra wait before the permit tone: only after a cold SCO set-up. */
-        fun primeHoldMs(coldSco: Boolean): Long = if (coldSco) COLD_SCO_HOLD_MS else 0L
-
         /** The root mean square of a frame's samples; 0 for an empty frame. */
-        fun rms(pcm: ShortArray): Int {
-            if (pcm.isEmpty()) return 0
-            var sum = 0.0
-            for (v in pcm) sum += v.toDouble() * v
-            return sqrt(sum / pcm.size).toInt()
-        }
+        fun rms(pcm: ShortArray): Int = if (pcm.isEmpty()) 0 else sqrt(pcm.sumOf { it.toDouble() * it } / pcm.size).toInt()
     }
 }
