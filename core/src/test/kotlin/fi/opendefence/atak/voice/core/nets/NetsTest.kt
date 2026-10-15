@@ -8,7 +8,6 @@ import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Net
 import fi.opendefence.atak.voice.core.SPEAK
 import fi.opendefence.atak.voice.core.VoiceState
-import fi.opendefence.atak.voice.core.WHISPER
 import fi.opendefence.atak.voice.core.channel
 import fi.opendefence.atak.voice.core.channelRemove
 import fi.opendefence.atak.voice.core.flush
@@ -81,7 +80,7 @@ class NetsTest {
         tree()
         apply(permissions(11, ENTER))
         val listed = synced().nets.associateBy { it.path }
-        assertEquals(Net("Units/A", enter = false, listen = false, speak = false, whisper = false, answered = false), listed["Units/A"])
+        assertEquals(Net("Units/A", enter = false, listen = false, answered = false), listed["Units/A"])
         assertTrue(listed.getValue("Units/A/Red").enter)
         assertNull(listed["Units/B"], "a closed Units branch is not listed")
         assertTrue("Missions/Red" in listed, "only Units is filtered")
@@ -96,7 +95,7 @@ class NetsTest {
         nets.blockJoin("Units/A/Red") // a ChannelFull, say
         nets.blockJoin("Teams/Red")
         val listed = synced().nets.associateBy { it.path }
-        assertEquals(Net("Units/A/Red", enter = false, listen = false, speak = false, whisper = false), listed["Units/A/Red"])
+        assertEquals(Net("Units/A/Red", enter = false, listen = false), listed["Units/A/Red"])
         assertTrue("Units/A" in listed, "its ancestor")
         assertFalse(listed.getValue("Teams/Red").enter)
         assertFalse(nets.canJoin("Units/A/Red"))
@@ -105,13 +104,13 @@ class NetsTest {
     @Test
     fun `nets are sorted by path and carry their permissions`() {
         tree()
-        apply(permissions(12, ENTER or LISTEN or SPEAK or WHISPER))
+        apply(permissions(12, ENTER or LISTEN or SPEAK))
         apply(permissions(14, LISTEN))
         val listed = synced().nets
         assertEquals(listed.map { it.path }.sorted(), listed.map { it.path })
-        assertEquals(Net("Teams/Red", enter = true, listen = true, speak = true, whisper = true), listed.single { it.path == "Teams/Red" })
+        assertEquals(Net("Teams/Red", enter = true, listen = true), listed.single { it.path == "Teams/Red" })
         val guard = listed.single { it.path == "Missions/Guard" }
-        assertEquals(Net("Missions/Guard", enter = false, listen = true, speak = false, whisper = false), guard)
+        assertEquals(Net("Missions/Guard", enter = false, listen = true), guard)
         assertTrue(nets.canJoin("Teams/Red"))
         assertTrue(nets.canListen("Missions/Guard"))
         assertFalse(nets.canJoin("Missions/Guard"))
@@ -159,7 +158,7 @@ class NetsTest {
         assertFalse(nets.canJoin("Teams/Red"))
         assertTrue(nets.canListen("Teams/Red"), "a move blocks joining only")
         val red = synced().nets.single { it.path == "Teams/Red" }
-        assertEquals(Net("Teams/Red", enter = false, listen = true, speak = true, whisper = false), red)
+        assertEquals(Net("Teams/Red", enter = false, listen = true), red)
         apply(permissions(12, ENTER or LISTEN or SPEAK))
         assertFalse(nets.canJoin("Teams/Red"), "no retry before a flush")
         assertEquals(listOf(0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15), nets.flush())
@@ -231,7 +230,7 @@ class NetsTest {
         assertFalse(nets.canListen("Missions/Red"))
         assertTrue(nets.canJoin("Missions/Red"), "a listener removal blocks listening only")
         val red = synced().nets.single { it.path == "Missions/Red" }
-        assertEquals(Net("Missions/Red", enter = true, listen = false, speak = false, whisper = false, listenBlocked = true), red)
+        assertEquals(Net("Missions/Red", enter = true, listen = false, listenBlocked = true), red)
         apply(permissions(13, ENTER or LISTEN))
         assertFalse(nets.canListen("Missions/Red"), "no retry before a flush")
         apply(user(SELF, listenRemove = listOf(12))) // not a listener of ours: nothing to block
@@ -276,16 +275,16 @@ class NetsTest {
     fun `a net shows whether it is answered and whether listening there is blocked, and a flush clears the block`() {
         tree()
         val unanswered = synced().nets.single { it.path == "Missions/Guard" }
-        assertEquals(Net("Missions/Guard", enter = false, listen = false, speak = false, whisper = false, answered = false), unanswered)
+        assertEquals(Net("Missions/Guard", enter = false, listen = false, answered = false), unanswered)
         apply(permissions(14, LISTEN))
         apply(permissions(12, 0)) // answered: no permission at all, which is not a block
         nets.blockListen("Missions/Guard") // a Listen PermissionDenied
         val listed = synced().nets.associateBy { it.path }
-        val blocked = Net("Missions/Guard", enter = false, listen = false, speak = false, whisper = false, listenBlocked = true)
+        val blocked = Net("Missions/Guard", enter = false, listen = false, listenBlocked = true)
         assertEquals(blocked, listed["Missions/Guard"])
-        assertEquals(Net("Teams/Red", enter = false, listen = false, speak = false, whisper = false), listed["Teams/Red"])
+        assertEquals(Net("Teams/Red", enter = false, listen = false), listed["Teams/Red"])
         nets.flush()
-        val stale = Net("Missions/Guard", enter = false, listen = true, speak = false, whisper = false)
+        val stale = Net("Missions/Guard", enter = false, listen = true)
         assertEquals(stale, synced().nets.single { it.path == "Missions/Guard" }, "stale, still answered, no longer blocked")
     }
 

@@ -64,8 +64,6 @@ data class Net(
     val path: String,
     val enter: Boolean,
     val listen: Boolean,
-    val speak: Boolean,
-    val whisper: Boolean,
     /** A PermissionQuery answer for the net arrived this session; until then every permission above reads false. */
     val answered: Boolean = true,
     /** Listening here is blocked until the next flush, so [listen] is false whatever the answer (plan §11.6). */

@@ -14,7 +14,7 @@ class DesiredListensTest {
         path: String,
         enter: Boolean = false,
         listen: Boolean = false,
-    ) = Net(path, enter = enter, listen = listen, speak = false, whisper = false)
+    ) = Net(path, enter = enter, listen = listen)
 
     // Every fixed net the server creates, a few unit and mission nets, and Guard without any permission.
     private val tree =

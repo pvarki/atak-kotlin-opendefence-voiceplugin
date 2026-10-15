@@ -18,7 +18,7 @@ class ListenFollowerTest {
     private fun net(
         path: String,
         open: Boolean = true,
-    ) = Net(path, enter = open, listen = open, speak = open, whisper = false)
+    ) = Net(path, enter = open, listen = open)
 
     private val tree =
         listOf(
@@ -95,7 +95,7 @@ class ListenFollowerTest {
         takeSent()
         follower.state("A", VoiceState(link = Link.BACKOFF))
         // A new session lists every net before any PermissionQuery reply: enter and listen read false.
-        val unanswered = tree.map { it.copy(enter = false, listen = false, speak = false, answered = false) }
+        val unanswered = tree.map { it.copy(enter = false, listen = false, answered = false) }
         follower.state("A", synced(unanswered))
         assertEquals(emptyList(), takeSent())
         assertEquals(setOf("Missions/Alpha", "Missions/Guard", "Teams/Red"), follower.wanted)

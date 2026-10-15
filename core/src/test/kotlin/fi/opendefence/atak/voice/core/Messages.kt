@@ -126,7 +126,6 @@ internal fun reject(
 /** Mumble permission bits (PV enforce.py at 841f2da). */
 internal const val ENTER = 0x04
 internal const val SPEAK = 0x08
-internal const val WHISPER = 0x100
 internal const val LISTEN = 0x800
 
 /** A server-to-client Opus voice packet; values below 0x4000. */

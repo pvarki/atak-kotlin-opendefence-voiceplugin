@@ -103,8 +103,8 @@ class PaneStateTest {
 
     @Test
     fun `a join shows as on its way until the answer is in, and as refused only once it is`() {
-        val guard = Net("Missions/Guard", enter = true, listen = true, speak = true, whisper = false)
-        val red = Net("Teams/Red", enter = false, listen = true, speak = true, whisper = false, answered = false)
+        val guard = Net("Missions/Guard", enter = true, listen = true)
+        val red = Net("Teams/Red", enter = false, listen = true, answered = false)
         val voice = synced.copy(currentPath = "Missions/Guard", nets = listOf(guard, red))
         assertEquals(null, joinOf(voice, null))
         assertEquals(null, joinOf(voice, "Missions/Guard"), "in the net already")

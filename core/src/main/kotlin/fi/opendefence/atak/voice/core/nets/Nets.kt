@@ -209,7 +209,7 @@ internal class Nets {
                 .map { (id, path) ->
                     val enter = path !in joinBlocked && has(id, ENTER)
                     val blocked = path in listenBlocked
-                    Net(path, enter, !blocked && has(id, LISTEN), has(id, SPEAK), has(id, WHISPER), id in permissions, blocked)
+                    Net(path, enter, !blocked && has(id, LISTEN), id in permissions, blocked)
                 }.sortedBy { it.path }
         val members =
             users.values
@@ -238,7 +238,6 @@ internal class Nets {
         // Mumble's permission bits, as the agent writes them (PV enforce.py at 841f2da).
         const val ENTER = 0x04
         const val SPEAK = 0x08
-        const val WHISPER = 0x100
         const val LISTEN = 0x800
     }
 }

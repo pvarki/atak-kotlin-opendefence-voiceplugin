@@ -15,7 +15,7 @@ class NetRowTest {
         listen: Boolean = enter,
         answered: Boolean = true,
         listenBlocked: Boolean = false,
-    ) = Net(path, enter, listen, speak = enter, whisper = false, answered = answered, listenBlocked = listenBlocked)
+    ) = Net(path, enter, listen, answered = answered, listenBlocked = listenBlocked)
 
     @Test
     fun `a container shows only above a net that shows, and a net only for context above one`() {
