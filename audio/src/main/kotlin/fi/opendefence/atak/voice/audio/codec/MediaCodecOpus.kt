@@ -77,32 +77,18 @@ internal class MediaCodecOpusEncoder(
         codec.queueInputBuffer(index, 0, pcm.size * Short.SIZE_BYTES, ptsUs, 0)
         ptsUs += FRAME_US
         frames++
-        return output { packets >= frames }
+        val out = ArrayList<ByteArray>(1)
+        val deadline = System.nanoTime() + outputWaitUs * 1_000
+        codec.takeOutputs(info, { if (packets >= frames) 0L else ((deadline - System.nanoTime()) / 1_000).coerceAtLeast(0) }) {
+            packets++
+            out += it.toByteArray()
+        }
+        return out
     }
 
     override fun finish(): List<ByteArray> = if (frames == 0L) emptyList() else encode(ShortArray(FRAME_SAMPLES))
 
     override fun close() = codec.stopAndRelease()
-
-    /** Every packet the codec has, oldest first, once [done] or once [outputWaitUs] has passed. */
-    private inline fun output(done: () -> Boolean): List<ByteArray> {
-        val out = ArrayList<ByteArray>(1)
-        val deadline = System.nanoTime() + outputWaitUs * 1_000
-        while (true) {
-            val waitUs = if (done()) 0L else ((deadline - System.nanoTime()) / 1_000).coerceAtLeast(0)
-            val index = codec.dequeueOutputBuffer(info, waitUs)
-            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return out
-            if (index < 0) continue // the output format changed: nothing to read yet
-            try {
-                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
-                    packets++
-                    out += codec.outputAt(index, info).toByteArray()
-                }
-            } finally {
-                codec.releaseOutputBuffer(index, false)
-            }
-        }
-    }
 }
 
 /**
@@ -151,7 +137,7 @@ internal class MediaCodecOpusDecoder : OpusDecoder {
     /** Every output the codec has, waiting up to [firstWaitUs] for the first. */
     private fun outputs(firstWaitUs: Long): ShortArray {
         val pcm = ArrayList<ShortArray>(1)
-        codec.drain(info, firstWaitUs) { out ->
+        codec.takeOutputs(info, { first -> if (first) firstWaitUs else 0L }) { out ->
             taken++
             val shorts = out.order(ByteOrder.nativeOrder()).asShortBuffer()
             pcm += ShortArray(shorts.remaining()).also { shorts.get(it) }
@@ -176,18 +162,21 @@ private fun MediaCodec.startOrRelease(
     }
 }
 
-/** Hands every non-configuration output buffer to [take], waiting up to [firstWaitUs] for the first one only. */
-private inline fun MediaCodec.drain(
+/**
+ * Hands every non-configuration output buffer to [take], oldest first, until a wait of [waitUs] brings none. [waitUs]
+ * is asked before each wait, with first true until a buffer has come.
+ */
+private inline fun MediaCodec.takeOutputs(
     info: MediaCodec.BufferInfo,
-    firstWaitUs: Long,
+    waitUs: (first: Boolean) -> Long,
     take: (ByteBuffer) -> Unit,
 ) {
-    var waitUs = firstWaitUs
+    var first = true
     while (true) {
-        val index = dequeueOutputBuffer(info, waitUs)
+        val index = dequeueOutputBuffer(info, waitUs(first))
         if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return
         if (index < 0) continue // the output format changed: nothing to read yet
-        waitUs = 0
+        first = false
         try {
             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) take(outputAt(index, info))
         } finally {
