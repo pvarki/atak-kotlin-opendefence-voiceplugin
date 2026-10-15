@@ -242,18 +242,18 @@ internal class TrackSink(
     }
 
     /**
-     * The router's preferred output changed to a device of [type] (null: none). A warm track goes. A track built for
-     * SCO goes when the output leaves Bluetooth, and so does one left on the other internal device when the output
-     * flips between speaker and earpiece: audio the mix still holds then starts a track on the new route. A track over
-     * SCO is otherwise left to the communication device, never retargeted (an A2DP output is suspended while SCO
-     * runs); any other track is.
+     * The router's preferred output changed to a device of [type] (null: none). A warm track goes. Whatever holds SCO
+     * (a track over it, the wait for it, the hold after a burst) goes when the output leaves Bluetooth, and so does a
+     * track left on the other internal device when the output flips between speaker and earpiece: audio the mix still
+     * holds then starts a track on the new route. A track over SCO is otherwise left to the communication device, never
+     * retargeted (an A2DP output is suspended while SCO runs); any other track is.
      */
     fun onRoute(type: Int?) {
         val offBluetooth = type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO && type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         val internal = type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         when {
             state == State.WARM -> teardown()
-            offBluetooth && (state == State.SCO_HOT || (state == State.ACTIVE && trackOverSco)) -> rebuild()
+            offBluetooth && holdingSco -> rebuild()
             internal && state == State.ACTIVE && !trackOverSco && routedType() != type -> rebuild()
             state == State.ACTIVE && !trackOverSco -> retarget()
         }

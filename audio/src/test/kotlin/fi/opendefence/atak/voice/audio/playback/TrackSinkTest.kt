@@ -479,6 +479,22 @@ class TrackSinkTest {
     }
 
     @Test
+    fun `leaving Bluetooth during the wait for SCO starts the burst on the new route`() {
+        hfpOnly = true
+        audio()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.PENDING_SCO, sink.state)
+        hfpOnly = false // the HFP-only headset went
+        sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        assertEquals(listOf("focus", "sco", "unsco", "unfocus", "focus", "prepare", "open"), events)
+        assertEquals(listOf("false 0"), opened)
+        clock.advance(SCO_PENDING_MAX_MS)
+        assertEquals(TrackSink.State.ACTIVE, sink.state, "the SCO deadline went with the wait")
+    }
+
+    @Test
     fun `a track over SCO is never retargeted, A2DP included`() {
         hfpOnly = true
         audio()

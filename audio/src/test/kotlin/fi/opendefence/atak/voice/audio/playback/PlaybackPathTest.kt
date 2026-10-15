@@ -180,6 +180,21 @@ class PlaybackPathTest {
     }
 
     @Test
+    fun `a reply that waits for SCO when the headset goes plays whole on the new route`() {
+        val rig = PlaybackRig()
+        rig.hfpOnly = true
+        rig.scoAnswers = false
+        rig.burst(100)
+        rig.later(500) {
+            rig.hfpOnly = false // the HFP-only headset went
+            rig.sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        }
+        rig.run(4_000)
+        assertEquals(100 * FRAME_SAMPLES, rig.track.voice)
+        assertEquals(listOf("focus", "sco", "unsco", "unfocus", "focus", "open", "unfocus"), rig.events)
+    }
+
+    @Test
     fun `a burst on a link transmit holds and a warm SCO reply never underrun, at any mixer phase or SCO rate`() {
         // 962: AudioFlinger's period for a 48 kHz track on a resampling 16 or 8 kHz SCO output.
         for (period in listOf(FRAME_SAMPLES, FRAME_SAMPLES + 2)) {
