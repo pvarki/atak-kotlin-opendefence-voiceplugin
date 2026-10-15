@@ -48,9 +48,7 @@ internal class Nets {
     /**
      * Applies one server message and returns the channels to query: every channel after a flush, the id of a
      * channel a ChannelState names for the first time, and none otherwise. [self] is our session, or 0 before
-     * ServerSync. A move of [self] that someone else made (the agent, an admin) blocks joining the net it left,
-     * and a listener of [self] that someone else removed blocks listening there. A flush runs [flush] first, so
-     * the answer the flush itself carries counts as fresh.
+     * ServerSync. A flush runs [flush] first, so the answer the flush itself carries counts as fresh.
      */
     fun apply(
         body: MessageLite,
@@ -193,9 +191,7 @@ internal class Nets {
      * [s] with the tree filled in: our net, the nets we listen to, who is in each net, the nets sorted by path, and
      * `canSpeak` (SYNCED, in a net, Speak there, and not server-muted or deafened). A `Units/` net is listed only if
      * it, or a net below it, has the Enter permission, so ancestors stay for context, as in the browser (PV
-     * `mumble/ui/src/voice/nets.ts`). A blocked net stays listed, with `enter` false while joining there is blocked
-     * and `listen` false and `listenBlocked` true while listening there is. A net with no answer yet this session, as
-     * every net is right after ServerSync, has `answered` false.
+     * `mumble/ui/src/voice/nets.ts`).
      */
     fun into(
         s: VoiceState,

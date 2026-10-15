@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
  * client joins the net and adds each listener once it may, one at a time, and removes every listener nobody wants.
  * Murmur drops some requests without a word (its rate limit, a vanished channel), so an unanswered one is sent
  * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
- * inside Murmur's default bucket. After [disconnect] returns, no callback runs.
+ * inside Murmur's default bucket.
  *
  * [timing] turns on the M2 measurement lines ([logTiming]): each voice packet written and read. Debug builds only.
  */
@@ -58,8 +58,10 @@ class VoiceClient(
     @Volatile
     private var silenced = false
 
-    // Everything below is owned by the core thread.
+    // True on the core thread while a task runs; disconnect() reads it on any thread.
     private val inTask = ThreadLocal.withInitial { false }
+
+    // Everything below is owned by the core thread.
     private var gen = 0
     private var closed = false
     private var link = Link.CLOSED
@@ -125,11 +127,8 @@ class VoiceClient(
     }
 
     /**
-     * Adds [path] to the wanted listens, or takes it out. A listener is added once [path] allows Listen, one add at
-     * a time. One nobody wants, on any channel (the root and the containers too), is removed without waiting for a
-     * permission, in our next UserState that carries no join (a due join goes first, alone): at most one per
-     * [SELF_STATE_GAP_MS], and only while SYNCED. A path the server refused, or whose listener the server's agent
-     * removed, waits for the next flush.
+     * Adds [path] to the wanted listens, or takes it out; a wanted listener is added whenever it may be, and one
+     * nobody wants is removed.
      */
     fun listen(
         path: String,
@@ -290,9 +289,8 @@ class VoiceClient(
         publishNow()
     }
 
-    // A refused join or a full net blocks joining its path until a flush, and a refused listen or a listener
-    // limit blocks listening there; the request itself is kept. A denial without a channel names the request in
-    // flight: one join, or one add.
+    // The wanted net and listens are kept. A denial without a channel names the request in flight: one join, or
+    // one add.
     private fun denied(d: Mumble.PermissionDenied) {
         val type = d.type
         val permission = type == Mumble.PermissionDenied.DenyType.Permission
