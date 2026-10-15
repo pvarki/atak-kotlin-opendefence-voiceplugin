@@ -189,7 +189,7 @@ class RefusalsTest {
         assertEquals(max, cut.length)
         assertTrue(cut.endsWith("…"))
         val escapes = Refusals.clean("\u0007".repeat(max))
-        assertTrue(escapes.length <= max, "${escapes.length}")
+        assertEquals("\\u0007".repeat(33) + "…", escapes, "the 34th escape would pass $max: left out whole")
         val pairs = Refusals.clean("aa" + "\uD83D\uDCE1".repeat(max))
         assertTrue(pairs.length <= max)
         assertFalse(Character.isHighSurrogate(pairs[pairs.length - 2]), "split a surrogate pair")

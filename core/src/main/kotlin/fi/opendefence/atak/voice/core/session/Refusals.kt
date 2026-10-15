@@ -95,19 +95,18 @@ internal object Refusals {
      */
     fun clean(text: String): String {
         val out = StringBuilder()
+        var kept = 0 // the length before the last code point, whose escape may be the one that overflows
         var i = 0
-        while (i < text.length) {
+        while (i < text.length && out.length <= SERVER_TEXT_MAX) {
+            kept = out.length
             val cp = text.codePointAt(i)
-            val piece = if (unsafe(cp)) "\\u%04x".format(Locale.ROOT, cp) else String(Character.toChars(cp))
-            if (out.length + piece.length > SERVER_TEXT_MAX) {
-                while (out.length > SERVER_TEXT_MAX - 1) out.setLength(out.length - 1)
-                if (out.isNotEmpty() && Character.isHighSurrogate(out[out.length - 1])) out.setLength(out.length - 1)
-                return out.append('…').toString()
-            }
-            out.append(piece)
+            if (unsafe(cp)) out.append("\\u%04x".format(Locale.ROOT, cp)) else out.appendCodePoint(cp)
             i += Character.charCount(cp)
         }
-        return out.toString()
+        if (out.length <= SERVER_TEXT_MAX) return out.toString()
+        val cut = minOf(kept, SERVER_TEXT_MAX - 1) // drop an overflowing escape whole; keep a place for the ellipsis
+        out.setLength(if (Character.isHighSurrogate(out[cut - 1])) cut - 1 else cut) // never half a pair
+        return out.append('…').toString()
     }
 
     private fun unsafe(cp: Int): Boolean =
