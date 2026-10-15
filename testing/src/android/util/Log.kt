@@ -10,12 +10,17 @@ package android.util
 object Log {
     val lines: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 
+    /** Called with each line once it is in [lines], on the thread that logs it: a test's way in between two steps. */
+    @Volatile var onLine: (String) -> Unit = {}
+
     private fun add(
         level: String,
         tag: String?,
         msg: String?,
     ): Int {
-        lines += "$level/$tag: $msg"
+        val line = "$level/$tag: $msg"
+        lines += line
+        onLine(line)
         return 0
     }
 

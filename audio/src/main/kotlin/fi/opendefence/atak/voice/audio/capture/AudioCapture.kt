@@ -24,6 +24,7 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val THREAD = "odvoice-capture"
 
@@ -41,8 +42,8 @@ private const val NO_DEVICE = -1
 
 /**
  * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on
- * the capture thread; [burst] and [running] are written by the audio thread, and [reportSilenced] is called on the
- * main thread.
+ * the capture thread; [burst] and [running] are written by the audio thread, [running] also by [fault], and
+ * [reportSilenced] is called on the main thread.
  */
 internal class CaptureLoop(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
@@ -51,7 +52,7 @@ internal class CaptureLoop(
 ) {
     @Volatile var burst = 0
 
-    @Volatile var running = false
+    val running = AtomicBoolean(false)
 
     /** The platform's last word on whether it silences this capture. */
     @Volatile var silenced = false
@@ -64,7 +65,7 @@ internal class CaptureLoop(
      * while the loop runs.
      */
     fun reportSilenced(s: Boolean) {
-        if (!running || s == silenced) return
+        if (!running.get() || s == silenced) return
         silenced = s
         onSilenced(burst, s)
     }
@@ -81,9 +82,18 @@ internal class CaptureLoop(
     }
 
     /**
+     * Ends the loop and reports [code] only when this call ends it: after a stop(), or a fault already reported, it
+     * does nothing, so a stop() that lands between a failed read and this call is no fault.
+     */
+    fun fault(code: Int) {
+        if (running.compareAndSet(true, false)) onFault(code)
+    }
+
+    /**
      * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for. A failed read, or a
      * requested restart, calls [reopen] in place, at most [MAX_INPLACE_RESTARTS] times; [reopen] reports its own
-     * failure. Returns true when the loop gave up on its own, with [running] cleared and the fault reported.
+     * failure, and the loop reports its own through [fault]. Returns true when the loop gave up on its own, with
+     * [running] cleared.
      */
     fun pump(
         read: (ShortArray) -> Int,
@@ -92,7 +102,7 @@ internal class CaptureLoop(
         frames = 0
         restartRequested = false
         var restarts = 0
-        while (running) {
+        while (running.get()) {
             val frame = ShortArray(FRAME_SAMPLES) // a short read leaves the rest silent
             val n =
                 try {
@@ -101,7 +111,7 @@ internal class CaptureLoop(
                     Log.w(TAG, "capture read failed", e)
                     -1
                 }
-            if (!running) break
+            if (!running.get()) break
             if (n > 0 && !restartRequested) {
                 frames++
                 onFrame(burst, frame)
@@ -110,12 +120,11 @@ internal class CaptureLoop(
             restartRequested = false
             if (restarts++ == MAX_INPLACE_RESTARTS) {
                 Log.e(TAG, "capture input keeps failing after $MAX_INPLACE_RESTARTS restarts")
-                running = false
-                onFault(FAULT_CAPTURE)
+                fault(FAULT_CAPTURE)
                 return true
             }
             if (!reopen()) {
-                running = false
+                running.set(false)
                 return true
             }
         }
@@ -159,7 +168,7 @@ internal class AudioCapture(
         val routing =
             object : AudioRouting.OnRoutingChangedListener {
                 override fun onRoutingChanged(router: AudioRouting) {
-                    if (!loop.running) return
+                    if (!loop.running.get()) return
                     val id = router.routedDevice?.id ?: NO_DEVICE
                     if (id == routedId) return
                     val firstSettle = !routeResolved && routedId == NO_DEVICE && id != NO_DEVICE
@@ -183,7 +192,7 @@ internal class AudioCapture(
         val stallCheck =
             object : Runnable {
                 override fun run() {
-                    if (!loop.running) return
+                    if (!loop.running.get()) return
                     val frames = loop.frames
                     if (frames == stallFrames) {
                         if (++stallStrikes >= STALL_STRIKES) {
@@ -248,14 +257,14 @@ internal class AudioCapture(
      */
     fun start(burst: Int) {
         run?.loop?.let {
-            if (it.running) {
+            if (it.running.get()) {
                 it.burst = burst
                 return
             }
         }
         val r = Run()
         r.loop.burst = burst
-        r.loop.running = true
+        r.loop.running.set(true)
         val record = open(r) ?: return
         r.record = record
         run = r
@@ -273,7 +282,7 @@ internal class AudioCapture(
     fun stop() {
         val r = run ?: return
         run = null
-        r.loop.running = false
+        r.loop.running.set(false)
         teardown(r)
     }
 
@@ -303,13 +312,13 @@ internal class AudioCapture(
     }
 
     /**
-     * Faults are reported only while [r] still runs: a stop() racing a restart is no fault. The permission is
-     * checked first: without it build() throws UnsupportedOperationException, the same as for a refused format.
+     * The permission is checked first: without it build() throws UnsupportedOperationException, the same as for a
+     * refused format.
      */
     private fun open(r: Run): AudioRecord? {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "microphone refused: no RECORD_AUDIO")
-            fault(r, FAULT_MIC_PERMISSION)
+            r.loop.fault(FAULT_MIC_PERMISSION)
             return null
         }
         val building = System.nanoTime()
@@ -329,14 +338,14 @@ internal class AudioCapture(
                     .build()
             } catch (e: UnsupportedOperationException) {
                 Log.e(TAG, "AudioRecord refused the format", e)
-                fault(r, FAULT_CAPTURE)
+                r.loop.fault(FAULT_CAPTURE)
                 return null
             }
         Timing.event("tx.rec.build b=%d dur=%d", r.loop.burst.toLong(), System.nanoTime() - building)
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             Log.e(TAG, "AudioRecord did not initialise (state=${record.state})")
             record.release()
-            fault(r, FAULT_CAPTURE)
+            r.loop.fault(FAULT_CAPTURE)
             return null
         }
         preferScoInput(record)
@@ -359,7 +368,7 @@ internal class AudioCapture(
             record.startRecording()
         } catch (e: IllegalStateException) {
             Log.e(TAG, "AudioRecord did not start", e)
-            fault(r, FAULT_CAPTURE)
+            r.loop.fault(FAULT_CAPTURE)
             return false
         }
         Timing.event("tx.rec.start b=%d dur=%d", r.loop.burst.toLong(), System.nanoTime() - starting)
@@ -374,23 +383,14 @@ internal class AudioCapture(
         return true
     }
 
-    private fun fault(
-        r: Run,
-        code: Int,
-    ) {
-        if (!r.loop.running) return
-        r.loop.running = false
-        onFault(code)
-    }
-
     /** On the capture thread: releases the dead record and opens a fresh one. A stop() can land at any step. */
     private fun reopen(r: Run): Boolean {
         teardown(r)
         SystemClock.sleep(RESTART_SETTLE_MS)
-        if (!r.loop.running) return false
+        if (!r.loop.running.get()) return false
         val fresh = open(r) ?: return false
         r.record = fresh
-        if (!begin(r, fresh) || !r.loop.running) {
+        if (!begin(r, fresh) || !r.loop.running.get()) {
             // A failed start, or a stop() that cleared the run while the fresh record started: release it here.
             teardown(r)
             return false

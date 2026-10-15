@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.capture
 
+import android.util.Log
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
 import kotlin.test.Test
@@ -18,29 +19,43 @@ class CaptureLoopTest {
 
     @Test
     fun `a read that throws reaches onFault once the restarts are spent`() {
-        loop.running = true
+        loop.running.set(true)
         var reopens = 0
         val gaveUp = loop.pump(read = { error("the input died") }, reopen = { reopens++ < MAX_INPLACE_RESTARTS })
         assertTrue(gaveUp)
         assertEquals(listOf(FAULT_CAPTURE), faults)
         assertEquals(MAX_INPLACE_RESTARTS, reopens)
-        assertFalse(loop.running)
+        assertFalse(loop.running.get())
         assertTrue(frames.isEmpty())
     }
 
     @Test
+    fun `a stop that lands after the last failed read, before its fault, wins`() {
+        loop.running.set(true)
+        // stop() from the audio thread once the loop has seen it running: the give-up's log line comes in between.
+        Log.onLine = { if ("keeps failing" in it) loop.running.set(false) }
+        try {
+            assertTrue(loop.pump(read = { -1 }, reopen = { true }))
+        } finally {
+            Log.onLine = {}
+        }
+        assertTrue(faults.isEmpty(), "a stopped capture reports no fault")
+        assertFalse(loop.running.get())
+    }
+
+    @Test
     fun `a failed reopen ends the loop without a second fault`() {
-        loop.running = true
+        loop.running.set(true)
         // The reopen reports its own fault (no permission, no device), so the loop adds none.
         val gaveUp = loop.pump(read = { -1 }, reopen = { false })
         assertTrue(gaveUp)
         assertTrue(faults.isEmpty())
-        assertFalse(loop.running)
+        assertFalse(loop.running.get())
     }
 
     @Test
     fun `frames carry the burst they were read for, and a short read is padded with silence`() {
-        loop.running = true
+        loop.running.set(true)
         loop.burst = 7
         var reads = 0
         loop.pump(
@@ -58,7 +73,7 @@ class CaptureLoopTest {
                     }
 
                     else -> {
-                        loop.running = false // stop() from the audio thread
+                        loop.running.set(false) // stop() from the audio thread
                         FRAME_SAMPLES
                     }
                 }
@@ -75,7 +90,7 @@ class CaptureLoopTest {
 
     @Test
     fun `a requested restart reopens in place and capture goes on`() {
-        loop.running = true
+        loop.running.set(true)
         var reads = 0
         var reopens = 0
         val gaveUp =
@@ -83,7 +98,7 @@ class CaptureLoopTest {
                 read = {
                     reads++
                     if (reads == 1) loop.requestRestart() // the route changed under a read
-                    if (reads == 4) loop.running = false
+                    if (reads == 4) loop.running.set(false)
                     FRAME_SAMPLES
                 },
                 reopen = {
@@ -99,7 +114,7 @@ class CaptureLoopTest {
 
     @Test
     fun `each change of the platform's silencing is reported once, for the burst frames carry`() {
-        loop.running = true
+        loop.running.set(true)
         loop.burst = 3
         loop.reportSilenced(false)
         assertTrue(silencing.isEmpty(), "not silenced is where a capture starts")
