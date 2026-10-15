@@ -282,15 +282,7 @@ class VoiceService : Service() {
                 foreignStart = { foreignStarts.hit()?.let { auditMark.write("foreign_start_ignored", it) } },
                 linkToDeath = ::linkToDeath,
                 alive = { it.asBinder().isBinderAlive },
-                releaseAudio = {
-                    controller.returnToIdle()
-                    playbackSco.request(false) // with transmit's abort, every SCO holder lets go at once
-                    playback.clear()
-                    onPlay {
-                        sink.teardown() // behind the clear, so no queued audio reopens the track
-                        playout.end()
-                    }
-                },
+                releaseAudio = ::releaseAudio,
                 scan = { on -> if (on) scanner.start() else scanner.stop() },
                 openPtt = { address, id ->
                     BitmaskGattPttReader(
@@ -364,17 +356,25 @@ class VoiceService : Service() {
             router.stop()
             policy.stop()
             scoLink.forceStop()
-            controller.returnToIdle()
+            releaseAudio()
             onPlay {
-                playback.clear()
-                sink.teardown()
-                playout.end()
                 track.close()
                 playThread.quitSafely()
             }
         }
         audio.shutdown() // runs what is queued, then takes nothing more
         super.onDestroy()
+    }
+
+    /** On odvoice-audio, at an attach's end and in onDestroy: focus, playback's SCO hold, its audio and track go. */
+    private fun releaseAudio() {
+        controller.returnToIdle()
+        playbackSco.request(false) // with transmit's abort, every SCO holder lets go at once
+        playback.clear()
+        onPlay {
+            sink.teardown() // behind the clear, so no queued audio reopens the track
+            playout.end()
+        }
     }
 
     /**
