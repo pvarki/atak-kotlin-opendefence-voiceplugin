@@ -7,7 +7,6 @@ import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.OpusEncoder
-import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.focus.AudioController
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
@@ -91,8 +90,8 @@ internal const val ENCODE_FAILURES_MAX = 3
 private val EMPTY = ByteArray(0)
 private val NO_PCM = ShortArray(0)
 
-/** [TAIL_MS] of samples. */
-private const val TAIL_SAMPLES = (SAMPLE_RATE_HZ * TAIL_MS / 1000).toInt()
+/** [TAIL_MS] in frames. */
+private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
 
 /**
  * The transmit state machine (plan §11.4, "Audio PTT and TX"), on the audio thread (odvoice-audio), which
@@ -195,8 +194,7 @@ internal class TxController(
     private var refractoryWarm: ScheduledFuture<*>? = null
     private var refractoryCold: ScheduledFuture<*>? = null
     private var toneSeq = 0
-    private var pendingToneId = 0 // the request whose completion is awaited; 0 for none
-    private var pendingTone: TptTone? = null
+    private var pendingTone: TptTone? = null // the tone whose completion is awaited; its id is toneSeq
     private var cancelTone: (() -> Unit)? = null
     private var denyWaitsForSco = false
     private var encoder: OpusEncoder? = null // this burst's
@@ -208,8 +206,7 @@ internal class TxController(
     private var captured = 0L // frames of this burst so far, for the timing line
     private val held = ArrayDeque<ShortArray>()
     private val heldIndex = ArrayDeque<Long>() // with timing only, as it boxes: each held frame's capture index
-    private var heldSamples = 0
-    private var tailSamples = 0 // TAIL_SAMPLES on a burst the BLE button began, 0 otherwise
+    private var tailFrames = 0 // TAIL_FRAMES on a burst the BLE button began, 0 otherwise
     private var primeFrames = 0
     private var primeLiveFrames = 0
 
@@ -233,7 +230,7 @@ internal class TxController(
         }
         burst++
         captured = 0L
-        tailSamples = if (input == INPUT_GATT) TAIL_SAMPLES else 0
+        tailFrames = if (input == INPUT_GATT) TAIL_FRAMES else 0
         if (Timing.on) Timing.event("tx.start b=%d warm=%d screen=%d", burst.toLong(), if (audio.warm) 1 else 0, if (screenOn()) 1 else 0)
         if (!foreground) ensureForeground()
         if (!canTalk || !foreground) {
@@ -377,7 +374,7 @@ internal class TxController(
         queuedMs: Long,
         played: Boolean,
     ) {
-        if (pendingToneId == 0 || id != pendingToneId) return
+        if (pendingTone == null || id != toneSeq) return
         if (!played && pendingTone == TptTone.PERMIT) {
             Log.w(TAG, "the permit tone reached no playing track")
             abort(withTone = true) // never on the air without a permit tone that was played
@@ -396,7 +393,7 @@ internal class TxController(
     /** The tone requested as [id] never completed: it was replaced or dropped. */
     private fun onToneLost(id: Int) {
         timer = null
-        if (id != pendingToneId) return
+        if (pendingTone == null || id != toneSeq) return
         Log.w(TAG, "no completion for the $pendingTone tone")
         onToneDone(id, queuedMs = 0, played = false)
     }
@@ -519,11 +516,8 @@ internal class TxController(
         if (!gateOpen) return // a tone may still be heard
         held.addLast(pcm)
         if (timed) heldIndex.addLast(captured - 1)
-        heldSamples += pcm.size
-        while (heldSamples > tailSamples) {
-            val oldest = held.removeFirst()
-            heldSamples -= oldest.size
-            deliver(oldest, last = false, if (timed) heldIndex.removeFirst() else -1)
+        while (held.size > tailFrames) {
+            deliver(held.removeFirst(), last = false, if (timed) heldIndex.removeFirst() else -1)
         }
     }
 
@@ -629,7 +623,6 @@ internal class TxController(
     private fun playTone(t: TptTone) {
         cancelTimer()
         val id = ++toneSeq
-        pendingToneId = id
         pendingTone = t
         cancelTone = tone(t, id)
         timer = schedule(TptToneGenerator.durationMs(t) * 2 + TONE_DONE_SLACK_MS) { onToneLost(id) }
@@ -642,7 +635,6 @@ internal class TxController(
 
     /** Forgets the pending tone without cancelling it: a deny tone always plays out (REV 7). */
     private fun clearPendingTone() {
-        pendingToneId = 0
         pendingTone = null
         cancelTone = null
     }
@@ -722,7 +714,6 @@ internal class TxController(
     private fun dropHeld() {
         held.clear()
         heldIndex.clear()
-        heldSamples = 0
     }
 
     /** The burst's encoder ends with it, and the next burst's is built. */
