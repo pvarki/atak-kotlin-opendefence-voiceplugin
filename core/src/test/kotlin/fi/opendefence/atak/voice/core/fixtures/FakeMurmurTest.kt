@@ -33,12 +33,9 @@ class FakeMurmurTest {
 
     private fun connect(): SSLSocket {
         val raw = Socket().apply { connect(InetSocketAddress(InetAddress.getLoopbackAddress(), murmur.port), 2_000) }
+        raw.soTimeout = 2_000
         val factory = Tls.socketFactory(Dial(ca.client("Alpha"), setOf(ca.cert), "Alpha---a3f8b2VS1"))
-        return (factory.createSocket(raw, "voice.test", murmur.port, true) as SSLSocket).apply {
-            soTimeout = 2_000
-            Tls.harden(this, "voice.test")
-            startHandshake()
-        }
+        return Tls.secure(factory, raw, "voice.test", murmur.port)
     }
 
     private fun readFrame(): Pair<Int, ByteArray> = input.readUnsignedShort() to ByteArray(input.readInt()).also { input.readFully(it) }

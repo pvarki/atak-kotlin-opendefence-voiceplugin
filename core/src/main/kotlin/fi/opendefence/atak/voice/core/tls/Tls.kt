@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.core.tls
 
 import fi.opendefence.atak.voice.core.Audit
 import fi.opendefence.atak.voice.core.log
+import java.net.Socket
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -20,7 +21,8 @@ import javax.net.ssl.TrustManagerFactory
 /**
  * The one place the voice link's TLS is built (crown jewel J3, plan §4.3). Platform JSSE only: PKIX over
  * exactly the anchors of a [Dial], never the system anchors, the platform defaults or a hand-written trust
- * manager. Every socket is [harden]ed before its handshake and checked with [requireTls13] after it.
+ * manager. Every connection goes through [secure]: [harden]ed before its handshake and checked with
+ * [requireTls13] after it.
  */
 internal object Tls {
     // An in-memory store type that exists on the JVM and on Android; KeyStore.getDefaultType() is BKS there.
@@ -41,6 +43,20 @@ internal object Tls {
         val context = SSLContext.getInstance("TLS")
         context.init(keyManagers(d.key), trustManagers(d.anchors), null)
         return context.socketFactory
+    }
+
+    /** Layers TLS over the connected [socket] and completes the handshake. Closing the result closes [socket]. */
+    fun secure(
+        factory: SSLSocketFactory,
+        socket: Socket,
+        host: String,
+        port: Int,
+    ): SSLSocket {
+        val tls = factory.createSocket(socket, host, port, true) as SSLSocket
+        harden(tls, host)
+        tls.startHandshake()
+        requireTls13(tls)
+        return tls
     }
 
     /**

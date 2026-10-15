@@ -52,9 +52,9 @@ internal sealed class Event {
 
 /**
  * One connection to Murmur (plan §11.2, §11.3). Its own `odvoice-session` thread creates the socket unconnected,
- * publishes it, connects within [CONNECT_TIMEOUT_MS], runs the TLS handshake through [Tls], posts [Event.Secured]
- * and reads frames until the link ends. A single read timeout detects a dead link: the client pings every [PING_MS],
- * so a live Murmur always answers within [READ_TIMEOUT_MS]. There is no stale-link watchdog.
+ * publishes it, connects within [CONNECT_TIMEOUT_MS], runs the TLS handshake through [Tls.secure], posts
+ * [Event.Secured] and reads frames until the link ends. A single read timeout detects a dead link: the client pings
+ * every [PING_MS], so a live Murmur always answers within [READ_TIMEOUT_MS]. There is no stale-link watchdog.
  *
  * [send] and [sendVoice] run on the core thread only. [close] works from any thread, is idempotent, and
  * unblocks a stuck connect, read or write by closing the plain socket under the TLS layer.
@@ -152,10 +152,7 @@ internal class MumbleSession(
         socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
         socket.soTimeout = readTimeoutMs // also bounds the handshake
         socket.tcpNoDelay = true // voice frames are small and latency-bound
-        val tls = factory.createSocket(socket, host, port, true) as SSLSocket
-        Tls.harden(tls, host)
-        tls.startHandshake()
-        Tls.requireTls13(tls)
+        val tls = Tls.secure(factory, socket, host, port)
         out = tls.outputStream
         post(Event.Secured)
         return tls
