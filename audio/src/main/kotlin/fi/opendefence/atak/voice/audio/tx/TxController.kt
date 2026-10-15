@@ -209,10 +209,8 @@ internal class TxController(
     private var primeFrames = 0
     private var primeLiveFrames = 0
 
-    private val scoListener = ScoLink.StateListener { onSco(it) }
-
     init {
-        scoLink.addStateListener(scoListener)
+        scoLink.addStateListener(::onSco)
     }
 
     /**

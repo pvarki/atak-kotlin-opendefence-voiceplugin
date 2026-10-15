@@ -54,28 +54,19 @@ internal class ScoLink(
 ) {
     enum class State { DISCONNECTED, CONNECTING, CONNECTED, SUSPENDED }
 
-    fun interface StateListener {
-        fun onScoStateChanged(state: State)
-    }
-
     var state = State.DISCONNECTED
         private set
 
     private val holders = LinkedHashSet<Any>()
-    private val listeners = LinkedHashSet<StateListener>()
+    private val listeners = ArrayList<(State) -> Unit>()
     private var ownsPin = false
     private var readiness: ScheduledFuture<*>? = null
     private var repinned: ScheduledFuture<*>? = null // the REPIN_WINDOW_MS after a re-assertion
     private val unwatch = watch(this)
 
-    /** Adds [l]; it hears the current state at once unless that is DISCONNECTED, which would read as a drop. */
-    fun addStateListener(l: StateListener) {
+    /** Adds [l], which hears each later change of [state], never the current one. */
+    fun addStateListener(l: (State) -> Unit) {
         listeners += l
-        if (state != State.DISCONNECTED) l.onScoStateChanged(state)
-    }
-
-    fun removeStateListener(l: StateListener) {
-        listeners -= l
     }
 
     fun holdersCount(): Int = holders.size
@@ -207,17 +198,10 @@ internal class ScoLink(
         if (state == next) return
         Log.i(TAG, "SCO $state -> $next")
         state = next
-        for (l in listeners.toList()) l.onScoStateChanged(next)
+        for (l in listeners) l(next)
     }
 
     companion object {
-        /**
-         * v1 has no route preference (plan §1): the first Bluetooth SCO device. Only communication devices are
-         * candidates, and setCommunicationDevice takes no other, so A2DP never appears.
-         */
-        internal fun pickBtCommDeviceFromCandidates(candidates: List<Device>): Device? =
-            candidates.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-
         /** The link on the platform's AudioManager; device removals and communication-device changes reach it on [scheduler]. */
         fun create(
             context: Context,
@@ -226,10 +210,11 @@ internal class ScoLink(
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             return ScoLink(
                 scheduler = scheduler,
+                // v1 has no route preference (plan §1): the first Bluetooth SCO device. Only communication devices are
+                // candidates, and setCommunicationDevice takes no other, so A2DP never appears.
                 pin = {
-                    val pick = pickBtCommDeviceFromCandidates(am.availableCommunicationDevices.map { Device(it.type, it) })
-                    val info = pick?.info
-                    info != null && am.setCommunicationDevice(info)
+                    val sco = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                    sco != null && am.setCommunicationDevice(sco)
                 },
                 pinned = { am.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO },
                 unpin = { am.clearCommunicationDevice() },

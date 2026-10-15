@@ -220,21 +220,6 @@ class ScoLinkTest {
     }
 
     @Test
-    fun `a late listener hears the current state, except DISCONNECTED`() {
-        val heard = mutableListOf<ScoLink.State>()
-        link.addStateListener { heard += it }
-        assertTrue(heard.isEmpty())
-        connect()
-        val late = mutableListOf<ScoLink.State>()
-        val listener = ScoLink.StateListener { late += it }
-        link.addStateListener(listener)
-        assertEquals(listOf(ScoLink.State.CONNECTED), late)
-        link.removeStateListener(listener)
-        link.release(playback)
-        assertEquals(listOf(ScoLink.State.CONNECTED), late)
-    }
-
-    @Test
     fun `forceStop tears down for every holder and stops watching`() {
         assertTrue(watching)
         connect()
