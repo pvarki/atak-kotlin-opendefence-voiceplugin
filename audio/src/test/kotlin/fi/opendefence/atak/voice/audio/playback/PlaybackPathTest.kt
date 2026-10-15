@@ -119,13 +119,7 @@ class PlaybackPathTest {
         rig.burst(5)
         rig.run(1_000)
         rig.playback.play(1, byteArrayOf(1), false)
-        // releaseAudio's order: the controller, the mix, then the sink on the playback thread.
-        rig.controller.returnToIdle()
-        rig.playback.clear()
-        rig.clock.execute {
-            rig.sink.teardown()
-            rig.playout.end()
-        }
+        rig.releaseAudio()
         rig.run(SCO_COOLDOWN_MS)
         assertEquals(1, rig.audio.requests)
         assertFalse(rig.audio.holdsFocus)
@@ -359,7 +353,7 @@ class PlaybackPathTest {
         tx.press()
         rig.run(1_000)
         tx.controller.abort(withTone = false) // Plant's teardown: transmit, then releaseAudio
-        rig.controller.returnToIdle()
+        rig.releaseAudio()
         rig.run(SCO_COOLDOWN_MS)
         assertEquals(2, tx.ptt.count { it == PTT_TALKING }, "both bursts went on the air")
         assertEquals(TxController.State.IDLE, tx.controller.state)
@@ -428,13 +422,7 @@ class PlaybackPathTest {
     fun `a reply after a release between bursts starts, though its first packet decodes to nothing`() {
         val (rig, tx) = replyRig()
         round(rig, tx) { rig.burst(75, terminator = false) }
-        // releaseAudio's order: the controller, the mix, then the sink on the playback thread.
-        rig.controller.returnToIdle()
-        rig.playback.clear()
-        rig.clock.execute {
-            rig.sink.teardown()
-            rig.playout.end()
-        }
+        rig.releaseAudio()
         round(rig, tx) {
             rig.holdNext = true
             rig.burst(75, terminator = false)

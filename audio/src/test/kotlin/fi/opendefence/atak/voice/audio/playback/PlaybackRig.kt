@@ -132,6 +132,19 @@ internal class PlaybackRig(
         clock.schedule(Runnable { task() }, ms, TimeUnit.MILLISECONDS)
     }
 
+    /**
+     * VoiceService's releaseAudio, in its order: the controller, the mix, then the sink on the playback thread. The rig
+     * holds no SCO link, so there is no PlaybackSco to let go of.
+     */
+    fun releaseAudio() {
+        controller.returnToIdle()
+        playback.clear()
+        clock.execute {
+            sink.teardown()
+            playout.end()
+        }
+    }
+
     /** The playback thread and the writer, for [ms]: the writer writes until the track blocks it, then time passes. */
     fun run(ms: Long) {
         val until = clock.now + ms
