@@ -20,41 +20,33 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Long enough to absorb the burst of classify calls around one press; device events invalidate it anyway. */
+/** Long enough to absorb the burst of needsSco calls around one press; device events invalidate it anyway. */
 internal const val CLASSIFY_CACHE_MS = 250L
 
-/** Which Bluetooth audio path exists now: it decides whether playback and transmit need SCO. */
-internal enum class BtAudioMode {
-    /** No Bluetooth audio device: speaker, earpiece or wired. */
-    NONE,
-
-    /** A device with A2DP only (earbuds, a car kit): playback reaches it without SCO; the microphone stays local. */
-    A2DP_AVAILABLE,
-
-    /** A headset with HFP. Its microphone works only over SCO, so playback uses SCO too and both share one path. */
-    HFP_ONLY,
-}
-
 /**
- * Classifies the Bluetooth audio path from the HEADSET profile's connected devices and the platform's outputs.
- * The profile keeps a powered-off device for seconds after it is gone, so an ACL disconnect overrides it until
- * the device connects again. Results are cached for [CLASSIFY_CACHE_MS]. [classify] is safe from any thread.
+ * Says whether the Bluetooth audio path needs SCO, for playback and transmit alike: a headset with HFP has its
+ * microphone only over SCO, so playback uses SCO too and both share one path. A device with A2DP only (earbuds, a
+ * car kit) needs none: playback reaches it without SCO, and the microphone stays local, as without Bluetooth.
+ *
+ * The verdict comes from the HEADSET profile's connected devices and the platform's outputs. The profile keeps a
+ * powered-off device for seconds after it is gone, so an ACL disconnect overrides it until the device connects
+ * again. Verdicts are cached for [CLASSIFY_CACHE_MS]. [needsSco] is safe from any thread.
  *
  * [headsetAddresses] are the HEADSET profile's connected devices (empty without the profile or
- * BLUETOOTH_CONNECT), [outputTypes] the platform's output device types, and [watch] starts the platform callbacks
- * and returns their stop.
+ * BLUETOOTH_CONNECT), [hasScoOutput] says the platform has a Bluetooth SCO output, and [watch] starts the platform
+ * callbacks and returns their stop.
  */
 internal class BtAudioPolicy(
     private val now: () -> Long,
     private val headsetAddresses: () -> List<String>,
-    private val outputTypes: () -> List<Int>,
+    private val hasScoOutput: () -> Boolean,
     private val watch: (BtAudioPolicy) -> () -> Unit,
 ) {
     private val aclDisconnected: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val lock = Any()
-    private var cached: Pair<BtAudioMode, Long>? = null // the result and when, guarded by lock
-    private var generation = 0 // each invalidate's, guarded by lock: a result it overtook is never cached
+    private var cached: Pair<Boolean, Long>? = null // the verdict and when, guarded by lock
+    private var generation = 0 // each invalidate's, guarded by lock: a verdict it overtook is never cached
 
     private var unwatch: (() -> Unit)? = null
 
@@ -69,23 +61,17 @@ internal class BtAudioPolicy(
         invalidate()
     }
 
-    fun classify(): BtAudioMode {
+    fun needsSco(): Boolean {
         val t = now()
         val g =
             synchronized(lock) {
-                cached?.let { (mode, at) -> if (t - at < CLASSIFY_CACHE_MS) return mode }
+                cached?.let { (verdict, at) -> if (t - at < CLASSIFY_CACHE_MS) return verdict }
                 generation
             }
-        val outputs = outputTypes()
-        val mode =
-            classifyFromInputs(
-                hfpProxyMacs = headsetAddresses(),
-                aclDisconnectedMacs = aclDisconnected,
-                hasScoOutput = AudioDeviceInfo.TYPE_BLUETOOTH_SCO in outputs,
-                hasA2dpOutput = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP in outputs,
-            )
-        synchronized(lock) { if (g == generation) cached = mode to t }
-        return mode
+        val scoOutput = hasScoOutput()
+        val verdict = needsScoFrom(headsetAddresses(), aclDisconnected, scoOutput)
+        synchronized(lock) { if (g == generation) cached = verdict to t }
+        return verdict
     }
 
     fun invalidate() =
@@ -105,21 +91,14 @@ internal class BtAudioPolicy(
 
     companion object {
         /**
-         * HEADSET devices not ACL-disconnected mean HFP_ONLY; so does an SCO output when the profile is slow or empty
-         * (some vendor stacks never report the headset); then an A2DP output means A2DP_AVAILABLE; otherwise NONE.
+         * An SCO output needs SCO, also when the profile is slow or empty (some vendor stacks never report the
+         * headset); so do HEADSET devices that are not ACL-disconnected.
          */
-        internal fun classifyFromInputs(
+        internal fun needsScoFrom(
             hfpProxyMacs: List<String>,
             aclDisconnectedMacs: Set<String>,
             hasScoOutput: Boolean,
-            hasA2dpOutput: Boolean,
-        ): BtAudioMode =
-            when {
-                hfpProxyMacs.any { it !in aclDisconnectedMacs } -> BtAudioMode.HFP_ONLY
-                hasScoOutput -> BtAudioMode.HFP_ONLY
-                hasA2dpOutput -> BtAudioMode.A2DP_AVAILABLE
-                else -> BtAudioMode.NONE
-            }
+        ): Boolean = hasScoOutput || hfpProxyMacs.any { it !in aclDisconnectedMacs }
 
         /**
          * The policy on the platform: the HEADSET profile proxy and the ACL and adapter-state broadcasts. Without
@@ -144,7 +123,7 @@ internal class BtAudioPolicy(
             return BtAudioPolicy(
                 now = now,
                 headsetAddresses = { connectedAddresses(headset.get()) },
-                outputTypes = { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type } },
+                hasScoOutput = { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } },
                 watch = { policy ->
                     val proxy = AtomicReference<BluetoothProfile?>() // the one proxy, connected or not
                     val stopped = AtomicBoolean(false)

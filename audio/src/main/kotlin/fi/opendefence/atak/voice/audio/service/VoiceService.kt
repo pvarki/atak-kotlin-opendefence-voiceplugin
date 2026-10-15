@@ -48,7 +48,6 @@ import fi.opendefence.atak.voice.audio.playback.PcmTrack
 import fi.opendefence.atak.voice.audio.playback.Playout
 import fi.opendefence.atak.voice.audio.playback.TrackSink
 import fi.opendefence.atak.voice.audio.route.AudioRouter
-import fi.opendefence.atak.voice.audio.route.BtAudioMode
 import fi.opendefence.atak.voice.audio.route.BtAudioPolicy
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
@@ -157,7 +156,7 @@ class VoiceService : Service() {
         // The adapter's state, from the policy's receiver, for the PTT scanner and reader: Plant exists before
         // policy.start() runs below.
         policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime) { on -> plant.bluetooth(on) }
-        val needsSco = { policy.classify() == BtAudioMode.HFP_ONLY }
+        val needsSco = policy::needsSco
         controller =
             AudioControllerImpl.create(
                 context = this,
