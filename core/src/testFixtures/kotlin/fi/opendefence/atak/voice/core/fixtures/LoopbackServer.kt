@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.core.fixtures
 
 import java.io.Closeable
+import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -128,13 +129,7 @@ class LoopbackServer private constructor(
         /** Reads the first bytes of the client's hello, then closes the connection. */
         fun closingMidHandshake(): LoopbackServer =
             LoopbackServer(plain()) { socket ->
-                val header = ByteArray(5) // one TLS record header
-                var read = 0
-                while (read < header.size) {
-                    val n = socket.getInputStream().read(header, read, header.size - read)
-                    if (n < 0) break
-                    read += n
-                }
+                DataInputStream(socket.inputStream).readFully(ByteArray(5)) // one TLS record header
             }
 
         private fun plain() = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
