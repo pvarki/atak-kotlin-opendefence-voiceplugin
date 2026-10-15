@@ -56,10 +56,9 @@ class MumbleSessionTest {
     }
 
     @Test
-    fun `sendVoice tunnels the packet as it is, and drops one over the voice cap`() {
+    fun `sendVoice tunnels the packet as it is`() {
         val (session, peer) = rig.secured()
         val packet = MumbleVoicePacket.buildOutbound(4, byteArrayOf(1, 2, 3), false)
-        session.sendVoice(ByteArray(MumbleVoicePacket.VOICE_PACKET_MAX + 1))
         session.sendVoice(packet)
         assertContentEquals(packet, peer.expect(MumbleMessageType.UDP_TUNNEL).body)
         assertNull(peer.next(100))

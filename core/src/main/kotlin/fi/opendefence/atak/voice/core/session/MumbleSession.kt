@@ -101,14 +101,8 @@ internal class MumbleSession(
         body: MessageLite,
     ) = write(type, body.toByteArray())
 
-    /** Sends one voice packet in a UDPTunnel frame. Core thread only; a packet over the voice cap is dropped. */
-    fun sendVoice(packet: ByteArray) {
-        if (packet.size > MumbleVoicePacket.VOICE_PACKET_MAX) {
-            log.warning("dropped a voice packet of ${packet.size} bytes")
-            return
-        }
-        write(MumbleMessageType.UDP_TUNNEL, packet)
-    }
+    /** Sends one voice packet in a UDPTunnel frame. Core thread only; [MumbleVoicePacket.buildOutbound] capped it. */
+    fun sendVoice(packet: ByteArray) = write(MumbleMessageType.UDP_TUNNEL, packet)
 
     /** Any thread, idempotent. Ends the session without an [Event.Ended]: the caller already moved on. */
     fun close() {
