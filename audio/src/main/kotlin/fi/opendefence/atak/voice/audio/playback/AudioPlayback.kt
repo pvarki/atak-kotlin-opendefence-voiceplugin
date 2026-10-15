@@ -209,12 +209,15 @@ internal class AudioPlayback(
 
     /**
      * The writer: [PULL_SAMPLES] of the mix into [out], silence where nobody plays. Returns [PULLED_AUDIBLE] when a
-     * speaker or the tone played, and [PULLED_TONE_END] when the tone's last sample is in [out].
+     * speaker or the tone played, [PULLED_TONE_END] when the tone's last sample is in [out], and [PULLED_BURST_END]
+     * when a burst played out in it and no other speaker's audio plays or waits.
      */
     fun pull(out: ShortArray): Int {
         sum.fill(0)
         started = 0
         var flags = 0
+        var burstEnded = false
+        var busy = false // a speaker plays on, or waits to start
         val t = now()
         synchronized(lock) {
             startCushion = cushionMs
@@ -224,16 +227,22 @@ internal class AudioPlayback(
                     s.playing = true
                     startedWarm[started++] = !s.cold
                 }
-                if (!s.playing) continue
+                if (!s.playing) {
+                    if (s.queued > 0) busy = true
+                    continue
+                }
                 val n = s.takeInto(sum)
                 if (n > 0) flags = flags or PULLED_AUDIBLE
                 if (s.queued == 0 && s.over) {
                     s.playing = false // its burst played out
+                    burstEnded = true
                     if (!s.ranDry) cushionMs = maxOf(cushionMs - CUSHION_DOWN_MS, CUSHION_MIN_MS)
-                } else if (n < PULL_SAMPLES) {
-                    s.dry = true
+                } else {
+                    busy = true
+                    if (n < PULL_SAMPLES) s.dry = true
                 }
             }
+            if (burstEnded && !busy) flags = flags or PULLED_BURST_END
             val tn = tone
             if (tn != null) {
                 if (tn.takeInto(sum)) flags = flags or PULLED_AUDIBLE

@@ -10,9 +10,13 @@ import kotlin.concurrent.withLock
 /** What the writer takes from the mix and writes at a time: 10 ms. */
 internal const val PULL_SAMPLES = SAMPLE_RATE_HZ / 100
 
-/** A pull's flags: a speaker or the tone played in it, and it holds the tone's last sample. */
+/**
+ * A pull's flags: a speaker or the tone played in it; it holds the tone's last sample; a burst played out in it, its
+ * terminator come, with no other speaker's audio playing or waiting.
+ */
 internal const val PULLED_AUDIBLE = 1
 internal const val PULLED_TONE_END = 2
+internal const val PULLED_BURST_END = 4
 
 /** A track's capacity, and the most of it the tuner lets the writer fill: 200 ms. */
 internal const val TRACK_CAPACITY_FRAMES = SAMPLE_RATE_HZ / 5
@@ -64,8 +68,9 @@ internal interface OutTrack {
  * [PREROLL_SAMPLES] of effective buffer, untuned, so all of it fits (SCO gets its own step, VOICE-LATENCY-PLAN R4).
  *
  * After each write: the tone whose last sample it carried is done ([toneWritten]), played when the write took it
- * all into a track still attached, with the audio the track then held; the buffer tuner runs; and the track is
- * reported idle through [idle] after [IDLE_WRITES] silent writes in a row, and again after each [IDLE_WRITES] more.
+ * all into a track still attached, with the audio the track then held; a burst that played out in it is reported
+ * through [ended]; the buffer tuner runs; and the track is reported idle through [idle] after [IDLE_WRITES] silent
+ * writes in a row, and again after each [IDLE_WRITES] more.
  *
  * The tuner follows WebRTC's LowLatencyAudioBufferManager, in silence only: each track starts at the effective
  * buffer learned so far ([OUT_START_FRAMES] at first, kept for the service's life), which drops [OUT_STEP_FRAMES]
@@ -79,6 +84,7 @@ internal class Playout(
     private val pull: (ShortArray) -> Int,
     private val toneWritten: (played: Boolean, queuedMs: Long) -> Unit,
     private val idle: (track: Int) -> Unit,
+    private val ended: (track: Int) -> Unit,
     private val failed: (track: Int) -> Unit,
 ) {
     private val lock = ReentrantLock()
@@ -222,6 +228,7 @@ internal class Playout(
             return false
         }
         if (!current) return true
+        if (flags and PULLED_BURST_END != 0) ended(number)
         if (flags and PULLED_AUDIBLE != 0) {
             steady = 0
             quiet = 0

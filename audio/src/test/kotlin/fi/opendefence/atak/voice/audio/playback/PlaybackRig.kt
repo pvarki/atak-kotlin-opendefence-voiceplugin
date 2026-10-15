@@ -66,6 +66,7 @@ internal class PlaybackRig(
             pull = playback::pull,
             toneWritten = playback::toneWritten,
             idle = { n -> clock.execute { sink.onIdle(n) } },
+            ended = { n -> clock.execute { sink.onEnded(n) } },
             failed = { n -> clock.execute { sink.onWriteFailed(n) } },
         )
 
@@ -107,6 +108,7 @@ internal class PlaybackRig(
                 routedType = { null },
                 retarget = {},
                 joined = { joined },
+                reply = { clock.execute { controller.prepareReply() } },
             )
     }
 

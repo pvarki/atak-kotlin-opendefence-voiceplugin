@@ -49,8 +49,8 @@ internal class SystemAudio(
  *
  * A cold burst on the speaker route (playback from IDLE, outside the cool-down) asks for focus only and plays at once
  * on its track's own route, so the mode's switch (about 200 ms on an SM-A356B) never delays its first words. It
- * engages when it ends, in silence, so a reply press finds the mode held, and at once when a press comes during it:
- * transmit always runs in the mode. Every other route engages on entering: SCO needs the mode, and only the speaker
+ * engages once its last audio has been heard ([prepareReply]), or at its end (exitRx) when no terminator said so, so
+ * a reply press finds the mode held, and at once when a press comes during it: transmit always runs in the mode. Every other route engages on entering: SCO needs the mode, and only the speaker
  * was measured without it.
  *
  * After an orderly end focus, the mode and the volume are kept for [SCO_COOLDOWN_MS] and then given back together,
@@ -173,6 +173,11 @@ internal class AudioControllerImpl(
      */
     fun routeForWarmTrack() {
         if (cooling) selectSpeaker()
+    }
+
+    /** A cold burst played out: the mode comes now, in silence, for a reply press (see the class comment). */
+    fun prepareReply() {
+        if (state == State.RX && !modeSet) engageForPlayback()
     }
 
     /** Focus changes, delivered on the audio thread. A duck request (CAN_DUCK) is no loss: voice plays on in full. */

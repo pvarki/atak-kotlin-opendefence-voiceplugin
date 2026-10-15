@@ -58,6 +58,7 @@ class TrackSinkTest {
             routedType = { routed },
             retarget = { events += "retarget" },
             joined = { joined },
+            reply = { events += "reply" },
         )
 
     private fun warnings() = Log.lines.count { it.startsWith("W/") }
@@ -142,6 +143,27 @@ class TrackSinkTest {
         clock.runUntilIdle()
         assertEquals(listOf("close", "focus", "sco"), events)
         assertEquals(TrackSink.State.PENDING_SCO, sink.state)
+    }
+
+    @Test
+    fun `a played-out burst asks for the mode once it is heard, unless more audio came`() {
+        audio()
+        clock.runUntilIdle()
+        events.clear()
+        queued = 0
+        sink.onEnded(tracks)
+        clock.advance(REPLY_AFTER_MS - 1)
+        assertEquals(emptyList(), events)
+        clock.advance(1)
+        assertEquals(listOf("reply"), events)
+        sink.onEnded(tracks)
+        queued = FRAME_SAMPLES // the next burst came
+        clock.advance(REPLY_AFTER_MS)
+        assertEquals(listOf("reply"), events, "not on the next burst's audio")
+        sink.onEnded(tracks + 1) // a report about another track
+        queued = 0
+        clock.advance(REPLY_AFTER_MS)
+        assertEquals(listOf("reply"), events)
     }
 
     @Test

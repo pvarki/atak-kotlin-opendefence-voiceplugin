@@ -59,6 +59,7 @@ class TrackSinkScoTest {
             routedType = { null },
             retarget = {},
             joined = { true },
+            reply = {},
         )
 
     init {

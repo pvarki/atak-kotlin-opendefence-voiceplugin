@@ -23,6 +23,8 @@ class PlayoutTest {
     private var toneEndsAt = 0
     private val tonesDone = mutableListOf<String>()
     private val idles = mutableListOf<Int>()
+    private val endings = mutableListOf<Int>()
+    private var burstEndsAt = 0
     private val failures = mutableListOf<Int>()
     private val threads = mutableListOf<Thread>()
 
@@ -35,10 +37,12 @@ class PlayoutTest {
             pull = { out ->
                 pulls++
                 out.fill(level)
-                (if (level != 0.toShort()) PULLED_AUDIBLE else 0) or (if (pulls == toneEndsAt) PULLED_TONE_END else 0)
+                (if (level != 0.toShort()) PULLED_AUDIBLE else 0) or (if (pulls == toneEndsAt) PULLED_TONE_END else 0) or
+                    (if (pulls == burstEndsAt) PULLED_BURST_END else 0)
             },
             toneWritten = { played, queuedMs -> tonesDone += "played=$played queued=$queuedMs writes=${track.writes}" },
             idle = { idles += it },
+            ended = { endings += it },
             failed = { failures += it },
         )
 
@@ -59,6 +63,16 @@ class PlayoutTest {
         p.attach(track.open(), 0)
         assertTrue(p.running)
         assertEquals(1, made)
+    }
+
+    @Test
+    fun `the write that carries a burst's last audio reports it for its track, once`() {
+        val p = playout()
+        val n = p.attach(track.open(), 0)
+        level = 1
+        burstEndsAt = 5
+        p.writeFor(100)
+        assertEquals(listOf(n), endings)
     }
 
     @Test
@@ -320,6 +334,7 @@ class PlayoutTest {
                 },
                 toneWritten = { _, _ -> },
                 idle = {},
+                ended = {},
                 failed = {},
             )
         p.attach(SleepingTrack(), 0)
@@ -353,6 +368,7 @@ class PlayoutTest {
                 pull = { 0 },
                 toneWritten = { _, _ -> },
                 idle = {},
+                ended = {},
                 failed = { failed.incrementAndGet() },
             )
         p.attach(track, 0)
@@ -370,6 +386,7 @@ class PlayoutTest {
                 pull = { 0 },
                 toneWritten = { _, _ -> },
                 idle = {},
+                ended = {},
                 failed = {},
             )
         val waits =

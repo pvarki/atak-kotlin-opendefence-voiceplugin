@@ -299,6 +299,19 @@ class PlaybackPathTest {
     }
 
     @Test
+    fun `a cold burst on the speaker enters the mode once its last audio is heard, long before the track idles`() {
+        val rig = PlaybackRig()
+        rig.speakerRoute = true
+        rig.burst(10)
+        rig.run(250) // the burst and its start wait
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        rig.run(REPLY_AFTER_MS + 100)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, rig.audio.mode, "ready for a reply press")
+        assertEquals(TrackSink.State.ACTIVE, rig.sink.state, "TRACK_IDLE_MS has not passed")
+        assertEquals(listOf(true), rig.audio.speakerCalls)
+    }
+
+    @Test
     fun `transmit reopens a warm track outside its capture's session in it, so a burst during it plays there whole`() {
         val rig = PlaybackRig()
         val tx = TxOnPlayback(rig)

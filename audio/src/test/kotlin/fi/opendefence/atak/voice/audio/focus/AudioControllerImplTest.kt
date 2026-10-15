@@ -206,6 +206,24 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `a cold burst that played out engages for a reply, speaker first, and only once`() {
+        speakerRoute = true
+        controller.prepareReply() // idle: nothing to prepare
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        controller.enterRx()
+        controller.prepareReply()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker)
+        controller.prepareReply()
+        assertEquals(listOf(true), audio.speakerCalls)
+        assertTrue(controller.enterTx())
+        controller.exitRx()
+        controller.exitTx()
+        scheduler.advance(SCO_COOLDOWN_MS)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode, "the give-back takes it back with the rest")
+    }
+
+    @Test
     fun `off the speaker route a cold burst engages at once`() {
         controller.enterRx()
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "SCO needs the mode")

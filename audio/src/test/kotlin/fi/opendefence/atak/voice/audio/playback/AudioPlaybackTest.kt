@@ -277,6 +277,32 @@ class AudioPlaybackTest {
     }
 
     @Test
+    fun `a burst that played out reports its end in the pull that took its last audio`() {
+        packets(3)
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        scheduler.advance(CUSHION_START_MS.toLong()) // past the start wait
+        val flags = List(8) { playback.pull(out) }
+        assertEquals(1, flags.count { it and PULLED_BURST_END != 0 })
+        val silentFrom = flags.indexOfFirst { it and PULLED_AUDIBLE == 0 }
+        assertEquals(silentFrom - 1, flags.indexOfFirst { it and PULLED_BURST_END != 0 }, "with its last audio")
+    }
+
+    @Test
+    fun `a dry run, or another speaker playing or waiting, is no burst's end`() {
+        packets(3) // no terminator: running dry is no end
+        scheduler.runUntilIdle()
+        scheduler.advance(CUSHION_START_MS.toLong())
+        assertTrue(List(8) { playback.pull(out) }.none { it and PULLED_BURST_END != 0 })
+        packets(30, session = 2) // a second speaker
+        packets(2) // the first speaker's next burst, ended at once
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        scheduler.advance(CUSHION_START_MS.toLong())
+        assertTrue(List(8) { playback.pull(out) }.none { it and PULLED_BURST_END != 0 }, "the second speaker plays on")
+    }
+
+    @Test
     fun `a terminator that comes behind the last audio is no dry run`() {
         packets(3)
         scheduler.runUntilIdle()

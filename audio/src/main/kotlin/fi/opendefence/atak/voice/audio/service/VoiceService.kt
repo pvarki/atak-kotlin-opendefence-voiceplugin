@@ -213,6 +213,7 @@ class VoiceService : Service() {
                 routedType = { track.routedType() },
                 retarget = { track.retarget() },
                 joined = { track.joined() },
+                reply = { onAudio { controller.prepareReply() } },
             )
         playback =
             AudioPlayback(
@@ -228,6 +229,7 @@ class VoiceService : Service() {
                 pull = playback::pull,
                 toneWritten = playback::toneWritten,
                 idle = { n -> onPlay { sink.onIdle(n) } },
+                ended = { n -> onPlay { sink.onEnded(n) } },
                 failed = { n -> onPlay { sink.onWriteFailed(n) } },
             )
         tx =

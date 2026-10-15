@@ -20,6 +20,12 @@ import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 internal const val TRACK_IDLE_MS = 600L
 
 /**
+ * How long after a burst's last audio was written the mode is entered for a reply press: past the output's latency
+ * (about 135 ms on an SM-A356B), so the switch falls in silence.
+ */
+internal const val REPLY_AFTER_MS = 200L
+
+/**
  * How long SCO stays up after the track closed, so a reply within it starts without SCO set-up. From API 35 the
  * platform stops honouring the communication device of an app with no voice playback or recording about 6 s after
  * the last one ended (AudioDeviceBroker's client check), so the hold stays below that.
@@ -68,10 +74,10 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  *   audio: the burst's audio is discarded, holding nothing, until [TRACK_IDLE_MS] pass without new audio. One refusal
  *   or failure per burst, never one per packet.
  *
- * [demand] says the mix holds new audio. [onIdle] and [onWriteFailed] come from the writer, posted with the number
- * [open] returned for the track, so a report about a track already gone does nothing. [onIdle] comes each time the
- * writer wrote another [TRACK_IDLE_MS] of silence, so everything audible has played; audio that came meanwhile keeps
- * the track until the next.
+ * [demand] says the mix holds new audio. [onEnded], [onIdle] and [onWriteFailed] come from the writer, posted with the
+ * number [open] returned for the track, so a report about a track already gone does nothing. [onIdle] comes each time
+ * the writer wrote another [TRACK_IDLE_MS] of silence, so everything audible has played; audio that came meanwhile
+ * keeps the track until the next.
  *
  * The parameters are the hardware: [schedule] runs a task on the playback thread after a delay and returns its
  * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link (focus
@@ -81,7 +87,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * none), and [close] takes it back and releases it, a built one too; [queued] is the most audio the mix holds for any
  * speaker or the tone, and [discard] drops all of it; [routedType] is the device the track plays on and [retarget]
  * re-applies the router's choice to it; [joined] says the open track plays in the live capture's audio session, or
- * that no capture runs.
+ * that no capture runs; [reply] asks the audio thread to enter the mode for a reply press
+ * (AudioControllerImpl.prepareReply).
  *
  * Every focus(true) is answered by one [onFocus] call, posted back to the playback thread with enterRx's result;
  * nothing plays before a grant, except in the warm window. The controller posts a focus loss to [onFocusLost], and
@@ -106,6 +113,7 @@ internal class TrackSink(
     private val routedType: () -> Int?,
     private val retarget: () -> Unit,
     private val joined: () -> Boolean,
+    private val reply: () -> Unit,
 ) {
     internal enum class State { IDLE, AWAITING_FOCUS, PENDING_SCO, ACTIVE, WARM, SCO_HOT, FAILED }
 
@@ -247,6 +255,16 @@ internal class TrackSink(
             track = 0
             await()
         }
+    }
+
+    /**
+     * The writer wrote the last audio of the bursts that played into track [n], their terminators come. Once it is
+     * heard ([REPLY_AFTER_MS]), and unless new audio came by then, the mode comes for a reply press, well before
+     * [onIdle] gives focus back. Over SCO the mode is already held.
+     */
+    fun onEnded(n: Int) {
+        if (state != State.ACTIVE || n != track || trackOverSco) return
+        schedule(REPLY_AFTER_MS, Runnable { if (state == State.ACTIVE && n == track && queued() == 0) reply() })
     }
 
     /** A write into track [n] did not block: the track stopped or failed, and the rest of a burst is dropped. */
