@@ -106,4 +106,30 @@ class BtAudioPolicyClassifyTest {
         assertEquals(before + 1, reads, "stop clears the cache")
     }
 
+    @Test
+    fun `a result an ACL change overtook is never cached`() {
+        var reads = 0
+        lateinit var policy: BtAudioPolicy
+        policy =
+            BtAudioPolicy(
+                now = { 0L },
+                headsetAddresses = {
+                    reads++
+                    emptyList()
+                },
+                outputTypes = {
+                    if (reads == 0) policy.onAcl("headset-2", connected = false) // while this classification runs
+                    emptyList()
+                },
+                watch = {
+                    val stop: () -> Unit = {}
+                    stop
+                },
+            )
+        policy.classify()
+        policy.classify()
+        assertEquals(2, reads, "the overtaken result was not cached")
+        policy.classify()
+        assertEquals(2, reads, "the next one was")
+    }
 }

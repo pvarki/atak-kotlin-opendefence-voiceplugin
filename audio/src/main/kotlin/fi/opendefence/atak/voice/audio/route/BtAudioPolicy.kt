@@ -52,9 +52,9 @@ internal class BtAudioPolicy(
 ) {
     private val aclDisconnected: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    @Volatile private var cached: BtAudioMode? = null
-
-    @Volatile private var cachedAt = 0L
+    private val lock = Any()
+    private var cached: Pair<BtAudioMode, Long>? = null // the result and when, guarded by lock
+    private var generation = 0 // each invalidate's, guarded by lock: a result it overtook is never cached
 
     private var unwatch: (() -> Unit)? = null
 
@@ -71,7 +71,11 @@ internal class BtAudioPolicy(
 
     fun classify(): BtAudioMode {
         val t = now()
-        cached?.let { if (t - cachedAt < CLASSIFY_CACHE_MS) return it }
+        val g =
+            synchronized(lock) {
+                cached?.let { (mode, at) -> if (t - at < CLASSIFY_CACHE_MS) return mode }
+                generation
+            }
         val outputs = outputTypes()
         val mode =
             classifyFromInputs(
@@ -80,14 +84,15 @@ internal class BtAudioPolicy(
                 hasScoOutput = AudioDeviceInfo.TYPE_BLUETOOTH_SCO in outputs,
                 hasA2dpOutput = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP in outputs,
             )
-        cached = mode
-        cachedAt = t
+        synchronized(lock) { if (g == generation) cached = mode to t }
         return mode
     }
 
-    fun invalidate() {
-        cached = null
-    }
+    fun invalidate() =
+        synchronized(lock) {
+            generation++
+            cached = null
+        }
 
     /** An ACL link to [address] came up or went down. */
     fun onAcl(
