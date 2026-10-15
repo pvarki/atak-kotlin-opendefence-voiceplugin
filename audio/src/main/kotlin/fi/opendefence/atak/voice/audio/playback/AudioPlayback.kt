@@ -20,10 +20,11 @@ internal const val DECODER_IDLE_MS = 30_000L
 internal const val PLAY_QUEUE_MAX = 256
 
 /**
- * Decoded audio one speaker may hold, the oldest dropped first, so a flood of packets cannot grow memory: as much as
- * the longest wait for SCO buffers, so a cold burst keeps its first words.
+ * Decoded audio one speaker may hold, the oldest dropped first, so a flood of packets cannot grow memory: what
+ * buffers while focus and SCO come up (SCO takes 1-2 s typically, [SCO_PENDING_MAX_MS] at most), so a cold burst
+ * keeps its first words.
  */
-internal const val SPEAKER_BACKLOG_SAMPLES = SCO_PENDING_MAX_SAMPLES
+internal const val SPEAKER_BACKLOG_SAMPLES = (SAMPLE_RATE_HZ * SCO_PENDING_MAX_MS / 1000).toInt()
 
 /** A speaker's queue starts this big and doubles as it fills, up to [SPEAKER_BACKLOG_SAMPLES]. */
 private const val QUEUE_START_SAMPLES = 8 * FRAME_SAMPLES

@@ -38,9 +38,6 @@ internal const val SCO_HOLD_MS = 5_000L
  */
 internal const val SCO_PENDING_MAX_MS = 4_000L
 
-/** Audio buffered while focus and SCO come up (SCO takes 1-2 s typically), so a cold burst keeps its first words. */
-internal const val SCO_PENDING_MAX_SAMPLES = (SAMPLE_RATE_HZ * SCO_PENDING_MAX_MS / 1000).toInt()
-
 /**
  * Over SCO, the least audio a new track holds before its first voice frame plays, padded with silence where the mix
  * holds less: a resampling SCO output mixes a period a little over a frame, and on a link already warm (SCO_HOT, or
@@ -57,7 +54,7 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * - IDLE: no track, no focus, no SCO.
  * - AWAITING_FOCUS: focus asked for; the mix buffers until [onFocus] answers, and a track without SCO is built
  *   meanwhile ([prepare]), so the grant only starts it.
- * - PENDING_SCO: focus held and SCO asked for; the mix buffers (up to [SCO_PENDING_MAX_SAMPLES] a speaker) until
+ * - PENDING_SCO: focus held and SCO asked for; the mix buffers (up to [SPEAKER_BACKLOG_SAMPLES] a speaker) until
  *   [onScoUp], for at most [SCO_PENDING_MAX_MS].
  * - ACTIVE: the track plays, silence while nobody talks.
  * - WARM: [TRACK_IDLE_MS] of silence gave playback's focus back (exitRx), which starts the controller's cool-down,
