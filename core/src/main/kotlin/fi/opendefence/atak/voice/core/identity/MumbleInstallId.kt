@@ -21,7 +21,6 @@ object MumbleInstallId {
     /** The slot for [deviceUid]; [IllegalArgumentException] if it is blank. */
     fun slot(deviceUid: String): String {
         require(deviceUid.isNotBlank()) { "blank device UID" }
-        val digest = MessageDigest.getInstance("SHA-256").digest(deviceUid.toByteArray(Charsets.UTF_8))
-        return digest.take(HASH_BYTES).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') } + SLOT_TAG
+        return MessageDigest.getInstance("SHA-256").digest(deviceUid.toByteArray()).toHexString(0, HASH_BYTES) + SLOT_TAG
     }
 }
