@@ -44,20 +44,20 @@ internal class SystemAudio(
 )
 
 /**
- * Audio focus, the audio mode and the voice-call volume, with no Telecom. States: IDLE, RX, TX and RX_TX (full
- * duplex). The one audio-focus path: transmit (enterTx, exitTx) and playback (enterRx, exitRx) start and stop audio
- * only through it, never through AudioManager's focus or mode directly; SCO is ScoLink's. Runs on the audio thread,
- * which [scheduler] is.
+ * Audio focus, the audio mode and the voice-call volume, with no Telecom, for two directions that may run at once
+ * (full duplex). The one audio-focus path: transmit (enterTx, exitTx) and playback (enterRx, exitRx) start and stop
+ * audio only through it, never through AudioManager's focus or mode directly; SCO is ScoLink's. Runs on the audio
+ * thread, which [scheduler] is.
  *
- * One focus request is held while either direction runs: leaving IDLE asks for it, and it is given back only when
- * both directions have ended, so ending one never takes focus from the other. Either direction raises a voice-call
+ * One focus request is held while either direction runs: the first to start asks for it, and it is given back only
+ * when both directions have ended, so ending one never takes focus from the other. Either direction raises a voice-call
  * volume at its minimum to [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other volume alone. Engaging sets
  * MODE_IN_COMMUNICATION; around playback it first selects the speaker when [useSpeaker] says the route is the speaker
  * (otherwise a voice-communication stream plays on the earpiece). Selected ahead of the mode, the speaker comes with
  * it; selected after, the call path starts on the earpiece and moves, which on an SM-A356B cost a cold burst about
  * 220 ms and sometimes opened its track on the earpiece.
  *
- * A cold burst on the speaker route (playback from IDLE, outside the cool-down) asks for focus only and plays at once
+ * A cold burst on the speaker route (playback from idle, outside the cool-down) asks for focus only and plays at once
  * on its track's own route, so the mode's switch (about 200 ms on an SM-A356B) never delays its first words. It
  * engages once its last audio has been heard ([prepareReply]), or at its end (exitRx) when no terminator said so, so
  * a reply press finds the mode held, and at once when a press comes during it: transmit always runs in the mode.
@@ -70,7 +70,7 @@ internal class SystemAudio(
  * getMode() returns the mode owner's, which may be another app's, so setting a saved value back could leave this
  * process in communication mode.
  *
- * A focus loss (a phone call, an alarm) restores at once, gives the request back and returns to IDLE: a restore that
+ * A focus loss (a phone call, an alarm) restores at once, gives the request back and returns to idle: a restore that
  * fired later would overwrite the call's own mode and volume. During transmit it also suspends SCO through
  * [onSuspend]; during playback it stops the track through [onFocusLost]. The next enterRx or enterTx asks for focus
  * again, which the platform refuses while the call lasts; no AUDIOFOCUS_GAIN is awaited, since a request given back
@@ -90,9 +90,12 @@ internal class AudioControllerImpl(
     private val onGiveBack: () -> Unit,
     private val coolDownMs: () -> Long,
 ) : AudioController {
-    internal enum class State { IDLE, RX, TX, RX_TX }
+    /** Playback runs: from a granted enterRx until its exitRx, a focus loss or returnToIdle. */
+    internal var rx = false
+        private set
 
-    internal var state = State.IDLE
+    /** Transmit runs: from a granted enterTx until its exitTx, a focus loss or returnToIdle. */
+    internal var tx = false
         private set
 
     private var modeSet = false
@@ -100,81 +103,50 @@ internal class AudioControllerImpl(
     private var raisedVolume: Int? = null
     private var ownsSpeaker = false
     private var restore: ScheduledFuture<*>? = null
-    private var cooling = false // IDLE after an orderly end, with focus still held until the restore
+    private var cooling = false // both directions ended in order; focus is held until the restore
 
     override val warm: Boolean
-        get() = state != State.IDLE || cooling
+        get() = rx || tx || cooling
 
     /** Incoming voice is about to play. True when focus is held afterwards; never engages SCO. */
     fun enterRx(): Boolean {
-        when (state) {
-            State.RX, State.RX_TX -> {
-                return true
-            }
-
-            State.TX -> {
-                state = State.RX_TX // focus is already held
-            }
-
-            State.IDLE -> {
-                if (!cooling && !focus("playback")) return false
-                // A cold burst on the speaker plays without the mode: see the class comment.
-                if (cooling || !useSpeaker()) engageForPlayback() else raiseVolume()
-                state = State.RX
-            }
+        if (rx) return true
+        if (!tx) {
+            if (!cooling && !focus("playback")) return false
+            // A cold burst on the speaker plays without the mode: see the class comment.
+            if (cooling || !useSpeaker()) engageForPlayback() else raiseVolume()
         }
+        rx = true
         return true
     }
 
     override fun enterTx(): Boolean {
-        when (state) {
-            State.TX, State.RX_TX -> {
-                return true
-            }
-
-            State.RX -> {
-                engageForPlayback() // focus is already held; a cold burst may be playing without the mode
-                state = State.RX_TX
-            }
-
-            State.IDLE -> {
-                if (!cooling && !focus("transmit")) return false
-                engage()
-                state = State.TX
-            }
-        }
+        if (tx) return true
+        if (!rx && !cooling && !focus("transmit")) return false
+        // Playback holds focus already, but a cold burst may be playing without the mode.
+        if (rx) engageForPlayback() else engage()
+        tx = true
         return true
     }
 
     override fun exitTx() {
-        when (state) {
-            State.TX -> release()
-            State.RX_TX -> state = State.RX
-            State.IDLE, State.RX -> Unit // not transmitting
-        }
+        if (!tx) return
+        tx = false
+        if (!rx) release()
     }
 
     /** Playback ended. Transmit, if it runs, keeps focus, the mode and SCO. */
     fun exitRx() {
-        when (state) {
-            State.RX -> {
-                engageForPlayback() // in the burst's silence, for a reply press
-                release()
-            }
-
-            State.RX_TX -> {
-                state = State.TX
-            }
-
-            State.IDLE, State.TX -> {
-                // not playing
-            }
-        }
+        if (!rx) return
+        rx = false
+        if (tx) return
+        engageForPlayback() // in the burst's silence, for a reply press
+        release()
     }
 
     /** Drops everything at once, the cool-down included: unbind, death, teardown. Safe in any state. */
     fun returnToIdle() {
-        if (state != State.IDLE || cooling) dropNow()
+        if (warm) giveBack()
     }
 
     /**
@@ -188,43 +160,33 @@ internal class AudioControllerImpl(
 
     /** A cold burst played out: the mode comes now, in silence, for a reply press (see the class comment). */
     fun prepareReply() {
-        if (state == State.RX && !modeSet) engageForPlayback()
+        if (rx && !modeSet) engageForPlayback()
     }
 
     /** Focus changes, delivered on the audio thread. A duck request (CAN_DUCK) is no loss: voice plays on in full. */
     internal fun onFocusChange(change: Int) {
         val lost = change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-        if (!lost || (state == State.IDLE && !cooling)) return
+        if (!lost || !warm) return
         Log.i(TAG, "audio focus lost ($change): back to idle")
-        if (state == State.RX || state == State.RX_TX) onFocusLost()
-        dropNow()
+        if (rx) onFocusLost()
+        giveBack()
     }
 
     /** An orderly end of the last direction: focus, the mode and the volume go together after the cool-down. */
     private fun release() {
-        state = State.IDLE
         cooling = true
         cancelRestore()
         restore = scheduler.schedule(Runnable { giveBack() }, coolDownMs(), TimeUnit.MILLISECONDS)
     }
 
-    /** A focus loss or a teardown: SCO suspends if transmit ran, and everything is restored at once. */
-    private fun dropNow() {
-        if (state == State.TX || state == State.RX_TX) onSuspend()
+    /** The cool-down's end, a focus loss or a teardown: SCO suspends if transmit ran, and all is given back at once. */
+    private fun giveBack() {
+        if (tx) onSuspend()
         restoreNow()
         system.abandonFocus()
         cooling = false
-        state = State.IDLE
-        onGiveBack()
-    }
-
-    /** The end of the cool-down: restores, then gives back the focus kept through it. */
-    private fun giveBack() {
-        restoreNow()
-        if (cooling) {
-            cooling = false
-            system.abandonFocus()
-        }
+        rx = false
+        tx = false
         onGiveBack()
     }
 

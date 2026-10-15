@@ -38,13 +38,13 @@ class AudioControllerImplSuspendTest {
     @Test
     fun `focus loss during RX restores mode and volume at once, with nothing deferred`() {
         assertTrue(controller.enterRx())
-        assertEquals(AudioControllerImpl.State.RX, controller.state)
+        assertTrue(controller.rx && !controller.tx)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         assertEquals(2, audio.volume, "a voice volume at its minimum is raised to the floor")
 
         controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
 
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(1, losses, "playback hears of the loss and stops its track")
         assertFalse(audio.holdsFocus)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode, "the restore runs in the loss itself")
@@ -60,7 +60,7 @@ class AudioControllerImplSuspendTest {
     fun `returnToIdle from RX restores and gives focus back at once`() {
         assertTrue(controller.enterRx())
         controller.returnToIdle()
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode, "a teardown keeps nothing warm")
         assertEquals(1, audio.volume)
         assertFalse(audio.holdsFocus, "paused media resumes now, not after the cool-down")
@@ -113,7 +113,7 @@ class AudioControllerImplSuspendTest {
         controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         assertEquals(1, suspends, "transmit focus lost: SCO suspends too")
         assertEquals(0, losses, "no playback to stop")
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         controller.exitTx() // the press ends; nothing is held any more
         assertEquals(1, audio.abandons)
         audio.grant = false // the phone call still holds focus
@@ -121,7 +121,7 @@ class AudioControllerImplSuspendTest {
         assertFalse(controller.enterRx())
         audio.grant = true // the call ended; the platform sends no GAIN to a request given back
         assertTrue(controller.enterTx())
-        assertEquals(AudioControllerImpl.State.TX, controller.state)
+        assertTrue(controller.tx && !controller.rx)
         assertTrue(audio.holdsFocus)
     }
 
@@ -129,9 +129,9 @@ class AudioControllerImplSuspendTest {
     fun `focus loss in full duplex drops both directions at once`() {
         controller.enterRx()
         controller.enterTx()
-        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        assertTrue(controller.rx && controller.tx)
         controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(1, audio.abandons)
         assertEquals(1, suspends)
         assertEquals(1, losses)
@@ -147,7 +147,7 @@ class AudioControllerImplSuspendTest {
         controller.enterRx()
         controller.enterTx()
         controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
-        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        assertTrue(controller.rx && controller.tx)
         assertTrue(audio.holdsFocus)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         assertEquals(0, suspends + losses + audio.abandons)
@@ -171,7 +171,7 @@ class AudioControllerImplSuspendTest {
     fun `focus loss or gain while idle changes nothing`() {
         controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         controller.onFocusChange(AudioManager.AUDIOFOCUS_GAIN)
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(0, audio.abandons)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertEquals(0, givenBack, "nothing was held")

@@ -31,7 +31,7 @@ class AudioControllerImplTest {
         audio.grant = false
         assertFalse(controller.enterRx())
         assertFalse(controller.enterTx())
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
     }
 
@@ -55,31 +55,31 @@ class AudioControllerImplTest {
         assertTrue(controller.enterRx())
         assertTrue(controller.enterRx(), "idempotent")
         assertTrue(controller.enterTx())
-        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        assertTrue(controller.rx && controller.tx)
         assertTrue(controller.enterTx(), "idempotent")
         controller.exitTx()
-        assertEquals(AudioControllerImpl.State.RX, controller.state)
+        assertTrue(controller.rx && !controller.tx)
         assertTrue(audio.holdsFocus, "playback still holds focus")
         assertEquals(0, audio.abandons)
         assertEquals(1, audio.requests, "one focus request for both directions")
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "playback still runs")
         controller.exitTx() // nothing to drop in RX
-        assertEquals(AudioControllerImpl.State.RX, controller.state)
+        assertTrue(controller.rx && !controller.tx)
     }
 
     @Test
     fun `TX then RX is full duplex too, and exitRx keeps transmit's focus, mode and SCO`() {
         controller.enterTx()
         assertTrue(controller.enterRx())
-        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        assertTrue(controller.rx && controller.tx)
         controller.exitRx()
-        assertEquals(AudioControllerImpl.State.TX, controller.state)
+        assertTrue(controller.tx && !controller.rx)
         assertTrue(audio.holdsFocus)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         assertEquals(0, suspends, "SCO is untouched")
         controller.exitRx() // nothing to drop in TX
         controller.exitTx()
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(0, audio.abandons, "kept through the cool-down")
         scheduler.advance(WARM_WINDOW_MS)
         assertFalse(audio.holdsFocus, "given back once both directions ended and the cool-down passed")
@@ -90,7 +90,7 @@ class AudioControllerImplTest {
     fun `exitRx from RX gives focus back with the mode, after the cool-down`() {
         controller.enterRx()
         controller.exitRx()
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertTrue(audio.holdsFocus, "paused media must not resume into the voice-call route")
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         scheduler.advance(WARM_WINDOW_MS - 1)
@@ -141,7 +141,7 @@ class AudioControllerImplTest {
     fun `exitTx from TX restores after the cool-down`() {
         controller.enterTx()
         controller.exitTx()
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         scheduler.advance(WARM_WINDOW_MS)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
@@ -153,7 +153,7 @@ class AudioControllerImplTest {
         controller.enterRx()
         controller.enterTx()
         controller.returnToIdle()
-        assertEquals(AudioControllerImpl.State.IDLE, controller.state)
+        assertFalse(controller.rx || controller.tx)
         assertEquals(1, suspends)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertEquals(1, audio.abandons)
@@ -199,7 +199,7 @@ class AudioControllerImplTest {
         speakerRoute = true
         controller.enterRx()
         assertTrue(controller.enterTx())
-        assertEquals(AudioControllerImpl.State.RX_TX, controller.state)
+        assertTrue(controller.rx && controller.tx)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker)
         assertEquals(1, audio.requests, "one focus request for both directions")
