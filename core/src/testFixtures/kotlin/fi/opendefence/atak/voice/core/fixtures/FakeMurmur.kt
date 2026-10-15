@@ -7,6 +7,7 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.concurrent.CountDownLatch
@@ -55,7 +56,13 @@ class FakeMurmur private constructor(
         fun sendHeader(
             type: Int,
             length: Long,
-        ) = write(byteArrayOf((type shr 8).toByte(), type.toByte()) + ByteArray(4) { i -> (length ushr (24 - 8 * i)).toByte() })
+        ) = write(
+            ByteBuffer
+                .allocate(Short.SIZE_BYTES + Int.SIZE_BYTES)
+                .putShort(type.toShort())
+                .putInt(length.toInt())
+                .array(),
+        )
 
         @Synchronized
         private fun write(bytes: ByteArray) {
@@ -90,15 +97,14 @@ class FakeMurmur private constructor(
 
         internal fun read() {
             val input = DataInputStream(socket.inputStream.buffered())
-            val header = ByteArray(MumbleMessageType.HEADER_BYTES)
             try {
                 while (true) {
-                    input.readFully(header)
-                    val h = MumbleMessageType.header(header)
-                    check(h.length <= MAX_FRAME) { "the client sent a frame of ${h.length} bytes" }
-                    val body = ByteArray(h.length.toInt())
+                    val type = input.readUnsignedShort()
+                    val length = input.readInt().toLong() and 0xFFFF_FFFFL
+                    check(length <= MAX_FRAME) { "the client sent a frame of $length bytes" }
+                    val body = ByteArray(length.toInt())
                     input.readFully(body)
-                    frames += Frame(h.type, body)
+                    frames += Frame(type, body)
                 }
             } catch (_: IOException) {
                 // the client went away, or the test closed the connection

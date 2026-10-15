@@ -84,6 +84,19 @@ class MumbleSessionTest {
     }
 
     @Test
+    fun `a length past Int MAX_VALUE is read unsigned, so it is over the cap too`() {
+        val (_, peer) = rig.secured()
+        lateinit var ended: Event.Ended
+        val records =
+            logged {
+                peer.sendHeader(MumbleMessageType.USER_STATE, 0xFFFF_FFFFL)
+                ended = assertIs<Event.Ended>(rig.next())
+            }
+        assertEquals(Refusal.LINK_LOST, ended.refusal)
+        assertTrue(warnings(records).any { "over the" in it }, "${warnings(records)}")
+    }
+
+    @Test
     fun `the server dropping the link ends it once, as lost, with the socket closed first`() {
         val (session, peer) = rig.secured()
         peer.close()

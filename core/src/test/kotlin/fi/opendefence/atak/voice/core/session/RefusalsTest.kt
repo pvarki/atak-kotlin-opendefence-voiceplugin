@@ -124,7 +124,6 @@ class RefusalsTest {
             SocketTimeoutException("Read timed out"),
             SSLException("Received fatal alert: certificate_required"), // the client key refused on the first read
             handshake("Remote host terminated the handshake", EOFException()),
-            FrameTooLarge(1L shl 20),
             IOException(IllegalStateException("not TLS")),
         )) {
             val (refusal, audit, warning) = classified(e)

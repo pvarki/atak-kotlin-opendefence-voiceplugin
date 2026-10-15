@@ -11,31 +11,15 @@ class MumbleMessageTypeTest {
     fun `the header is a big-endian uint16 type and uint32 length, then the body`() {
         val body = ByteArray(0x010203) { 7 }
         val frame = MumbleMessageType.frame(MumbleMessageType.PERMISSION_QUERY, body)
-        assertContentEquals(byteArrayOf(0x00, 0x14, 0x00, 0x01, 0x02, 0x03), frame.copyOf(MumbleMessageType.HEADER_BYTES))
-        assertEquals(MumbleMessageType.HEADER_BYTES + body.size, frame.size)
-        assertContentEquals(body, frame.copyOfRange(MumbleMessageType.HEADER_BYTES, frame.size))
+        assertContentEquals(byteArrayOf(0x00, 0x14, 0x00, 0x01, 0x02, 0x03), frame.copyOf(6))
+        assertContentEquals(body, frame.copyOfRange(6, frame.size))
+        assertContentEquals(byteArrayOf(-1, -1, 0, 0, 0, 0), MumbleMessageType.frame(0xFFFF, ByteArray(0))) // the top type
     }
 
     @Test
-    fun `a header decodes what frame encodes`() {
-        val header = MumbleMessageType.header(MumbleMessageType.frame(0xFFFF, ByteArray(300)))
-        assertEquals(0xFFFF, header.type)
-        assertEquals(300L, header.length)
-    }
-
-    @Test
-    fun `a length above Int MAX_VALUE stays positive`() {
-        // A hostile length must never turn negative and slip under a frame cap.
-        val header = MumbleMessageType.header(byteArrayOf(0x00, 0x01, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))
-        assertEquals(MumbleMessageType.UDP_TUNNEL, header.type)
-        assertEquals(0xFFFFFFFFL, header.length)
-    }
-
-    @Test
-    fun `out-of-range types and short headers are refused`() {
+    fun `out-of-range types are refused`() {
         assertFailsWith<IllegalArgumentException> { MumbleMessageType.frame(-1, ByteArray(0)) }
         assertFailsWith<IllegalArgumentException> { MumbleMessageType.frame(0x10000, ByteArray(0)) }
-        assertFailsWith<IllegalArgumentException> { MumbleMessageType.header(ByteArray(5)) }
     }
 
     @Test

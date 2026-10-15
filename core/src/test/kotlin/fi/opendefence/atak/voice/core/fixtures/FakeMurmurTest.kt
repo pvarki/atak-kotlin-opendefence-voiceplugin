@@ -41,11 +41,7 @@ class FakeMurmurTest {
         }
     }
 
-    private fun readFrame(): Pair<Int, ByteArray> {
-        val header = ByteArray(MumbleMessageType.HEADER_BYTES).also { input.readFully(it) }
-        val h = MumbleMessageType.header(header)
-        return h.type to ByteArray(h.length.toInt()).also { input.readFully(it) }
-    }
+    private fun readFrame(): Pair<Int, ByteArray> = input.readUnsignedShort() to ByteArray(input.readInt()).also { input.readFully(it) }
 
     @Test
     fun `the client's frames reach the test, pings skipped when another type is expected`() {
@@ -79,8 +75,8 @@ class FakeMurmurTest {
         assertEquals(MumbleMessageType.SERVER_SYNC, type)
         assertEquals(sync, Mumble.ServerSync.parseFrom(body))
         assertEquals(MumbleMessageType.UDP_TUNNEL to listOf<Byte>(1, 2), readFrame().let { it.first to it.second.toList() })
-        val header = ByteArray(MumbleMessageType.HEADER_BYTES).also { input.readFully(it) }
-        assertEquals(0xFFFF_FFFFL, MumbleMessageType.header(header).length)
+        assertEquals(MumbleMessageType.USER_STATE, input.readUnsignedShort())
+        assertEquals(0xFFFF_FFFF.toInt(), input.readInt())
     }
 
     @Test

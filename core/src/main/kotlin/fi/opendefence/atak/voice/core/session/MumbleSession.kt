@@ -171,14 +171,13 @@ internal class MumbleSession(
     // Reads until the server rejects or removes us (the returned end) or the link fails (an exception).
     private fun readLoop(tls: SSLSocket): Event.Ended {
         val input = DataInputStream(tls.inputStream.buffered())
-        val header = ByteArray(MumbleMessageType.HEADER_BYTES)
         while (true) {
-            input.readFully(header)
-            val h = MumbleMessageType.header(header)
-            if (h.length > FRAME_CAP_BYTES) throw FrameTooLarge(h.length)
-            val body = ByteArray(h.length.toInt())
+            val type = input.readUnsignedShort()
+            val length = input.readInt().toLong() and 0xFFFF_FFFFL
+            if (length > FRAME_CAP_BYTES) throw IOException("frame of $length bytes over the $FRAME_CAP_BYTES-byte cap")
+            val body = ByteArray(length.toInt())
             input.readFully(body)
-            dispatch(h.type, body)?.let { return it }
+            dispatch(type, body)?.let { return it }
         }
     }
 
@@ -267,11 +266,6 @@ internal class MumbleSession(
         private const val MIN_BANDWIDTH = 40_000
     }
 }
-
-/** A frame header announcing more than [MumbleSession.FRAME_CAP_BYTES]. */
-internal class FrameTooLarge(
-    length: Long,
-) : IOException("frame of $length bytes over the ${MumbleSession.FRAME_CAP_BYTES}-byte cap")
 
 private fun Socket.closeQuietly() {
     try {
