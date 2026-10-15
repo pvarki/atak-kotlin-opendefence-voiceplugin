@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.playback
 
-import android.util.Log
-import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.WarnLimiter
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 /** Decoders kept at once; the least recently used one goes first (REV 10, P11). */
 internal const val DECODER_LRU = 32
@@ -29,9 +27,6 @@ internal const val SPEAKER_BACKLOG_SAMPLES = SCO_PENDING_MAX_SAMPLES
 
 /** A speaker's queue starts this big and doubles as it fills, up to [SPEAKER_BACKLOG_SAMPLES]. */
 private const val QUEUE_START_SAMPLES = 8 * FRAME_SAMPLES
-
-/** At most one warning this often for a full queue, and one for failing decoders. */
-internal const val DROP_WARN_EVERY_MS = 10_000L
 
 /**
  * Decoder failures that mute a session for [DECODER_IDLE_MS] once they fall within [DECODER_IDLE_MS] of each other,
@@ -110,13 +105,13 @@ internal class AudioPlayback(
     private val pending = AtomicInteger()
     private val requests = ConcurrentLinkedQueue<Request>()
     private val woken = AtomicBoolean()
-    private val lastDropWarning = AtomicLong(-DROP_WARN_EVERY_MS) // the first drop warns
+    private val dropWarning = WarnLimiter(now)
 
     // The playback thread's own.
     private val speakers = LinkedHashMap<Int, Speaker>(DECODER_LRU, 0.75f, true) // access order: eldest = LRU
     private val muted = HashMap<Int, Long>()
     private val failures = HashMap<Int, ArrayDeque<Long>>() // per session, outliving its Speaker
-    private var lastDecoderWarning = -DROP_WARN_EVERY_MS
+    private val decoderWarning = WarnLimiter(now)
     private var cancelExpiry: (() -> Unit)? = null
 
     // Under [lock], shared with the writer: every speaker's queue and play state, the speakers mixed, the tone, the
@@ -154,21 +149,13 @@ internal class AudioPlayback(
         while (true) {
             val waiting = pending.get()
             if (waiting >= PLAY_QUEUE_MAX) {
-                warnDropped()
+                dropWarning.warn("playback queue full: dropping voice packets")
                 return
             }
             // A compare-and-set, never an increment that is undone: the count itself never passes the bound.
             if (pending.compareAndSet(waiting, waiting + 1)) break
         }
         submit(Request.Packet(session, opus, last))
-    }
-
-    private fun warnDropped() {
-        val t = now()
-        val previous = lastDropWarning.get()
-        if (t - previous >= DROP_WARN_EVERY_MS && lastDropWarning.compareAndSet(previous, t)) {
-            Log.w(TAG, "playback queue full: dropping voice packets")
-        }
     }
 
     /**
@@ -479,10 +466,7 @@ internal class AudioPlayback(
         forget(session)
         failures.remove(session)
         muted[session] = t + DECODER_IDLE_MS
-        if (t - lastDecoderWarning >= DROP_WARN_EVERY_MS) {
-            lastDecoderWarning = t
-            Log.w(TAG, "$what (${e.javaClass.simpleName}): muted for ${DECODER_IDLE_MS / 1000} s")
-        }
+        decoderWarning.warn("$what (${e.javaClass.simpleName}): muted for ${DECODER_IDLE_MS / 1000} s")
     }
 
     /**

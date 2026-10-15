@@ -5,6 +5,7 @@ import android.os.DeadObjectException
 import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.WarnLimiter
 import fi.opendefence.atak.voice.audio.gatt.PttReader
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
@@ -19,10 +20,6 @@ import fi.opendefence.atak.voice.audio.tx.TxController
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executor
-import java.util.concurrent.atomic.AtomicLong
-
-/** At most one WARNING this often for refused input ids, addresses and play packets, and failed listener calls (§11.6). */
-internal const val REFUSED_WARN_EVERY_MS = 10_000L
 
 /** An arm token's length: 128 random bits, new for every attach. */
 private const val ARM_TOKEN_BYTES = 16
@@ -92,12 +89,12 @@ internal class Plant(
     private val releaseAudio: () -> Unit,
     private val scan: (on: Boolean) -> Unit,
     private val openPtt: (address: String, reader: Int) -> PttReader,
-    private val now: () -> Long,
+    now: () -> Long,
 ) {
-    private val lastInputWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
-    private val lastAddressWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
-    private val lastPlayWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
-    private val lastListenerWarning = AtomicLong(-REFUSED_WARN_EVERY_MS)
+    private val inputWarning = WarnLimiter(now)
+    private val addressWarning = WarnLimiter(now)
+    private val playWarning = WarnLimiter(now)
+    private val listenerWarning = WarnLimiter(now)
     private val random = SecureRandom()
 
     // The audio thread's own.
@@ -172,7 +169,7 @@ internal class Plant(
         last: Boolean,
     ) {
         if (opus == null || opus.size > MAX_OPUS_BYTES) {
-            warn(lastPlayWarning, "voice packet over $MAX_OPUS_BYTES bytes: dropped")
+            playWarning.warn("voice packet over $MAX_OPUS_BYTES bytes: dropped")
             return
         }
         playback(session, opus, last)
@@ -183,7 +180,7 @@ internal class Plant(
     /** The device whose reader alone is opened; null for none. */
     fun selectPtt(address: String?) {
         if (address != null && !BT_ADDRESS.matches(address)) {
-            warn(lastAddressWarning, "PTT device address refused")
+            addressWarning.warn("PTT device address refused")
             return
         }
         postAttached { select(address) }
@@ -351,26 +348,17 @@ internal class Plant(
             // death link reports as well.
             // Posted: this runs inside a TxController method, which must finish before the teardown changes its state.
             val generation = listenerGeneration
-            if (alive(l)) warn(lastListenerWarning, "listener call dropped: ${e.javaClass.simpleName}") else post { died(generation) }
+            if (alive(l)) listenerWarning.warn("listener call dropped: ${e.javaClass.simpleName}") else post { died(generation) }
         } catch (e: RemoteException) {
-            warn(lastListenerWarning, "listener call failed: ${e.javaClass.simpleName}")
+            listenerWarning.warn("listener call failed: ${e.javaClass.simpleName}")
         }
     }
 
     /** The id when the binder may send it; null, with a rate-limited WARNING, otherwise. */
     private fun binderInput(inputId: String?): String? {
         if (inputId == INPUT_SCREEN || inputId == INPUT_KEY) return inputId
-        warn(lastInputWarning, "PTT input id refused: only the screen and key ids cross the binder")
+        inputWarning.warn("PTT input id refused: only the screen and key ids cross the binder")
         return null
-    }
-
-    private fun warn(
-        last: AtomicLong,
-        line: String,
-    ) {
-        val t = now()
-        val previous = last.get()
-        if (t - previous >= REFUSED_WARN_EVERY_MS && last.compareAndSet(previous, t)) Log.w(TAG, line)
     }
 
     /** The audio executor drops work after shutdown (VoiceService's DiscardPolicy), so a late call does nothing. */

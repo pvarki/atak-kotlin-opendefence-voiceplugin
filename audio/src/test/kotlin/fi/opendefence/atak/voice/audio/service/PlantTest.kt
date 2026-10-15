@@ -5,6 +5,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
 import android.util.Log
+import fi.opendefence.atak.voice.audio.WARN_EVERY_MS
 import fi.opendefence.atak.voice.audio.gatt.PttReader
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
@@ -387,7 +388,7 @@ class PlantTest {
         assertEquals(emptyList(), rig.ptt)
         assertEquals(1, warnings("PTT input id refused"))
         assertTrue(Log.lines.none { "gatt" in it }, "the caller's string is never logged")
-        scheduler.advance(REFUSED_WARN_EVERY_MS)
+        scheduler.advance(WARN_EVERY_MS)
         plant.pttDown("gatt")
         assertEquals(2, warnings("PTT input id refused"))
 
@@ -608,7 +609,7 @@ class PlantTest {
         assertTrue(tx.foreground)
         assertEquals(0, releases)
         assertEquals(1, warnings("listener call dropped"))
-        scheduler.advance(REFUSED_WARN_EVERY_MS)
+        scheduler.advance(WARN_EVERY_MS)
         l.fail = RemoteException()
         plant.onPtt(PTT_PERMIT)
         assertEquals(1, warnings("listener call failed"))

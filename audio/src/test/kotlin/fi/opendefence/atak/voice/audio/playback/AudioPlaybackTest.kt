@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.playback
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
+import fi.opendefence.atak.voice.audio.WARN_EVERY_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
@@ -748,10 +749,10 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a full queue warns once per DROP_WARN_EVERY_MS`() {
+    fun `a full queue warns once per WARN_EVERY_MS`() {
         Log.lines.clear()
         repeat(PLAY_QUEUE_MAX + 3) { playback.play(1, packet(1), false) }
-        scheduler.advance(DROP_WARN_EVERY_MS - 1) // the packets are taken, so drop more
+        scheduler.advance(WARN_EVERY_MS - 1) // the packets are taken, so drop more
         repeat(PLAY_QUEUE_MAX + 1) { playback.play(1, packet(1), false) }
         assertEquals(1, Log.lines.count { it.startsWith("W/ODVoice: playback queue full") })
         scheduler.advance(1)
