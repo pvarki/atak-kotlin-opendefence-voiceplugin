@@ -255,12 +255,9 @@ internal class Plant(
         token: ByteArray,
     ) {
         if (!gate.isCurrent(generation)) return // detached, or a newer attach came meanwhile and its task follows
-        dropListener()
         // A re-attach with no teardown before it (ATAK reloaded while another bind kept the service): no input of the
         // old attach may stay held or locked out into this one.
-        tx.abort(withTone = false)
-        dispatcher.releaseAll()
-        dropPtt()
+        endAttach()
         listener = l
         listenerGeneration = generation
         armToken = token
@@ -297,10 +294,7 @@ internal class Plant(
     }
 
     private fun stop() {
-        dropListener()
-        tx.abort(withTone = false)
-        dispatcher.releaseAll()
-        dropPtt()
+        endAttach()
         tx.canTalk = false
         tx.foreground = false
         releaseAudio()
@@ -329,23 +323,23 @@ internal class Plant(
         releaseGatt()
     }
 
-    // No scan and no device: the teardown, and the start of every attach.
-    private fun dropPtt() {
-        scan(false)
-        closePtt()
-    }
-
     private fun releaseGatt() {
         if (!gattDown) return
         gattDown = false
         dispatcher.up(INPUT_GATT)
     }
 
-    private fun dropListener() {
+    // The teardown's first steps, and every attach's: no listener or arm token, no transmit, no held or locked-out
+    // input, no scan and no device.
+    private fun endAttach() {
         unlink?.invoke()
         unlink = null
         listener = null
         armToken = null
+        tx.abort(withTone = false)
+        dispatcher.releaseAll()
+        scan(false)
+        closePtt()
     }
 
     private fun call(block: (IVoiceListener) -> Unit) {
