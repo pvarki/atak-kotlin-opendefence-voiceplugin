@@ -29,8 +29,6 @@ internal class FakeAudioController : AudioController {
     var exits = 0
         private set
 
-    override fun enterRx(): Boolean = true
-
     override fun enterTx(): Boolean {
         enters++
         if (grantFocus) {
@@ -45,14 +43,10 @@ internal class FakeAudioController : AudioController {
         txOn = false
     }
 
-    override fun exitRx() = Unit
-
-    override fun returnToIdle() {
+    fun returnToIdle() {
         txOn = false
         warm = false
     }
-
-    override fun shutdown() = returnToIdle()
 }
 
 /**

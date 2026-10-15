@@ -45,8 +45,9 @@ internal class SystemAudio(
 
 /**
  * Audio focus, the audio mode and the voice-call volume, with no Telecom. States: IDLE, RX, TX and RX_TX (full
- * duplex). Two callers drive it: transmit (enterTx, exitTx) and playback (enterRx, exitRx). Runs on the audio
- * thread, which [scheduler] is.
+ * duplex). The one audio-focus path: transmit (enterTx, exitTx) and playback (enterRx, exitRx) start and stop audio
+ * only through it, never through AudioManager's focus or mode directly; SCO is ScoLink's. Runs on the audio thread,
+ * which [scheduler] is.
  *
  * One focus request is held while either direction runs: leaving IDLE asks for it, and it is given back only when
  * both directions have ended, so ending one never takes focus from the other. Either direction raises a voice-call
@@ -68,8 +69,6 @@ internal class SystemAudio(
  * mode is restored with MODE_NORMAL, never a saved value: from Android 12 the mode is a request per process, and
  * getMode() returns the mode owner's, which may be another app's, so setting a saved value back could leave this
  * process in communication mode.
- *
- * [returnToIdle] (unbind, death, teardown) drops everything at once in every state, the cool-down included.
  *
  * A focus loss (a phone call, an alarm) restores at once, gives the request back and returns to IDLE: a restore that
  * fired later would overwrite the call's own mode and volume. During transmit it also suspends SCO through
@@ -106,7 +105,8 @@ internal class AudioControllerImpl(
     override val warm: Boolean
         get() = state != State.IDLE || cooling
 
-    override fun enterRx(): Boolean {
+    /** Incoming voice is about to play. True when focus is held afterwards; never engages SCO. */
+    fun enterRx(): Boolean {
         when (state) {
             State.RX, State.RX_TX -> {
                 return true
@@ -154,7 +154,8 @@ internal class AudioControllerImpl(
         }
     }
 
-    override fun exitRx() {
+    /** Playback ended. Transmit, if it runs, keeps focus, the mode and SCO. */
+    fun exitRx() {
         when (state) {
             State.RX -> {
                 engageForPlayback() // in the burst's silence, for a reply press
@@ -171,11 +172,10 @@ internal class AudioControllerImpl(
         }
     }
 
-    override fun returnToIdle() {
+    /** Drops everything at once, the cool-down included: unbind, death, teardown. Safe in any state. */
+    fun returnToIdle() {
         if (state != State.IDLE || cooling) dropNow()
     }
-
-    override fun shutdown() = returnToIdle()
 
     /**
      * Ahead of the track a transmit burst's end opens, and only while the cool-down holds focus: selects the speaker on

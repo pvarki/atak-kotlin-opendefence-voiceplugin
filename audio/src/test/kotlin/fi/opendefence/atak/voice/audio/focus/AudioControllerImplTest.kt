@@ -291,12 +291,4 @@ class AudioControllerImplTest {
         scheduler.advance(WARM_WINDOW_MS)
         assertEquals(4, audio.volume, "the restore never overwrites it")
     }
-
-    @Test
-    fun `shutdown restores at once`() {
-        controller.enterRx()
-        controller.shutdown()
-        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
-        assertEquals(0, scheduler.queued)
-    }
 }

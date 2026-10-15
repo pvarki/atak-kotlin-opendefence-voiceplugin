@@ -81,7 +81,7 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  *
  * The parameters are the hardware: [schedule] runs a task on the playback thread after a delay and returns its
  * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link (focus
- * true is AudioController.enterRx, false is exitRx, which leaves a running transmit alone); [needsSco] says the route
+ * true is the controller's enterRx, false its exitRx, which leaves a running transmit alone); [needsSco] says the route
  * is HFP-only Bluetooth; [prepare] builds a track without SCO and leaves it stopped; [open] starts that one, or builds
  * and starts another, over SCO behind the silence it is given, hands it to the writer and returns its number (0 for
  * none), and [close] takes it back and releases it, a built one too; [queued] is the most audio the mix holds for any

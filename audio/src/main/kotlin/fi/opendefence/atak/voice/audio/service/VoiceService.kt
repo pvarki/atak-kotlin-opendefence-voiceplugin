@@ -364,7 +364,7 @@ class VoiceService : Service() {
             router.stop()
             policy.stop()
             scoLink.forceStop()
-            controller.shutdown()
+            controller.returnToIdle()
             onPlay {
                 playback.clear()
                 sink.teardown()
