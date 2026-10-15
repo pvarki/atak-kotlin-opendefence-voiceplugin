@@ -199,6 +199,9 @@ class VoicePlugin(
             ) = guarded("profile") { if (AtakProfile.concerns(key)) readProfile() }
         }
 
+    // The Active Key's latest event time, on main: a press SamsungKey reports began then.
+    private var keyEventTime = 0L
+
     // ATAK's key events, on main: only the Active Key's are consumed.
     private val keys =
         object : View.OnKeyListener {
@@ -208,9 +211,7 @@ class VoicePlugin(
                 event: KeyEvent?,
             ): Boolean {
                 var consumed = false
-                if (event != null && keyCode == SamsungKey.KEY_CODE && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    timePress("key", event.eventTime)
-                }
+                if (event != null && keyCode == SamsungKey.KEY_CODE) keyEventTime = event.eventTime
                 guarded("key") { consumed = event != null && samsungKey?.onKey(keyCode, event.action, event.repeatCount) == true }
                 return consumed
             }
@@ -583,6 +584,7 @@ class VoicePlugin(
 
     // The Samsung key, as the screen's PTT is: never queued.
     private fun keyPtt(down: Boolean) {
+        if (down) timePress("key", keyEventTime) // where SamsungKey decided the press
         val p = plant ?: return
         if (down) p.pttDown(IVoicePlant.INPUT_KEY) else p.pttUp(IVoicePlant.INPUT_KEY)
     }
