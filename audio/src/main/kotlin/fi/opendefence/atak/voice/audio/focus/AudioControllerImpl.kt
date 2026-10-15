@@ -42,8 +42,10 @@ internal class SystemAudio(
  * One focus request is held while either direction runs: leaving IDLE asks for it, and it is given back only when
  * both directions have ended, so ending one never takes focus from the other. Engaging sets MODE_IN_COMMUNICATION
  * and raises a voice-call volume at its minimum to [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other
- * volume alone; for playback it also selects the speaker when [useSpeaker] says the route
- * is the speaker (otherwise a voice-communication stream plays on the earpiece). After an orderly end focus, the
+ * volume alone; for playback it first selects the speaker when [useSpeaker] says the route is the speaker
+ * (otherwise a voice-communication stream plays on the earpiece). Selected ahead of the mode, the speaker comes with
+ * it; selected after, the call path starts on the earpiece and moves, which on an SM-A356B cost a cold burst about
+ * 220 ms and sometimes opened its track on the earpiece. After an orderly end focus, the
  * mode and the volume are kept for [SCO_COOLDOWN_MS] and then given back together, so a quick reply finds everything
  * warm and paused media never resumes into the voice-call route in between. The restore puts the volume back only
  * while it is still the raised one: a volume the user changed is left alone. The mode is restored with MODE_NORMAL,
@@ -97,8 +99,8 @@ internal class AudioControllerImpl(
 
             State.IDLE -> {
                 if (!cooling && !focus("playback")) return false
+                selectSpeaker() // ahead of the mode: see the class comment
                 engage()
-                selectSpeaker()
                 state = State.RX
             }
         }

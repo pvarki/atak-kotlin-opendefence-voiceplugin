@@ -191,6 +191,7 @@ class FakeAudio {
     var speaker = false
     var grant = true
     val speakerCalls = mutableListOf<Boolean>()
+    var modeAtSpeaker: Int? = null // the mode when the speaker was last selected
     var requests = 0
     var abandons = 0
     private val focus = mutableSetOf<String>()
@@ -213,6 +214,7 @@ class FakeAudio {
             speakerOn = { speaker },
             setSpeaker = {
                 speakerCalls += it
+                if (it) modeAtSpeaker = mode
                 speaker = it
             },
             voiceVolume = { volume },

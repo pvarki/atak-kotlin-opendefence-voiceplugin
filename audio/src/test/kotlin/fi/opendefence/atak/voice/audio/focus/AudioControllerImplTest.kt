@@ -178,6 +178,14 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `a cold burst selects the speaker before the mode, so the mode starts on it`() {
+        speakerRoute = true
+        controller.enterRx()
+        assertEquals(AudioManager.MODE_NORMAL, audio.modeAtSpeaker)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+    }
+
+    @Test
     fun `no speaker selection off the speaker route or for transmit`() {
         controller.enterTx()
         controller.exitTx()
