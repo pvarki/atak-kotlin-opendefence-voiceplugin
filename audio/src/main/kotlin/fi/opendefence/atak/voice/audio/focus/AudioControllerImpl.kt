@@ -9,9 +9,9 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.after
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 /** A voice-call volume at its minimum is raised to this share of its maximum, and no further. */
 private const val VOICE_VOLUME_FLOOR_SHARE = 0.2
@@ -176,7 +176,7 @@ internal class AudioControllerImpl(
     private fun release() {
         cooling = true
         cancelRestore()
-        restore = scheduler.schedule(Runnable { giveBack() }, coolDownMs(), TimeUnit.MILLISECONDS)
+        restore = scheduler.after(coolDownMs()) { giveBack() }
     }
 
     /** The cool-down's end, a focus loss or a teardown: SCO suspends if transmit ran, and all is given back at once. */

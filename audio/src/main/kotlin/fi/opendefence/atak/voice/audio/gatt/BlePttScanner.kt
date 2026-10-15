@@ -10,11 +10,11 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.after
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import java.util.UUID
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 /** A scan stops on its own after this long: the binder's figure, which the plugin's pane counts down too. */
 internal const val SCAN_MS = IVoicePlant.PTT_SCAN_MS.toLong()
@@ -100,7 +100,7 @@ internal class PttScan<S : Any>(
             found.forEach { (address, name) -> onFound(name, address) }
         }
         timeout?.cancel(false)
-        timeout = scheduler.schedule(Runnable { stop() }, SCAN_MS, TimeUnit.MILLISECONDS)
+        timeout = scheduler.after(SCAN_MS) { stop() }
     }
 
     fun stop() {

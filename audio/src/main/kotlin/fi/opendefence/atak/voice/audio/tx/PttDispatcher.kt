@@ -4,9 +4,9 @@ package fi.opendefence.atak.voice.audio.tx
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.after
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 /** The hard transmit cap, a constant with no setting (plan §2.4): a held press ends here. */
 internal const val TX_CAP_MS = 30_000L
@@ -75,8 +75,8 @@ internal class PttDispatcher(
 
     private fun arm() {
         disarm()
-        warning = scheduler.schedule(Runnable { warn() }, TX_CAP_MS - WARN_LEAD_MS, TimeUnit.MILLISECONDS)
-        cutoff = scheduler.schedule(Runnable { onCap() }, TX_CAP_MS, TimeUnit.MILLISECONDS)
+        warning = scheduler.after(TX_CAP_MS - WARN_LEAD_MS) { warn() }
+        cutoff = scheduler.after(TX_CAP_MS) { onCap() }
     }
 
     private fun disarm() {

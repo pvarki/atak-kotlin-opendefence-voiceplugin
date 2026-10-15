@@ -10,9 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.after
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 /** How long an SCO request may take to reach CONNECTED. */
 internal const val SCO_ACQUIRE_MS = 3_000L
@@ -109,7 +109,7 @@ internal class ScoLink(
             return
         }
         Log.i(TAG, "SCO selection dropped by the platform: selecting it again")
-        repinned = scheduler.schedule(Runnable { repinned = null }, REPIN_WINDOW_MS, TimeUnit.MILLISECONDS)
+        repinned = scheduler.after(REPIN_WINDOW_MS) { repinned = null }
         reselect()
     }
 
@@ -159,27 +159,23 @@ internal class ScoLink(
         reselected: Boolean,
     ) {
         readiness =
-            scheduler.schedule(
-                Runnable {
-                    if (state != State.CONNECTING) return@Runnable
-                    when {
-                        pinned() -> {
-                            transitionTo(State.CONNECTED)
-                        }
-
-                        (attempt + 1) * READINESS_POLL_MS >= SCO_ACQUIRE_MS -> {
-                            Log.w(TAG, "SCO not up after $SCO_ACQUIRE_MS ms")
-                            if (reselected) handleSystemSuspend() else disconnect(State.DISCONNECTED)
-                        }
-
-                        else -> {
-                            checkReady(attempt + 1, reselected)
-                        }
+            scheduler.after(READINESS_POLL_MS) {
+                if (state != State.CONNECTING) return@after
+                when {
+                    pinned() -> {
+                        transitionTo(State.CONNECTED)
                     }
-                },
-                READINESS_POLL_MS,
-                TimeUnit.MILLISECONDS,
-            )
+
+                    (attempt + 1) * READINESS_POLL_MS >= SCO_ACQUIRE_MS -> {
+                        Log.w(TAG, "SCO not up after $SCO_ACQUIRE_MS ms")
+                        if (reselected) handleSystemSuspend() else disconnect(State.DISCONNECTED)
+                    }
+
+                    else -> {
+                        checkReady(attempt + 1, reselected)
+                    }
+                }
+            }
     }
 
     private fun disconnect(next: State) {

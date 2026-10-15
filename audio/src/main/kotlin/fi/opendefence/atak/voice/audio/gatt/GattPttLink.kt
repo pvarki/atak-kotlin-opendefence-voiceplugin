@@ -4,9 +4,9 @@ package fi.opendefence.atak.voice.audio.gatt
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.after
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 /** The platform side of [GattPttLink], one connection [C] at a time. Every call runs on odvoice-audio. */
 internal interface GattPort<C : Any> {
@@ -202,14 +202,10 @@ internal class GattPttLink<C : Any>(
         val auto = attempt >= DIRECT_RETRIES
         val delay = retryDelayMs(attempt++)
         retry =
-            scheduler.schedule(
-                Runnable {
-                    retry = null
-                    connect(auto)
-                },
-                delay,
-                TimeUnit.MILLISECONDS,
-            )
+            scheduler.after(delay) {
+                retry = null
+                connect(auto)
+            }
     }
 
     private fun cancelRetry() {

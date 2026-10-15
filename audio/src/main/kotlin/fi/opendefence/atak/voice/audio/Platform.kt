@@ -2,10 +2,19 @@
 package fi.opendefence.atak.voice.audio
 
 import android.util.Log
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /** The plugin's one logcat tag, as in :core; security events log as Log.e(TAG, "AUDIT ..."). */
 internal const val TAG = "ODVoice"
+
+/** Runs [task] on this scheduler [ms] from now. */
+internal fun ScheduledExecutorService.after(
+    ms: Long,
+    task: () -> Unit,
+): ScheduledFuture<*> = schedule(Runnable(task), ms, TimeUnit.MILLISECONDS)
 
 /**
  * At most one WARNING of a kind this often: refused binder input and failed listener calls (plan §11.6), a full

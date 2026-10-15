@@ -5,6 +5,7 @@ package fi.opendefence.atak.voice.audio.tx
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.after
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.OpusEncoder
 import fi.opendefence.atak.voice.audio.focus.AudioController
@@ -18,7 +19,6 @@ import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
 /**
@@ -266,7 +266,7 @@ internal class TxController(
                 coldSco = true // a link coming up after the acquire, a re-selected one too, is cold
                 state = State.ACQUIRING_SCO
                 timer =
-                    schedule(SCO_ACQUIRE_MS) {
+                    scheduler.after(SCO_ACQUIRE_MS) {
                         if (state == State.ACQUIRING_SCO) denyWithoutSco("not up after $SCO_ACQUIRE_MS ms")
                     }
             }
@@ -416,7 +416,7 @@ internal class TxController(
         primeLiveFrames = 0
         capture(burst)
         // Only now: a cold record with the platform's voice effects can take most of the timeout just to start.
-        timer = schedule(if (coldSco) PRIME_COLD_MS else PRIME_MS) { onPrimeTimeout() }
+        timer = scheduler.after(if (coldSco) PRIME_COLD_MS else PRIME_MS) { onPrimeTimeout() }
     }
 
     private fun primeFrame(pcm: ShortArray) {
@@ -456,7 +456,7 @@ internal class TxController(
         cancelTimer()
         state = State.PERMIT
         if (coldSco) {
-            timer = schedule(COLD_SCO_HOLD_MS) { if (state == State.PERMIT) playPermit() }
+            timer = scheduler.after(COLD_SCO_HOLD_MS) { if (state == State.PERMIT) playPermit() }
         } else {
             playPermit()
         }
@@ -506,7 +506,7 @@ internal class TxController(
         val tail = if (holdsSco || scoLink.state == ScoLink.State.CONNECTED) TONE_TAIL_SCO_MS else TONE_TAIL_MS
         // One frame more: a frame read just before the gate opens still holds audio from a frame's time earlier.
         timer =
-            schedule(queuedMs.coerceAtLeast(0) + tail + FRAME_MS) {
+            scheduler.after(queuedMs.coerceAtLeast(0) + tail + FRAME_MS) {
                 timer = null
                 gateOpen = true
             }
@@ -611,7 +611,7 @@ internal class TxController(
             scoLink.acquire(this) // a selection that fails at once plays the tone from in here
         }
         if (!denyWaitsForSco) return
-        timer = schedule(SCO_ACQUIRE_MS) { if (state == State.DENYING && denyWaitsForSco) playDeny() }
+        timer = scheduler.after(SCO_ACQUIRE_MS) { if (state == State.DENYING && denyWaitsForSco) playDeny() }
     }
 
     private fun playDeny() {
@@ -625,7 +625,7 @@ internal class TxController(
         val id = ++toneSeq
         pendingTone = t
         cancelTone = tone(t, id)
-        timer = schedule(TptToneGenerator.durationMs(t) * 2 + TONE_DONE_SLACK_MS) { onToneLost(id) }
+        timer = scheduler.after(TptToneGenerator.durationMs(t) * 2 + TONE_DONE_SLACK_MS) { onToneLost(id) }
     }
 
     private fun cancelPendingTone() {
@@ -657,15 +657,15 @@ internal class TxController(
         if (holdsSco) {
             cancel(coolDown)
             coolDown =
-                schedule(SCO_COOLDOWN_MS) {
+                scheduler.after(SCO_COOLDOWN_MS) {
                     coolDown = null
                     if (state == State.IDLE) releaseSco()
                 }
         }
         cancel(refractoryWarm)
         cancel(refractoryCold)
-        refractoryWarm = schedule(REFRACTORY_WARM_MS) { refractoryWarm = null }
-        refractoryCold = schedule(REFRACTORY_COLD_MS) { refractoryCold = null }
+        refractoryWarm = scheduler.after(REFRACTORY_WARM_MS) { refractoryWarm = null }
+        refractoryCold = scheduler.after(REFRACTORY_COLD_MS) { refractoryCold = null }
         onPtt(PTT_IDLE)
     }
 
@@ -752,11 +752,6 @@ internal class TxController(
     private fun cancel(f: ScheduledFuture<*>?) {
         f?.cancel(false)
     }
-
-    private fun schedule(
-        ms: Long,
-        task: () -> Unit,
-    ): ScheduledFuture<*> = scheduler.schedule(Runnable { task() }, ms, TimeUnit.MILLISECONDS)
 
     companion object {
         /** The root mean square of a frame's samples; 0 for an empty frame. */
