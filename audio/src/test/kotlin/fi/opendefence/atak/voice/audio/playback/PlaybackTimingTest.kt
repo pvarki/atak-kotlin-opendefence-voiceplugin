@@ -86,7 +86,7 @@ class PlaybackTimingTest {
                 "rx.mix warm=1 cushion=$CUSHION_START_MS", // speaker 5's next burst, on the open track; no delay counted yet
                 "rx.play last=1",
                 "rx.dec",
-                "rx.burst conceal=40 late=20 plc=40", // its last packet came after its concealment
+                "rx.burst conceal=35 late=20 plc=40", // its last packet came after its concealment, which fades out
             ),
             lines,
         )

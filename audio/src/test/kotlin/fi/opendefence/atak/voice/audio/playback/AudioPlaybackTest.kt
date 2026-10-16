@@ -265,7 +265,7 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `concealment stops after CONCEAL_MAX_SAMPLES in a row, and the speaker stalls owing nothing`() {
+    fun `concealment stops after CONCEAL_MAX_SAMPLES in a row, fading out, and the speaker stalls owing nothing`() {
         concealed = -1
         packets(4)
         scheduler.runUntilIdle()
@@ -277,7 +277,9 @@ class AudioPlaybackTest {
                 out.copyOf()
             }
         val concealing = CONCEAL_MAX_SAMPLES / PULL_SAMPLES
-        assertTrue(heard.take(concealing).all { pull -> pull.all { it.toInt() == -1000 } })
+        assertTrue(heard.take(concealing - 1).all { pull -> pull.all { it.toInt() == -1000 } })
+        assertEquals(-1000, heard[concealing - 1].first().toInt())
+        assertEquals(0, heard[concealing - 1].last().toInt(), "the last of it fades out")
         assertTrue(heard.drop(concealing).all { pull -> pull.all { it.toInt() == 0 } }, "then silence")
         assertEquals(4 + CONCEAL_MAX_SAMPLES / FRAME_SAMPLES, decodes)
         packets(2, level = 2) // the stall's audio at last, none of it late any more: too little to resume
@@ -285,7 +287,9 @@ class AudioPlaybackTest {
         assertEquals(0, pull())
         packets(1, level = 3)
         scheduler.runUntilIdle()
-        assertEquals(listOf(2000, 2000, 2000, 2000, 3000, 3000), List(6) { pull() }, "re-anchored, every frame heard")
+        playback.pull(out)
+        assertEquals(0, out[0].toInt(), "it resumes fading in")
+        assertEquals(listOf(2000, 2000, 2000, 3000, 3000), List(5) { pull() }, "re-anchored, every frame heard")
     }
 
     @Test
@@ -472,14 +476,15 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a terminator behind the last audio stops the concealment, and the burst ends once what it holds played`() {
+    fun `a terminator behind the last audio stops the concealment, and what it owed fades out`() {
         packets(4)
         scheduler.runUntilIdle()
         repeat(8) { pull() } // played out; the last pull asked for concealment
         scheduler.runUntilIdle()
         playback.play(1, ByteArray(0), true)
         scheduler.runUntilIdle()
-        assertEquals(listOf(PULLED_AUDIBLE, PULLED_AUDIBLE or PULLED_BURST_END, 0), List(3) { playback.pull(out) })
+        assertEquals(FADE_SAMPLES, playback.queued(), "the owed concealment fades out at once")
+        assertEquals(listOf(PULLED_AUDIBLE or PULLED_BURST_END, 0), List(2) { playback.pull(out) })
         scheduler.runUntilIdle()
         assertEquals(5, decodes, "one concealment, none after the terminator")
     }
@@ -533,14 +538,14 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a terminator after the writer's last pull ends its burst, and the next one plays on behind its concealment`() {
+    fun `a terminator after the writer's last pull ends its burst, and the next one plays on behind its faded concealment`() {
         packets(4)
         scheduler.runUntilIdle()
         assertEquals(List(8) { 1000 }, List(8) { pull() }) // played out; the last pull asked for concealment
         playback.play(1, ByteArray(0), true)
         packets(1, level = 2) // a re-key before the writer pulls again
         scheduler.runUntilIdle()
-        assertEquals(listOf(0, 0, 2000, 2000), List(4) { pull() }, "20 ms of concealment, then the re-key")
+        assertEquals(listOf(2000, 2000, 0, 0), List(4) { pull() }, "5 ms of concealment fading out, then the re-key")
     }
 
     @Test
@@ -813,14 +818,18 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `the writer takes every sample the playback thread queues, each once, on their own threads`() {
+    fun `the writer takes every sample the playback thread queues at most once, on their own threads`() {
         val play = Executors.newSingleThreadScheduledExecutor()
+        val tries = AtomicInteger() // concealments, each spent at once: a fade out, then a fade in as it resumes
         val p =
             AudioPlayback(
                 newDecoder = {
                     object : OpusDecoder {
-                        override fun decode(opus: ByteArray) =
-                            if (opus.size > 1) ShortArray(FRAME_SAMPLES) { 1000 } else ShortArray(0) // concealment: spent
+                        override fun decode(opus: ByteArray): ShortArray {
+                            if (opus.size > 1) return ShortArray(FRAME_SAMPLES) { 1000 }
+                            tries.incrementAndGet()
+                            return ShortArray(0)
+                        }
 
                         override fun drain() = ShortArray(0)
 
@@ -860,7 +869,9 @@ class AudioPlaybackTest {
         sent.set(true)
         writer.join(35_000)
         play.shutdownNow()
-        assertEquals(STRESS_SAMPLES, taken.get(), "every sample once: none lost, none twice")
+        val lost = STRESS_SAMPLES - taken.get()
+        assertTrue(lost >= 0, "none twice: ${taken.get()} of $STRESS_SAMPLES taken")
+        assertTrue(lost <= 2L * FADE_SAMPLES * tries.get(), "$lost lost, against ${tries.get()} fades each way")
     }
 
     @Test

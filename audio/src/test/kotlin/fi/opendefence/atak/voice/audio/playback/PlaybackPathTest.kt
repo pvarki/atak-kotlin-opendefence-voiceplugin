@@ -214,7 +214,7 @@ class PlaybackPathTest {
         }
         rig.run(3_000)
         val lost = CONCEAL_MAX_SAMPLES / FRAME_SAMPLES // the packets whose concealment played
-        assertEquals((50 - lost) * FRAME_SAMPLES, rig.track.voice)
+        assertEquals((50 - lost) * FRAME_SAMPLES - 1, rig.track.voice, "and the resume's fade-in starts from silence")
         assertEquals(0, rig.track.allUnderruns)
     }
 

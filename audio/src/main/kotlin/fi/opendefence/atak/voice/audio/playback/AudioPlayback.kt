@@ -97,9 +97,10 @@ private const val COUNTS = 3
  * that still holds output is left alone: the next packet brings it. Audio that comes while owed is late: the part
  * whose concealment played is dropped once decoded, the decode keeping the decoder's state, and the rest is written
  * over the concealment still queued, cross-faded in over [FADE_SAMPLES] where it does not follow the speaker's last
- * audio; owed concealment queued after it, decoded before it, goes. A speaker whose concealment is spent stalls once
- * dry: the schedule re-anchors, so nothing is owed any more, and it resumes once it holds half the cushion and a frame,
- * half the cushion's time after its audio came back, or once its burst is over.
+ * audio; owed concealment queued after it, decoded before it, goes. A speaker whose concealment is spent fades out
+ * over [FADE_SAMPLES] and stalls once dry: the schedule re-anchors, so nothing is owed any more, and it resumes,
+ * fading in, once it holds half the cushion and a frame, half the cushion's time after its audio came back, or once
+ * its burst is over. Owed concealment still queued when its burst ends fades out at once.
  *
  * The cushion, one per link (every speaker comes over the one TCP link) and kept for the service's life, is learned
  * as each burst begins: the 99th percentile of the last [DELAYS_KEPT] frames' delays, within
@@ -259,6 +260,7 @@ internal class AudioPlayback(
                 }
                 if (s.stalled && (s.queued >= resume || s.over || (s.queued > 0 && t - s.firstAt >= cushionMs / 2))) {
                     s.stalled = false
+                    s.fadeIn()
                 }
                 if (!s.playing || s.stalled) {
                     if (s.queued > 0 || s.stalled) busy = true
@@ -696,7 +698,7 @@ internal class AudioPlayback(
             queued += m
         }
 
-        /** Concealment joins the queue, owed, up to [CONCEAL_MAX_SAMPLES] in a row. */
+        /** Concealment joins the queue, owed, up to [CONCEAL_MAX_SAMPLES] in a row; the last of it fades out. */
         fun conceal(pcm: ShortArray) {
             val n = minOf(pcm.size, CONCEAL_MAX_SAMPLES - concealing)
             put(pcm, 0, n)
@@ -704,11 +706,13 @@ internal class AudioPlayback(
             concealing += n
             counts[CONCEALED] += n
             counts[PLC] += n
+            if (concealing == CONCEAL_MAX_SAMPLES) fadeOut(minOf(queued, FADE_SAMPLES))
         }
 
-        /** No more concealment until its own audio comes: it stalls once dry. */
+        /** No more concealment until its own audio comes: what it holds fades out, and it stalls once dry. */
         fun spend() {
             concealing = CONCEAL_MAX_SAMPLES
+            fadeOut(minOf(queued, FADE_SAMPLES))
         }
 
         /**
@@ -752,6 +756,23 @@ internal class AudioPlayback(
             }
         }
 
+        /** Fades the first [FADE_SAMPLES] queued in from silence. */
+        fun fadeIn() {
+            val n = minOf(queued, FADE_SAMPLES)
+            for (i in 0 until n) {
+                val k = (head + i) % ring.size
+                ring[k] = (ring[k] * i / n).toShort()
+            }
+        }
+
+        /** Fades the last [n] queued out to silence. */
+        private fun fadeOut(n: Int) {
+            for (i in 0 until n) {
+                val k = (head + queued - n + i) % ring.size
+                ring[k] = (ring[k] * (n - 1 - i) / n).toShort()
+            }
+        }
+
         /** Adds up to [sum]'s size into it; returns how many samples it had. */
         fun takeInto(sum: IntArray): Int {
             val n = minOf(sum.size, queued)
@@ -785,8 +806,15 @@ internal class AudioPlayback(
             head = 0
         }
 
+        /** Its burst's last packet came: owed concealment still queued will not be paid, and fades out at once. */
         fun end() {
             over = true
+            val owed = minOf(queued, debt)
+            val keep = minOf(owed, FADE_SAMPLES)
+            queued -= owed - keep
+            counts[CONCEALED] -= owed - keep
+            fadeOut(keep)
+            debt = 0
         }
 
         fun drop() {
