@@ -152,6 +152,17 @@ class PlayoutTest {
     }
 
     @Test
+    fun `underruns in a track's first writes, and right after a rise, do not count`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        var write = 0
+        track.during = { if (++write in setOf(6, 30, 33)) clock.block(50) } // each past the buffer's 40 ms
+        p.writeFor(500)
+        assertEquals(4, track.underruns) // the stall at write 33 underran twice
+        assertEquals(listOf(OUT_START_FRAMES, OUT_START_FRAMES + PULL_SAMPLES), track.sizes, "the stall at write 30 only")
+    }
+
+    @Test
     fun `a new track's underruns count from its own start`() {
         val p = playout()
         p.attach(track.open(), 0)
@@ -166,8 +177,8 @@ class PlayoutTest {
         val learned = p.size
         val next = FakeTrack(clock, 3 * PULL_SAMPLES, 30)
         p.attach(next.open(), 0)
-        p.writeFor(100)
-        assertEquals(listOf(learned, learned + PULL_SAMPLES), next.sizes, "raised at its first underrun")
+        p.writeFor(200)
+        assertEquals(listOf(learned, learned + PULL_SAMPLES), next.sizes, "raised at its first underrun past its start")
     }
 
     @Test

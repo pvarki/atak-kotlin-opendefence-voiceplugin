@@ -30,6 +30,12 @@ internal const val OUT_STEP_FRAMES = PULL_SAMPLES
 /** Writes of silence without an underrun before the tuner lowers the buffer: one second. */
 internal const val TUNE_WRITES = SAMPLE_RATE_HZ / PULL_SAMPLES
 
+/**
+ * Writes, from a track's first and from each rise, whose underruns the tuner leaves out (100 ms when paced): a start
+ * and a stall's tail underrun whatever the size.
+ */
+internal const val GRACE_WRITES = 10
+
 /** Writes of silence after which a track counts as idle: [TRACK_IDLE_MS]. */
 internal const val IDLE_WRITES = (TRACK_IDLE_MS * SAMPLE_RATE_HZ / 1000 / PULL_SAMPLES).toInt()
 
@@ -78,8 +84,10 @@ internal interface OutTrack {
  * buffer learned so far ([OUT_START_FRAMES] at first, kept for the service's life), which drops [OUT_STEP_FRAMES]
  * after each [TUNE_WRITES] silent writes without an underrun, down to [OUT_STEP_FRAMES] or the least the track takes,
  * and rises [OUT_STEP_FRAMES], up to [TRACK_CAPACITY_FRAMES], at the first silent write after the underrun count
- * rose; like WebRTC's, it never lowers again to a size that underran. While anything is audible it never changes, so
- * the echo canceller sees a steady delay.
+ * rose; like WebRTC's, it never lowers again to a size that underran. Underruns in a track's first [GRACE_WRITES]
+ * writes, and in as many after a rise, do not count: an SM-A356B's fast track underran 10-20 ms after its start at 30
+ * to 50 ms of buffer, and a stall's catch-up underran again, each a lasting 10 ms more (VOICE-250MS-PLAN). While
+ * anything is audible it never changes, so the echo canceller sees a steady delay.
  */
 internal class Playout(
     private val threads: ThreadFactory,
@@ -114,6 +122,7 @@ internal class Playout(
     private var floor = OUT_STEP_FRAMES // the least size the tuner lowers to, above every size that underran
     private var quiet = 0 // silent writes since the last audible one or idle report
     private var fill = 0 // the writes the track's buffer still takes at once
+    private var grace = 0 // writes whose underruns the tuner still leaves out
 
     /** The effective buffer learned, in frames. */
     internal var size = OUT_START_FRAMES
@@ -210,7 +219,7 @@ internal class Playout(
     /** One write into [t]; false when it did not block. */
     private fun write(t: OutTrack): Boolean {
         if (first) {
-            underruns = 0
+            grace = GRACE_WRITES
             steady = 0
             quiet = 0
             if (tuned) resize(t, size) else t.resize(PREROLL_SAMPLES)
@@ -234,6 +243,10 @@ internal class Playout(
             return false
         }
         if (!current) return true
+        if (grace > 0) {
+            grace--
+            underruns = t.underruns
+        }
         if (flags and PULLED_BURST_END != 0) ended(number)
         if (flags and PULLED_AUDIBLE != 0) {
             steady = 0
@@ -255,6 +268,7 @@ internal class Playout(
             underruns = u
             floor = size + OUT_STEP_FRAMES
             resize(t, floor)
+            grace = GRACE_WRITES
         } else if (++steady >= TUNE_WRITES) {
             if (size - OUT_STEP_FRAMES >= floor) resize(t, size - OUT_STEP_FRAMES) else steady = 0
         }
