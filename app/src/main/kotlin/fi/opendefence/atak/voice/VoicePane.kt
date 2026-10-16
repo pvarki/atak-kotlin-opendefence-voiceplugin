@@ -102,7 +102,7 @@ internal class VoicePane(
     private var pressed = false
     private var deniedWhileHeld = false
     private var lastCode = IVoiceListener.PTT_IDLE
-    private var lastReady = Ready.OFF
+    private var rest = PttFace.NO_AUDIO
     private var lastFault = 0
     private var face: PttFace? = null
     private var scanning = false
@@ -200,7 +200,7 @@ internal class VoicePane(
     // The PTT's face from the last rendered state and the hold; a new face sets the label, the look and the tick.
     private fun showPtt() {
         if (pressed && lastCode == IVoiceListener.PTT_DENIED) deniedWhileHeld = true
-        val next = pttFaceOf(lastCode, lastReady, lastFault, pressed, deniedWhileHeld)
+        val next = pttFaceOf(lastCode, rest, pressed, deniedWhileHeld)
         val previous = face
         if (next == previous) return
         face = next
@@ -258,7 +258,7 @@ internal class VoicePane(
         members.setText(context.getString(R.string.members_count, inNet.size))
         members.contentDescription = context.getString(R.string.members_desc, inNet.size)
         lastCode = pttCode
-        lastReady = readyOf(plant, voice, voiceOn)
+        rest = restingFaceOf(plant, voice, fault, voiceOn)
         lastFault = fault
         pttButton.isEnabled = plant == PlantLink.ATTACHED
         if (plant != PlantLink.ATTACHED) release()

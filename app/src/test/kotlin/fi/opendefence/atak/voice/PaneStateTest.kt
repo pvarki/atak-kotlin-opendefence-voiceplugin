@@ -34,23 +34,30 @@ class PaneStateTest {
 
     @Test
     fun `a press can go out only when attached, synced, in a net and allowed to speak`() {
-        assertEquals(Ready.READY, readyOf(PlantLink.ATTACHED, synced))
-        assertEquals(Ready.OFF, readyOf(PlantLink.UNBOUND, synced))
-        assertEquals(Ready.NOT_CONNECTED, readyOf(PlantLink.ATTACHED, null))
-        assertEquals(Ready.NOT_CONNECTED, readyOf(PlantLink.ATTACHED, VoiceState(link = Link.CONNECTING)))
-        assertEquals(Ready.NO_NET, readyOf(PlantLink.ATTACHED, synced.copy(currentPath = null)))
-        assertEquals(Ready.LISTEN_ONLY, readyOf(PlantLink.ATTACHED, synced.copy(canSpeak = false)))
-        assertEquals(Ready.VOICE_OFF, readyOf(PlantLink.UNBOUND, null, voiceOn = false), "voice off unbinds on purpose")
-        assertEquals(Ready.VOICE_OFF, readyOf(PlantLink.ATTACHED, synced, voiceOn = false))
+        assertEquals(PttFace.READY, restingFaceOf(PlantLink.ATTACHED, synced, 0))
+        assertEquals(PttFace.NO_AUDIO, restingFaceOf(PlantLink.UNBOUND, synced, 0))
+        assertEquals(PttFace.NOT_CONNECTED, restingFaceOf(PlantLink.ATTACHED, null, 0))
+        assertEquals(PttFace.NOT_CONNECTED, restingFaceOf(PlantLink.ATTACHED, VoiceState(link = Link.CONNECTING), 0))
+        assertEquals(PttFace.JOIN_NET, restingFaceOf(PlantLink.ATTACHED, synced.copy(currentPath = null), 0))
+        assertEquals(PttFace.LISTEN_ONLY, restingFaceOf(PlantLink.ATTACHED, synced.copy(canSpeak = false), 0))
+        assertEquals(PttFace.VOICE_OFF, restingFaceOf(PlantLink.UNBOUND, null, 0, voiceOn = false), "voice off unbinds on purpose")
+        assertEquals(PttFace.VOICE_OFF, restingFaceOf(PlantLink.ATTACHED, synced, 0, voiceOn = false))
+    }
+
+    @Test
+    fun `a missing microphone grant shows once the service is attached, before the link`() {
+        assertEquals(PttFace.NO_MIC, restingFaceOf(PlantLink.ATTACHED, synced, FAULT_MIC_PERMISSION))
+        assertEquals(PttFace.NO_MIC, restingFaceOf(PlantLink.ATTACHED, null, FAULT_MIC_PERMISSION))
+        assertEquals(PttFace.NO_AUDIO, restingFaceOf(PlantLink.UNBOUND, synced, FAULT_MIC_PERMISSION))
+        assertEquals(PttFace.VOICE_OFF, restingFaceOf(PlantLink.ATTACHED, synced, FAULT_MIC_PERMISSION, voiceOn = false))
     }
 
     private fun face(
         code: Int = PTT_IDLE,
-        ready: Ready = Ready.READY,
-        fault: Int = 0,
+        rest: PttFace = PttFace.READY,
         held: Boolean = false,
         deniedWhileHeld: Boolean = false,
-    ) = pttFaceOf(code, ready, fault, held, deniedWhileHeld)
+    ) = pttFaceOf(code, rest, held, deniedWhileHeld)
 
     @Test
     fun `a live burst shows first, whatever else holds`() {
@@ -61,12 +68,12 @@ class PaneStateTest {
 
     @Test
     fun `at rest the PTT names why no press can go out, and a denial keeps that cause`() {
-        assertEquals(PttFace.VOICE_OFF, face(ready = Ready.VOICE_OFF))
-        assertEquals(PttFace.NO_AUDIO, face(ready = Ready.OFF))
-        assertEquals(PttFace.NO_MIC, face(fault = FAULT_MIC_PERMISSION))
-        assertEquals(PttFace.NOT_CONNECTED, face(PTT_DENIED, Ready.NOT_CONNECTED))
-        assertEquals(PttFace.JOIN_NET, face(PTT_DENIED, Ready.NO_NET, held = true, deniedWhileHeld = true))
-        assertEquals(PttFace.LISTEN_ONLY, face(ready = Ready.LISTEN_ONLY, held = true))
+        assertEquals(PttFace.VOICE_OFF, face(rest = PttFace.VOICE_OFF))
+        assertEquals(PttFace.NO_AUDIO, face(rest = PttFace.NO_AUDIO))
+        assertEquals(PttFace.NO_MIC, face(PTT_DENIED, PttFace.NO_MIC))
+        assertEquals(PttFace.NOT_CONNECTED, face(PTT_DENIED, PttFace.NOT_CONNECTED))
+        assertEquals(PttFace.JOIN_NET, face(PTT_DENIED, PttFace.JOIN_NET, held = true, deniedWhileHeld = true))
+        assertEquals(PttFace.LISTEN_ONLY, face(rest = PttFace.LISTEN_ONLY, held = true))
         assertEquals(PttFace.READY, face())
     }
 

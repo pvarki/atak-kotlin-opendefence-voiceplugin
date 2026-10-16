@@ -31,24 +31,6 @@ internal fun dotOf(
         else -> Dot.BUSY
     }
 
-/** Whether a press can go out, and if not why (plan §11.6): the PTT's resting label. */
-internal enum class Ready { VOICE_OFF, OFF, NOT_CONNECTED, NO_NET, LISTEN_ONLY, READY }
-
-/** [voiceOn] false: the user turned voice off, which unbinds the service too, so it explains everything else. */
-internal fun readyOf(
-    plant: PlantLink,
-    voice: VoiceState?,
-    voiceOn: Boolean = true,
-): Ready =
-    when {
-        !voiceOn -> Ready.VOICE_OFF
-        plant != PlantLink.ATTACHED -> Ready.OFF
-        voice?.link != Link.SYNCED -> Ready.NOT_CONNECTED
-        voice.currentPath == null -> Ready.NO_NET
-        !voice.canSpeak -> Ready.LISTEN_ONLY
-        else -> Ready.READY
-    }
-
 /**
  * What the PTT shows: its label and background, and dark text on the light fill. Each state an operator acts on
  * looks different around a thumb, so no tone is needed to tell them apart: held but not yet on the air, on the air,
@@ -78,26 +60,41 @@ internal enum class PttFace(
 }
 
 /**
- * The PTT's face for the service's PTT state [code], [ready], the service's last [fault], whether the on-screen PTT
+ * The PTT's face at rest, which says whether a press can go out, and if not why (plan §11.6). The first cause wins:
+ * voice off ([voiceOn] false: the user turned it off, which unbinds the service too, so it explains everything else),
+ * no attached [plant], a missing microphone grant (the service's last [fault]), no link, no net, then listen only.
+ */
+internal fun restingFaceOf(
+    plant: PlantLink,
+    voice: VoiceState?,
+    fault: Int,
+    voiceOn: Boolean = true,
+): PttFace =
+    when {
+        !voiceOn -> PttFace.VOICE_OFF
+        plant != PlantLink.ATTACHED -> PttFace.NO_AUDIO
+        fault == IVoiceListener.FAULT_MIC_PERMISSION -> PttFace.NO_MIC
+        voice?.link != Link.SYNCED -> PttFace.NOT_CONNECTED
+        voice.currentPath == null -> PttFace.JOIN_NET
+        !voice.canSpeak -> PttFace.LISTEN_ONLY
+        else -> PttFace.READY
+    }
+
+/**
+ * The PTT's face for the service's PTT state [code], the face at [rest] ([restingFaceOf]), whether the on-screen PTT
  * is [held], and whether a denial came while it was ([deniedWhileHeld]). A live burst shows first; then why no press
  * can go out, which also names the cause of a denial; then the hold and the denial.
  */
 internal fun pttFaceOf(
     code: Int,
-    ready: Ready,
-    fault: Int,
+    rest: PttFace,
     held: Boolean,
     deniedWhileHeld: Boolean,
 ): PttFace =
     when {
         code == IVoiceListener.PTT_PERMIT || code == IVoiceListener.PTT_TALKING -> PttFace.TRANSMITTING
         code == IVoiceListener.PTT_TIMEOUT_WARNING -> PttFace.TIME_LIMIT
-        ready == Ready.VOICE_OFF -> PttFace.VOICE_OFF
-        ready == Ready.OFF -> PttFace.NO_AUDIO
-        fault == IVoiceListener.FAULT_MIC_PERMISSION -> PttFace.NO_MIC
-        ready == Ready.NOT_CONNECTED -> PttFace.NOT_CONNECTED
-        ready == Ready.NO_NET -> PttFace.JOIN_NET
-        ready == Ready.LISTEN_ONLY -> PttFace.LISTEN_ONLY
+        rest != PttFace.READY -> rest
         held && deniedWhileHeld -> PttFace.RELEASE
         code == IVoiceListener.PTT_DENIED -> PttFace.DENIED
         held -> PttFace.WAIT
