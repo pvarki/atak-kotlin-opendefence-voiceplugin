@@ -413,6 +413,20 @@ class AudioPlaybackTest {
     }
 
     @Test
+    fun `a pull filling a new track takes from a speaker only what it holds past its level and a pull`() {
+        packets(4) // its level
+        scheduler.runUntilIdle()
+        playback.pull(out, filling = true)
+        assertEquals(0, out[PULL_SAMPLES - 1].toInt(), "its cushion stays its own")
+        assertEquals(4 * FRAME_SAMPLES, playback.queued())
+        packets(1)
+        scheduler.runUntilIdle()
+        playback.pull(out, filling = true)
+        assertEquals(1000, out[PULL_SAMPLES - 1].toInt(), "past its level and a pull")
+        assertEquals(1000, pull())
+    }
+
+    @Test
     fun `the cushion is the 99th percentile of the frames' delays, learned as each burst begins, within its bounds`() {
         timed(SETTLE_MS.toInt() / FRAME_MS) // the link's first SETTLE_MS: nothing counts
         timed(1)

@@ -20,6 +20,7 @@ class PlayoutTest {
     private val track = FakeTrack(clock)
     private var level: Short = 0
     private var pulls = 0
+    private val filled = mutableListOf<Boolean>() // each pull's filling
     private var toneEndsAt = 0
     private val tonesDone = mutableListOf<String>()
     private val idles = mutableListOf<Int>()
@@ -34,8 +35,9 @@ class PlayoutTest {
     private fun playout(threads: ThreadFactory = NO_THREAD) =
         Playout(
             threads = threads,
-            pull = { out ->
+            pull = { out, filling ->
                 pulls++
+                filled += filling
                 out.fill(level)
                 (if (level != 0.toShort()) PULLED_AUDIBLE else 0) or (if (pulls == toneEndsAt) PULLED_TONE_END else 0) or
                     (if (pulls == burstEndsAt) PULLED_BURST_END else 0)
@@ -260,6 +262,18 @@ class PlayoutTest {
     }
 
     @Test
+    fun `a new track's first writes, as many as its buffer takes at once, pull as filling it`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        repeat(OUT_START_FRAMES / PULL_SAMPLES + 2) { p.step() }
+        assertEquals(List(OUT_START_FRAMES / PULL_SAMPLES) { true } + listOf(false, false), filled)
+        filled.clear()
+        p.attach(track.open(), 2 * PULL_SAMPLES, overSco = true) // over SCO: the pad's two writes fill it too
+        repeat(PREROLL_SAMPLES / PULL_SAMPLES + 1) { p.step() }
+        assertEquals(List(PREROLL_SAMPLES / PULL_SAMPLES - 2) { true } + false, filled)
+    }
+
+    @Test
     fun `a pad of silence goes first, and the mix waits behind it`() {
         val p = playout()
         level = 1
@@ -328,7 +342,7 @@ class PlayoutTest {
         val p =
             Playout(
                 threads = ThreadFactory { Thread(it).also { t -> threads += t } },
-                pull = {
+                pull = { _, _ ->
                     pulled.incrementAndGet()
                     0
                 },
@@ -365,7 +379,7 @@ class PlayoutTest {
         val p =
             Playout(
                 threads = ThreadFactory { Thread(it).also { t -> threads += t } },
-                pull = { 0 },
+                pull = { _, _ -> 0 },
                 toneWritten = { _, _ -> },
                 idle = {},
                 ended = {},
@@ -383,7 +397,7 @@ class PlayoutTest {
         val p =
             Playout(
                 threads = ThreadFactory { Thread(it).also { t -> threads += t } },
-                pull = { 0 },
+                pull = { _, _ -> 0 },
                 toneWritten = { _, _ -> },
                 idle = {},
                 ended = {},

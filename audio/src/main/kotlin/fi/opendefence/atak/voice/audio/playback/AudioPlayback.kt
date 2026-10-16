@@ -237,9 +237,13 @@ internal class AudioPlayback(
      * The writer: [PULL_SAMPLES] of the mix into [out], silence where nobody plays. Returns [PULLED_AUDIBLE] when a
      * speaker or the tone played, [PULLED_TONE_END] when the tone's last sample is in [out], and [PULLED_BURST_END]
      * when a burst played out in it and no other speaker's audio plays or waits. A speaker it leaves short is
-     * concealed (see the class).
+     * concealed (see the class). A pull [filling] a new track's buffer, ahead of its clock, takes from a speaker only
+     * what it holds past its level and a pull, so its cushion stays its own.
      */
-    fun pull(out: ShortArray): Int {
+    fun pull(
+        out: ShortArray,
+        filling: Boolean = false,
+    ): Int {
         sum.fill(0)
         started = 0
         finished = 0
@@ -264,6 +268,10 @@ internal class AudioPlayback(
                 }
                 if (!s.playing || s.stalled) {
                     if (s.queued > 0 || s.stalled) busy = true
+                    continue
+                }
+                if (filling && s.queued < level + PULL_SAMPLES) {
+                    busy = true
                     continue
                 }
                 val n = s.takeInto(sum)

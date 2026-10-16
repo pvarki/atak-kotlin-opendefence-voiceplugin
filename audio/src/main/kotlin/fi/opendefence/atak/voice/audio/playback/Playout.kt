@@ -66,6 +66,8 @@ internal interface OutTrack {
  * waits up to [WRITE_WAIT_MS] for the write in progress, and past that the track may be released under the writer
  * ([OutTrack]). A track over SCO first gets the silence [attach] is given, in whole writes, and keeps
  * [PREROLL_SAMPLES] of effective buffer, untuned, so all of it fits (SCO gets its own step, VOICE-LATENCY-PLAN R4).
+ * A track's first writes, as many as its effective buffer takes at once, the silence included, fill it ahead of its
+ * clock: the mix is told so ([pull]'s filling), so a speaker's jitter cushion does not go into the track.
  *
  * After each write: the tone whose last sample it carried is done ([toneWritten]), played when the write took it
  * all into a track still attached, with the audio the track then held; a burst that played out in it is reported
@@ -81,7 +83,7 @@ internal interface OutTrack {
  */
 internal class Playout(
     private val threads: ThreadFactory,
-    private val pull: (ShortArray) -> Int,
+    private val pull: (out: ShortArray, filling: Boolean) -> Int,
     private val toneWritten: (played: Boolean, queuedMs: Long) -> Unit,
     private val idle: (track: Int) -> Unit,
     private val ended: (track: Int) -> Unit,
@@ -111,6 +113,7 @@ internal class Playout(
     private var steady = 0 // silent writes since the last underrun or size change
     private var floor = OUT_STEP_FRAMES // the least size the tuner lowers to, above every size that underran
     private var quiet = 0 // silent writes since the last audible one or idle report
+    private var fill = 0 // the writes the track's buffer still takes at once
 
     /** The effective buffer learned, in frames. */
     internal var size = OUT_START_FRAMES
@@ -211,13 +214,16 @@ internal class Playout(
             steady = 0
             quiet = 0
             if (tuned) resize(t, size) else t.resize(PREROLL_SAMPLES)
+            fill = (if (tuned) size else PREROLL_SAMPLES) / PULL_SAMPLES
         }
+        val filling = fill > 0
+        if (filling) fill--
         val flags =
             if (padding) {
                 out.fill(0)
                 PULLED_AUDIBLE // the voice waits behind it
             } else {
-                pull(out)
+                pull(out, filling)
             }
         val n = t.write(out)
         val current = lock.withLock { track === t }
