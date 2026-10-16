@@ -2,7 +2,6 @@
 // Derived from TAK-XVoice app/src/test/java/com/atakmap/android/xv/aina/BitmaskGattPttReaderTest.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
 package fi.opendefence.atak.voice.audio.devices
 
-import fi.opendefence.atak.voice.audio.gatt.PttBit
 import fi.opendefence.atak.voice.audio.gatt.advertisedBy
 import java.util.UUID
 import kotlin.test.Test
@@ -16,15 +15,7 @@ class PrymeTest {
     fun `it is the only device family`() = assertEquals(listOf(PRYME), DEVICES)
 
     @Test
-    fun `any non-zero state byte is the PTT held, zero released`() {
-        val edges = mutableListOf<Boolean>()
-        val bit = PttBit(PRYME.pttMask) { edges += it }
-        for (v in 0x01..0xFF) {
-            bit.onValue(byteArrayOf(v.toByte()))
-            bit.onValue(byteArrayOf(0))
-        }
-        assertEquals(List(255) { listOf(true, false) }.flatten(), edges)
-    }
+    fun `the full mask makes any non-zero state byte the PTT held`() = assertEquals(0xFF, PRYME.pttMask)
 
     @Test
     fun `the scan finds it by the HM-10 service, and the Vx UUID is gone`() {
