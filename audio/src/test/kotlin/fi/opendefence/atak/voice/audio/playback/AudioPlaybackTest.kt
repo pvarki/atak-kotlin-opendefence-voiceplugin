@@ -9,6 +9,7 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.codec.PRE_SKIP_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -47,6 +48,7 @@ class AudioPlaybackTest {
 
     private inner class FakeDecoder : OpusDecoder {
         var closed = false
+        var dead = false // its codec died while it idled: every call throws
         private var held = ShortArray(0)
         private var fresh = true
 
@@ -56,6 +58,7 @@ class AudioPlaybackTest {
         override fun decode(opus: ByteArray): ShortArray {
             decodes++
             lastInput = opus
+            check(!dead) { "codec died" }
             check(opus[0] != THROW) { "corrupt packet" }
             check(opus.size > 1 || opus[0].toInt() and 2 == 0) { "a TOC byte alone with frame code 2 or 3" }
             if (opus.size == 1 && concealNothing) return ShortArray(0)
@@ -167,7 +170,93 @@ class AudioPlaybackTest {
         scheduler.advance(1)
         assertEquals(listOf(true, false), built.map { it.closed })
         scheduler.advance(DECODER_IDLE_MS)
+        assertEquals(listOf(true, true, false), built.map { it.closed }, "and the spare, built in quiet")
+    }
+
+    @Test
+    fun `an idle decoder's close leaves one spare, which the next speaker takes`() {
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS)
+        assertEquals(listOf(true, false), built.map { it.closed }, "speaker 1's closed, a spare built")
+        playback.play(2, packet(2), false)
+        scheduler.runUntilIdle()
+        assertEquals(2, built.size, "speaker 2 took the spare")
+        playback.play(3, packet(3), false)
+        scheduler.runUntilIdle()
+        assertEquals(3, built.size, "one spare: speaker 3 built its own")
+        scheduler.advance(CUSHION_START_MS.toLong())
+        assertEquals(5000, pull(), "both play")
+    }
+
+    @Test
+    fun `the spare waits for the warm window's quiet, and looks again while traffic goes on`() {
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS - 500)
+        playback.play(2, packet(2), false) // the link is busy as speaker 1's decoder expires
+        scheduler.runUntilIdle()
+        scheduler.advance(WARM_WINDOW_MS - 1_000)
+        playback.play(2, packet(2), false) // and again before the quiet it waits for
+        scheduler.runUntilIdle()
+        scheduler.advance(500)
+        assertEquals(listOf(true, false), built.map { it.closed }, "no spare yet")
+        scheduler.advance(WARM_WINDOW_MS - 501)
+        assertEquals(2, built.size)
+        scheduler.advance(1)
+        assertEquals(3, built.size, "built once the link was quiet for the warm window")
+    }
+
+    @Test
+    fun `a clear closes the spare, and cancels one still waiting`() {
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS)
+        playback.clear()
+        scheduler.runUntilIdle()
         assertEquals(listOf(true, true), built.map { it.closed })
+        playback.play(2, packet(2), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS - 500)
+        playback.play(3, packet(3), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(500) // speaker 2's decoder expires; the spare waits for quiet
+        playback.clear()
+        scheduler.runUntilIdle()
+        assertEquals(0, scheduler.queued, "nothing waits after the clear")
+        assertEquals(4, built.size)
+        playback.play(4, packet(4), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS)
+        assertEquals(6, built.size, "a later expiry builds a spare again")
+    }
+
+    @Test
+    fun `a spare that fails to build costs nothing, and the next speaker builds its own and plays`() {
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS - 1)
+        buildFails = 1
+        scheduler.advance(1)
+        assertEquals(1, built.size, "no spare")
+        playback.play(2, packet(2), false)
+        scheduler.advance(CUSHION_START_MS.toLong())
+        assertEquals(2000, pull())
+    }
+
+    @Test
+    fun `a spare that died idle gives way to a fresh decoder for its packet, with no failure counted`() {
+        playback.play(1, packet(1), false)
+        scheduler.runUntilIdle()
+        scheduler.advance(DECODER_IDLE_MS)
+        built.last().dead = true // the codec service restarted under the idle spare
+        playback.play(2, packet(2), false)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(true, true, false), built.map { it.closed }, "the spare closed, a fresh decoder took the packet")
+        repeat(DECODE_FAILURES_MAX - 1) { playback.play(2, byteArrayOf(THROW), false) }
+        playback.play(2, packet(2), false)
+        scheduler.advance(CUSHION_START_MS.toLong())
+        assertEquals(2000, pull(), "two more failures do not mute it: the spare's was not counted")
     }
 
     @Test

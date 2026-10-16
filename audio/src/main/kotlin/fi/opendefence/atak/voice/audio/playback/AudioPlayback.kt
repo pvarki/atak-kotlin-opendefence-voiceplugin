@@ -7,6 +7,7 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.codec.opusSamples
+import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -87,7 +88,11 @@ private const val COUNTS = 5
  * Handler); [pull] and [toneWritten] run on the writer's (odvoice-out).
  *
  * One decoder per speaker session, at most [DECODER_LRU]; a timer closes a decoder idle for [DECODER_IDLE_MS], with
- * or without later traffic. A session whose decoder fails to build, or throws [DECODE_FAILURES_MAX] times within
+ * or without later traffic, and once the link has been quiet for [WARM_WINDOW_MS], past nearly every reply gap, builds
+ * a fresh spare in its place, one at most, which the next speaker without a decoder takes: a talker back after a pause
+ * starts without building one on its burst's path (36-61 ms on an SM-A356B, VOICE-250MS-PLAN). A spare whose first
+ * decode fails, as one does after the codec service restarted while it idled, gives way to a fresh decoder for the
+ * same packet, with no failure counted. A session whose decoder fails to build, or throws [DECODE_FAILURES_MAX] times within
  * [DECODER_IDLE_MS] (good packets between them or not), is muted for [DECODER_IDLE_MS], so bad packets cost at most
  * [DECODE_FAILURES_MAX] decoders per session in that time, never one per packet.
  *
@@ -133,7 +138,7 @@ private const val COUNTS = 5
  * holds at its burst's terminator plays as that burst's last audio; at a stale gap it belongs to the burst before the
  * gap, and is dropped.
  *
- * Timing (M2, [Timing]): each packet's arrival and decode; a speaker's start, logged between the pull that mixed it
+ * Timing (M2, [Timing]): each packet's arrival and decode; each spare's build; a speaker's start, logged between the pull that mixed it
  * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the cushion
  * in ms; and each burst that played out, in ms: the concealment heard, the late audio dropped, the concealment
  * decoded, the quiet audio dropped and the audio cut. No line names the speaker: its session number, with Murmur's
@@ -157,6 +162,9 @@ internal class AudioPlayback(
     private val failures = HashMap<Int, ArrayDeque<Long>>() // per session, outliving its Speaker
     private val decoderWarning = WarnLimiter(now)
     private var cancelExpiry: (() -> Unit)? = null
+    private var spare: OpusDecoder? = null
+    private var spareWanted = false // an idle decoder closed, and no spare was built in its place yet
+    private var cancelSpare: (() -> Unit)? = null
     private val delays = IntArray(DELAYS_KEPT) // the frames' delays in ms, a ring written at [delayAt]
     private var delayCount = 0
     private var delayAt = 0
@@ -388,6 +396,11 @@ internal class AudioPlayback(
             Request.Clear -> {
                 speakers.values.forEach { it.decoder?.close() }
                 speakers.clear()
+                spare?.close()
+                spare = null
+                spareWanted = false
+                cancelSpare?.invoke()
+                cancelSpare = null
                 synchronized(lock) {
                     mixing.clear()
                     tone = null
@@ -421,9 +434,13 @@ internal class AudioPlayback(
             speaker.decoder?.let(::drained) // what it still held is the burst before the gap's, too late to play
         }
         speaker.lastUsed = t
+        val spared = speaker.decoder == null && spare != null
         val decoder =
             speaker.decoder ?: try {
-                newDecoder().also { speaker.decoder = it }
+                (spare ?: newDecoder()).also {
+                    spare = null
+                    speaker.decoder = it
+                }
             } catch (e: Exception) {
                 mute(p.session, t, "no decoder for a speaker", e)
                 return false
@@ -436,6 +453,7 @@ internal class AudioPlayback(
                 // The next packet gets a fresh decoder, until the failures within the window reach the bound.
                 speaker.decoder = null
                 decoder.close()
+                if (spared) return receive(p) // the spare's fault, not the session's: a fresh one takes the packet
                 if (p.last) synchronized(lock) { speaker.end() } // its audio is lost, not the burst's end
                 if (failed(p.session, t)) mute(p.session, t, "a speaker's decoder keeps failing", e)
                 return false
@@ -645,8 +663,36 @@ internal class AudioPlayback(
         val t = now()
         muted.values.removeAll { it <= t }
         failures.values.removeAll { t - it.last() >= DECODER_IDLE_MS }
-        speakers.filterValues { t - it.lastUsed >= DECODER_IDLE_MS }.keys.forEach(::forget)
+        val idle = speakers.filterValues { t - it.lastUsed >= DECODER_IDLE_MS }.keys
+        idle.forEach(::forget)
+        if (idle.isNotEmpty() && spare == null) spareWanted = true
+        armSpare()
         armExpiry()
+    }
+
+    /**
+     * Builds the spare an idle decoder's close asked for once the link has been quiet for [WARM_WINDOW_MS], so the
+     * build, on this thread, rarely meets a burst; until then it looks again as that time comes.
+     */
+    private fun armSpare() {
+        if (!spareWanted || cancelSpare != null) return
+        val wait = heardAt + WARM_WINDOW_MS - now()
+        if (wait > 0) {
+            cancelSpare =
+                schedule(
+                    wait,
+                    Runnable {
+                        cancelSpare = null
+                        armSpare()
+                    },
+                )
+            return
+        }
+        spareWanted = false
+        val building = System.nanoTime()
+        // A spare that fails to build is no fault: the next speaker builds its own, and a failure there mutes it.
+        spare = runCatching { newDecoder() }.getOrNull()
+        Timing.event("rx.spare dur=%d", System.nanoTime() - building)
     }
 
     private fun ms(samples: Int) = (samples / SAMPLES_PER_MS).toLong()
