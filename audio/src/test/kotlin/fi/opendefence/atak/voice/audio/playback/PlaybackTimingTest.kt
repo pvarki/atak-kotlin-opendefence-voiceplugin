@@ -2,15 +2,15 @@
 package fi.opendefence.atak.voice.audio.playback
 
 import android.media.AudioDeviceInfo
-import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.timings
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
+import org.junit.Rule
+import org.junit.rules.TestRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,15 +21,8 @@ import kotlin.test.assertTrue
  * SCO's silent pad, which tells where its voice starts. They change nothing that is played.
  */
 class PlaybackTimingTest {
-    @BeforeTest
-    fun clearLog() = Log.lines.clear()
-
-    private val initial = Timing.on // JUnit makes an instance per test: each leaves the value it found
-
-    @AfterTest
-    fun restore() {
-        Timing.on = initial
-    }
+    @get:Rule
+    val reset: TestRule = TimingReset()
 
     private val decoder =
         object : OpusDecoder {

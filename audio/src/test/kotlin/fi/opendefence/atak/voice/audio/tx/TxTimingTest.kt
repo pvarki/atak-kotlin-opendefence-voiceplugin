@@ -3,10 +3,11 @@ package fi.opendefence.atak.voice.audio.tx
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.timings
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
+import org.junit.Rule
+import org.junit.rules.TestRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -16,15 +17,8 @@ import kotlin.test.assertTrue
  * frame it encodes, across the warning tone's gap too.
  */
 class TxTimingTest {
-    @BeforeTest
-    fun clearLog() = Log.lines.clear()
-
-    private val initial = Timing.on // JUnit makes an instance per test: each leaves the value it found
-
-    @AfterTest
-    fun restore() {
-        Timing.on = initial
-    }
+    @get:Rule
+    val reset: TestRule = TimingReset()
 
     /** One burst: the rig after it, and the frames fed after the priming frame, which is capture index 0. */
     private class Burst(

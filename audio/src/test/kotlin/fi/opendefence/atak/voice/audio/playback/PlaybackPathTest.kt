@@ -3,9 +3,9 @@ package fi.opendefence.atak.voice.audio.playback
 
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
@@ -19,9 +19,9 @@ import fi.opendefence.atak.voice.audio.tx.FakeEncoder
 import fi.opendefence.atak.voice.audio.tx.TptTone
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
+import org.junit.Rule
+import org.junit.rules.TestRule
 import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,15 +35,8 @@ private const val REST_MS = 2_000 + TRACK_IDLE_MS + WARM_WINDOW_MS + 500
  * track comes and goes.
  */
 class PlaybackPathTest {
-    @BeforeTest
-    fun clearLog() = Log.lines.clear()
-
-    private val timing = Timing.on // JUnit makes an instance per test: each leaves the value it found
-
-    @AfterTest
-    fun restore() {
-        Timing.on = timing
-    }
+    @get:Rule
+    val reset: TestRule = TimingReset()
 
     @Test
     fun `a burst plays whole on a fresh track, behind no pre-roll`() {

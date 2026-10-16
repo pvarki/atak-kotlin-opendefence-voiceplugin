@@ -2,8 +2,9 @@
 package fi.opendefence.atak.voice.audio
 
 import android.util.Log
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
+import org.junit.Rule
+import org.junit.rules.ExternalResource
+import org.junit.rules.TestRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -18,17 +19,24 @@ internal fun timings(): List<String> =
         assertNotNull(Regex("D/$TAG: TIMING (.+) t=\\d+").matchEntire(it), it).groupValues[1]
     }
 
-/** The M2 timing line (VOICE-ROADMAP M2): numbers only, debug builds only. */
-class TimingTest {
-    @BeforeTest
-    fun clearLog() = Log.lines.clear()
-
+/**
+ * Clears the log before each test and puts [Timing.on] back after it. A test class declares
+ * `@get:Rule val reset: TestRule = TimingReset()`, typed [TestRule] so its public getter exposes no internal class.
+ */
+internal class TimingReset : ExternalResource() {
     private val initial = Timing.on // JUnit makes an instance per test: each leaves the value it found
 
-    @AfterTest
-    fun restore() {
+    override fun before() = Log.lines.clear()
+
+    override fun after() {
         Timing.on = initial
     }
+}
+
+/** The M2 timing line (VOICE-ROADMAP M2): numbers only, debug builds only. */
+class TimingTest {
+    @get:Rule
+    val reset: TestRule = TimingReset()
 
     @Test
     fun `on, a line carries its event, its numbers and the monotonic time, at DEBUG`() {
