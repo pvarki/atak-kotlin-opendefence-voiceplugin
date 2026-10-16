@@ -34,34 +34,36 @@ class PlantClientTest {
     private var armRefusal: RuntimeException? = null
     private var clock = 0L // elapsedRealtime
 
-    private fun client(pins: List<String> = listOf(SDK_KEY)) =
-        PlantClient(
-            pkg = PKG,
-            pins = pins.map(PlantClient::sha256Of),
-            signedBy = { pkg, sha256 -> pkg == PKG && sha256.contentEquals(PlantClient.sha256Of(signedWith)) },
-            bindService = { c ->
-                binds++
-                connection = c
-                true
-            },
-            unbindService = {
-                unbinds++
-                connection = null
-            },
-            startForegroundService = { token ->
-                armRefusal?.let { throw it }
-                arms += token.toList()
-            },
-            micGranted = { mic },
-            now = { clock },
-            post = { main.addLast(it) },
-            onLink = { links += it },
-            onTx = { opus, last -> events += "tx ${opus.size} $last" },
-            onPtt = { events += "ptt $it" },
-            onDevice = { name, address, connected -> events += "device $name $address $connected" },
-            onFault = { events += "fault $it" },
-            wrap = { it },
-        )
+    private fun client(
+        pins: List<String> = listOf(SDK_KEY),
+        onLink: (PlantLink) -> Unit = { links += it },
+    ) = PlantClient(
+        pkg = PKG,
+        pins = pins.map(PlantClient::sha256Of),
+        signedBy = { pkg, sha256 -> pkg == PKG && sha256.contentEquals(PlantClient.sha256Of(signedWith)) },
+        bindService = { c ->
+            binds++
+            connection = c
+            true
+        },
+        unbindService = {
+            unbinds++
+            connection = null
+        },
+        startForegroundService = { token ->
+            armRefusal?.let { throw it }
+            arms += token.toList()
+        },
+        micGranted = { mic },
+        now = { clock },
+        post = { main.addLast(it) },
+        onLink = onLink,
+        onTx = { opus, last -> events += "tx ${opus.size} $last" },
+        onPtt = { events += "ptt $it" },
+        onDevice = { name, address, connected -> events += "device $name $address $connected" },
+        onFault = { events += "fault $it" },
+        wrap = { it },
+    )
 
     private fun runMain() {
         while (main.isNotEmpty()) main.removeFirst().run()
@@ -541,45 +543,25 @@ class PlantClientTest {
 
     @Test
     fun `root A re-sends the last can-talk after every re-attach`() {
-        lateinit var client: PlantClient
-        val mirror = CanTalkMirror { client.setCanTalk(it) }
-        client =
-            PlantClient(
-                pkg = PKG,
-                pins = listOf(PlantClient.sha256Of(SDK_KEY)),
-                signedBy = { _, _ -> true },
-                bindService = { c ->
-                    connection = c
-                    true
-                },
-                unbindService = { connection = null },
-                startForegroundService = {},
-                micGranted = { true },
-                now = { clock },
-                post = { main.addLast(it) },
-                onLink = { if (it == PlantLink.ATTACHED) mirror.resend() }, // root A posts this to odvoice-core
-                onTx = { _, _ -> },
-                onPtt = {},
-                onDevice = { _, _, _ -> },
-                onFault = {},
-                wrap = { it },
-            )
-        client.bind()
+        lateinit var rootA: PlantClient
+        val mirror = CanTalkMirror { rootA.setCanTalk(it) }
+        rootA = client(onLink = { if (it == PlantLink.ATTACHED) mirror.resend() }) // root A posts this to odvoice-core
+        rootA.bind()
         val first = FakePlant()
-        client.connect(first)
+        rootA.connect(first)
         mirror.mirror(true)
         mirror.mirror(true) // unchanged: not sent again
         assertEquals(listOf("attach", "canTalk false", "canTalk true"), first.calls)
 
         assertNotNull(connection).onServiceDisconnected(null) // the APK process died
         val second = FakePlant()
-        client.connect(second)
+        rootA.connect(second)
         assertEquals(listOf("attach", "canTalk true"), second.calls)
 
         mirror.mirror(false)
         assertNotNull(connection).onServiceDisconnected(null)
         val third = FakePlant()
-        client.connect(third)
+        rootA.connect(third)
         assertEquals(listOf("attach", "canTalk false"), third.calls)
     }
 
