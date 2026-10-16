@@ -15,6 +15,7 @@ import android.os.Build
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.ipc.redactMac
 import java.util.UUID
 import java.util.concurrent.ScheduledExecutorService
 

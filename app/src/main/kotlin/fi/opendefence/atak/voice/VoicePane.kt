@@ -17,7 +17,7 @@ import android.widget.TextView
 import com.atak.plugins.impl.PluginLayoutInflater
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
-import fi.opendefence.atak.voice.audio.ipc.redactedAddress
+import fi.opendefence.atak.voice.audio.ipc.redactMac
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.identity.Username
@@ -472,7 +472,7 @@ internal class VoicePane(
         context.getString(
             R.string.ptt_device_label,
             device.name?.takeIf { it.isNotBlank() } ?: context.getString(R.string.ptt_device_unnamed),
-            redactedAddress(device.address),
+            redactMac(device.address),
         )
 
     private fun audioText(

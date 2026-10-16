@@ -5,6 +5,7 @@ package fi.opendefence.atak.voice.audio.gatt
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.after
+import fi.opendefence.atak.voice.audio.ipc.redactMac
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 
