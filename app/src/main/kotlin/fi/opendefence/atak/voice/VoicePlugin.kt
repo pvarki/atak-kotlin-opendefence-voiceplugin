@@ -247,7 +247,7 @@ class VoicePlugin(
                     val atak = checkNotNull(MapView.getMapView()?.context) { "no ATAK context" }
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
                     if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
-                        samsungKey = SamsungKey(::keyPtt)
+                        samsungKey = SamsungKey { ptt(IVoicePlant.INPUT_KEY, it) }
                         keyView = MapView.getMapView()?.also { it.addOnKeyListener(keys) }
                     }
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
@@ -560,17 +560,15 @@ class VoicePlugin(
         render()
     }
 
-    // The on-screen PTT (plan §11.5 c): never queued, so a press while the service is away is lost.
-    private fun ptt(down: Boolean) {
+    // The on-screen PTT and the Samsung key (plan §11.5 c): never queued, so a press while the service is away is
+    // lost. A key's press is timed here, where SamsungKey decided it; the screen's in VoicePane's touch listener.
+    private fun ptt(
+        input: String,
+        down: Boolean,
+    ) {
+        if (down && input == IVoicePlant.INPUT_KEY) timePress("key", keyEventTime)
         val p = plant ?: return
-        if (down) p.pttDown(IVoicePlant.INPUT_SCREEN) else p.pttUp(IVoicePlant.INPUT_SCREEN)
-    }
-
-    // The Samsung key, as the screen's PTT is: never queued.
-    private fun keyPtt(down: Boolean) {
-        if (down) timePress("key", keyEventTime) // where SamsungKey decided the press
-        val p = plant ?: return
-        if (down) p.pttDown(IVoicePlant.INPUT_KEY) else p.pttUp(IVoicePlant.INPUT_KEY)
+        if (down) p.pttDown(input) else p.pttUp(input)
     }
 
     // "Allow microphone": the service's permission activity, which asks for the APK's own fixed permission set.
@@ -690,7 +688,7 @@ class VoicePlugin(
                             client?.join(path)
                         },
                         listen = ::toggleListen,
-                        ptt = ::ptt,
+                        ptt = { ptt(IVoicePlant.INPUT_SCREEN, it) },
                         askPermission = ::askPermission,
                         pickPtt = ::pickPtt,
                         scanPtt = ::scanPtt,
