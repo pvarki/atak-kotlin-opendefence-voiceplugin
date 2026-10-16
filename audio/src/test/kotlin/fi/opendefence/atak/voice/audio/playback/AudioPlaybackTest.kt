@@ -19,10 +19,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Playback without a device: decoders are fakes whose first payload byte is the PCM level they decode to (with
- * [holdNext], as MediaCodec may, the next decode puts out nothing, and that decoder's next decode or drain the audio
- * held; with [loseNext] the next packet's audio never comes out), the playback thread is a manual scheduler, and the
- * test pulls the mix as the writer would, 10 ms at a time.
+ * Playback without a device: decoders are fakes that decode a [voice] packet to its level, in thousands, and a TOC
+ * byte alone to silence (with [holdNext], as MediaCodec may, the next decode puts out nothing, and that decoder's next
+ * decode or drain the audio held; with [loseNext] the next packet's audio never comes out), the playback thread is a
+ * manual scheduler, and the test pulls the mix as the writer would, 10 ms at a time.
  */
 class AudioPlaybackTest {
     private val scheduler = ManualScheduler()
@@ -44,7 +44,8 @@ class AudioPlaybackTest {
             decodes++
             check(opus[0] != THROW) { "corrupt packet" }
             if (loseNext) return ShortArray(0).also { loseNext = false }
-            val pcm = held + ShortArray(FRAME_SAMPLES) { (opus[0] * 1000).toShort() }
+            val level = if (opus.size == 1) 0 else opus[1].toInt()
+            val pcm = held + ShortArray(FRAME_SAMPLES) { (level * 1000).toShort() }
             held = if (holdNext) pcm else ShortArray(0)
             return if (holdNext) ShortArray(0).also { holdNext = false } else pcm
         }
@@ -74,7 +75,7 @@ class AudioPlaybackTest {
             demand = { demands++ },
         )
 
-    private fun packet(level: Int) = byteArrayOf(level.toByte())
+    private fun packet(level: Int) = voice(level)
 
     /** [n] packets of [level] from [session] at once. */
     private fun packets(

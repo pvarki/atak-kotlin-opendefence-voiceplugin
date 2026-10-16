@@ -20,10 +20,16 @@ internal fun ScheduledExecutorService.delayed(): (Long, Runnable) -> () -> Unit 
         cancel
     }
 
+/** The TOC byte of one 20 ms CELT frame (RFC 6716 §3.1, configuration 31, code 0): the playback fakes' packets lead with it. */
+internal const val TOC_20MS: Byte = -8 // 0xF8
+
+/** A fake voice packet: one 20 ms frame's TOC byte, then the level the fakes decode it to, in thousands. */
+internal fun voice(level: Int) = byteArrayOf(TOC_20MS, level.toByte())
+
 /**
  * The playback path as root B wires it, on one manual clock for the playback and audio threads: AudioPlayback with
- * decoders whose first payload byte is the level they decode to (with [holdNext], as MediaCodec may, the next decode
- * puts out nothing and the decode or drain after it what it held), TrackSink with focus from a real [controller] over
+ * decoders that decode a [voice] packet to its level, and a TOC byte alone to silence (with
+ * [holdNext], as MediaCodec may, the next decode puts out nothing and the decode or drain after it what it held), TrackSink with focus from a real [controller] over
  * [audio] (whose grant refuses it; a loss during transmit calls [onSuspend]; the speaker route when [speakerRoute]),
  * SCO answered at once when [scoAnswers] (a link transmit holds; otherwise the test calls onScoUp), and Playout
  * writing into [track] unless it will not open ([opens]), driven on the test's thread by [run]. The writer's and the
@@ -50,7 +56,8 @@ internal class PlaybackRig(
         private var held = ShortArray(0)
 
         override fun decode(opus: ByteArray): ShortArray {
-            val pcm = held + ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
+            val level = if (opus.size == 1) 0 else opus[1] * 1000 // concealment the track counts as no voice
+            val pcm = held + ShortArray(FRAME_SAMPLES) { level.toShort() }
             held = if (holdNext) pcm else ShortArray(0)
             return if (holdNext) ShortArray(0).also { holdNext = false } else pcm
         }
@@ -135,7 +142,7 @@ internal class PlaybackRig(
         startMs: Long = 0,
         terminator: Boolean = true,
     ) {
-        for (i in 0 until packets) later(startMs + i * FRAME_MS) { playback.play(session, byteArrayOf(level.toByte()), false) }
+        for (i in 0 until packets) later(startMs + i * FRAME_MS) { playback.play(session, voice(level), false) }
         if (terminator) later(startMs + (packets - 1) * FRAME_MS) { playback.play(session, ByteArray(0), true) }
     }
 

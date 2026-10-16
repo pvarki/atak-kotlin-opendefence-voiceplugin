@@ -114,7 +114,7 @@ class PlaybackPathTest {
         val rig = PlaybackRig()
         rig.burst(5)
         rig.run(1_000)
-        rig.playback.play(1, byteArrayOf(1), false)
+        rig.playback.play(1, voice(1), false)
         rig.releaseAudio()
         rig.run(WARM_WINDOW_MS)
         assertEquals(1, rig.audio.requests)
@@ -209,7 +209,7 @@ class PlaybackPathTest {
         val rig = PlaybackRig()
         for (i in 0 until 50) {
             val late = if (i >= 20) 80L else 0L // from the 21st on, 80 ms late
-            rig.later(i * FRAME_MS + late) { rig.playback.play(1, byteArrayOf(1), false) }
+            rig.later(i * FRAME_MS + late) { rig.playback.play(1, voice(1), false) }
         }
         rig.run(3_000)
         assertEquals(50 * FRAME_SAMPLES, rig.track.voice)
@@ -222,7 +222,7 @@ class PlaybackPathTest {
         // 100 packets, of which the network holds the 30th to the 70th back 800 ms and then hands them over at once.
         val released = 70 * FRAME_MS.toLong()
         for (i in 0 until 100) {
-            rig.later(if (i in 30 until 70) released else i * FRAME_MS.toLong()) { rig.playback.play(1, byteArrayOf(1), false) }
+            rig.later(if (i in 30 until 70) released else i * FRAME_MS.toLong()) { rig.playback.play(1, voice(1), false) }
         }
         rig.later(99 * FRAME_MS.toLong()) { rig.playback.play(1, ByteArray(0), true) }
         rig.run(99 * FRAME_MS + 300L)
@@ -378,7 +378,7 @@ class PlaybackPathTest {
         tx.controller.tones = false
         tx.press()
         rig.run(1_000)
-        rig.playback.play(1, byteArrayOf(1), false) // the reply's first packet, as the burst ends
+        rig.playback.play(1, voice(1), false) // the reply's first packet, as the burst ends
         tx.controller.stop()
         rig.burst(9, startMs = FRAME_MS.toLong())
         rig.run(1_500)
@@ -465,7 +465,7 @@ class PlaybackPathTest {
             tx.press()
             rig.run(2_000)
             rig.holdNext = true
-            if (ahead) rig.playback.play(1, byteArrayOf(1), false) // taken ahead of the open, decoded to nothing
+            if (ahead) rig.playback.play(1, voice(1), false) // taken ahead of the open, decoded to nothing
             tx.controller.stop() // the pre-warm opens the track some tasks on
             // Otherwise the reply comes while the open runs, and the playback thread takes it right after.
             rig.burst(if (ahead) 74 else 75, startMs = if (ahead) FRAME_MS.toLong() else 1, terminator = false)

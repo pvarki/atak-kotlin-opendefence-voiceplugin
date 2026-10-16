@@ -26,7 +26,7 @@ class PlaybackTimingTest {
 
     private val decoder =
         object : OpusDecoder {
-            override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { opus[0].toShort() }
+            override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { if (opus.size == 1) 0 else (opus[1] * 1000).toShort() }
 
             override fun drain() = ShortArray(0)
 
@@ -51,15 +51,15 @@ class PlaybackTimingTest {
                 playback.pull(out)
                 pulled += out.toList()
             }
-        playback.play(5, byteArrayOf(1), false)
-        playback.play(5, byteArrayOf(2), false)
-        playback.play(6, byteArrayOf(3), false)
+        playback.play(5, voice(1), false)
+        playback.play(5, voice(2), false)
+        playback.play(6, voice(3), false)
         playback.play(5, byteArrayOf(), true) // speaker 5's burst ends: running dry next is no dry run
         pullFor(100)
         open = true
-        playback.play(5, byteArrayOf(4), false)
+        playback.play(5, voice(4), false)
         pullFor(100) // no terminator: it ran dry mid-burst
-        playback.play(5, byteArrayOf(5), false)
+        playback.play(5, voice(5), false)
         pullFor(100)
         return pulled
     }
@@ -117,10 +117,10 @@ class PlaybackTimingTest {
         Timing.on = true
         val scheduler = ManualScheduler()
         val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { true }, {})
-        repeat(3) { playback.play(1, byteArrayOf(1), false) }
+        repeat(3) { playback.play(1, voice(1), false) }
         scheduler.runUntilIdle()
         playback.pull(ShortArray(PULL_SAMPLES)) // it plays, 50 ms left
-        repeat(9) { playback.play(1, byteArrayOf(1), false) } // 50 + 160 ms: past 60 + 140 at the 8th
+        repeat(9) { playback.play(1, voice(1), false) } // 50 + 160 ms: past 60 + 140 at the 8th
         scheduler.runUntilIdle()
         assertEquals(listOf("rx.trim ms=150"), timings().filter { it.startsWith("rx.trim") }, "210 ms down to 60")
     }
