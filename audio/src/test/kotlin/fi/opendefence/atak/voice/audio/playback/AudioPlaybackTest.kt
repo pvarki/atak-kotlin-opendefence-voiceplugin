@@ -681,11 +681,7 @@ class AudioPlaybackTest {
                     }
                 },
                 now = { System.nanoTime() / 1_000_000 },
-                schedule = { ms, task ->
-                    val future = thread.schedule(task, ms, TimeUnit.MILLISECONDS)
-                    val cancel: () -> Unit = { future.cancel(false) }
-                    cancel
-                },
+                schedule = thread.delayed(),
                 trackOpen = { false },
                 demand = {},
             )
@@ -716,11 +712,7 @@ class AudioPlaybackTest {
                     }
                 },
                 now = { System.nanoTime() / 1_000_000 },
-                schedule = { ms, task ->
-                    val future = play.schedule(task, ms, TimeUnit.MILLISECONDS)
-                    val cancel: () -> Unit = { future.cancel(false) }
-                    cancel
-                },
+                schedule = play.delayed(),
                 trackOpen = { false }, // so no trim drops a sample the writer fell behind on
                 demand = {},
             )

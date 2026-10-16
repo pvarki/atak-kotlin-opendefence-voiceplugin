@@ -9,7 +9,16 @@ import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
 import fi.opendefence.atak.voice.audio.focus.FakeAudio
 import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+
+/** This scheduler as the schedule AudioPlayback and TrackSink take: a task after so many ms, and its cancel. */
+internal fun ScheduledExecutorService.delayed(): (Long, Runnable) -> () -> Unit =
+    { ms, task ->
+        val future = schedule(task, ms, TimeUnit.MILLISECONDS)
+        val cancel: () -> Unit = { future.cancel(false) }
+        cancel
+    }
 
 /**
  * The playback path as root B wires it, on one manual clock for the playback and audio threads: AudioPlayback with

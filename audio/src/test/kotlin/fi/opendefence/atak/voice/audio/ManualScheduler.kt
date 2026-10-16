@@ -141,12 +141,4 @@ class ManualScheduler :
         timeout: Long,
         unit: TimeUnit,
     ): Boolean = isTerminated
-
-    /** A [schedule]-shaped function for code that takes one, such as TrackSink. */
-    fun delayed(): (Long, Runnable) -> () -> Unit =
-        { ms, task ->
-            val future = schedule(task, ms, TimeUnit.MILLISECONDS)
-            val cancel: () -> Unit = { future.cancel(false) }
-            cancel
-        }
 }
