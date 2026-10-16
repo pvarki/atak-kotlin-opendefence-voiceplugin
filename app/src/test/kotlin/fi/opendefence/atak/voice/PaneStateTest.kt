@@ -15,7 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** What the pane shows for a state: the status dot, the PTT's face, the members and the listened nets. */
+/** What the pane shows for a state. */
 class PaneStateTest {
     private val synced = VoiceState(link = Link.SYNCED, currentPath = "Missions/Guard", canSpeak = true)
 

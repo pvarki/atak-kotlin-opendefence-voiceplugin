@@ -7,8 +7,8 @@ import androidx.core.content.edit
 /**
  * The plugin's only stored values (plan §11.7): the net the user joined, by full path, the selected PTT device's
  * address, whether the PTT tones play, and whether voice is off. ATAK's clear content removes the net and the device
- * ([clear]); the two settings are no data and stay. The listen toggles live in memory only. Thread safe: SharedPreferences is. The
- * KTX `edit` is inline, so nothing of androidx runs from the APK.
+ * ([clear]); the two settings are no data and stay. The listen toggles live in memory only. Thread safe:
+ * SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
  */
 internal class VoicePrefs(
     private val sp: SharedPreferences,

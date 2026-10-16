@@ -126,9 +126,9 @@ internal fun dialFrom(
 }
 
 /**
- * The [Dial] for a selected client [key]: the anchors for its leaf from [trust] and the key's chain, and the username from the leaf's CN and the
- * slot of [deviceUid]. A missing or refused CN and a blank UID throw [IllegalArgumentException]; there is no
- * fallback name and no fallback UID (plan §5.1).
+ * The [Dial] for a selected client [key]: the anchors for its leaf from [trust] and the key's chain, and the username
+ * from the leaf's CN and the slot of [deviceUid]. A missing or refused CN and a blank UID throw
+ * [IllegalArgumentException]; there is no fallback name and no fallback UID (plan §5.1).
  */
 internal fun dialOf(
     key: KeyStore.PrivateKeyEntry,

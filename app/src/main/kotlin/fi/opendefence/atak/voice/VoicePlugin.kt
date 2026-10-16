@@ -80,11 +80,9 @@ internal fun timePress(
  * [VoicePrefs]; the service reports finds and the selected device's link ([PttDevices]). Clear content wipes the
  * choice and the finds, and stops the scan. The selection goes again after every (re)attach, and the stop deselects it.
  *
- * Arming: the service's microphone foreground service starts only from ATAK's own start while ATAK is in front
- * ([PlantClient.arm]), so the plugin arms after every attach while ATAK's window has focus, and whenever it gains
- * focus again; an armed service stays armed until the attach ends. Android takes a service's first such start only
- * within 10 s of the service's creation: a service too old to arm is bound anew there instead, and its new attach
- * arms.
+ * Arming ([PlantClient.arm]): the plugin arms after every attach while ATAK's window has focus, and whenever it
+ * gains focus again; an armed service stays armed until the attach ends. [PlantClient] says why only ATAK in front
+ * can arm, and when it binds anew instead.
  *
  * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key, [SamsungKey] reads ATAK's key
  * events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
@@ -160,8 +158,8 @@ class VoicePlugin(
             override fun onPaneClose() = guarded("pane") { paneView?.home() }
         }
 
-    // ATAK's clear content: the two stored values go (plan §7 S9 commit 7), the service lets the PTT device go and
-    // stops its scan, and the picker forgets the devices it found, on main. XV's panic wipe left its preferences.
+    // ATAK's clear content: the stored net and PTT device go (plan §7 S9 commit 7), the service lets the device go
+    // and stops its scan, and the picker forgets the devices it found, on main. XV's panic wipe left its preferences.
     private val clearContent =
         object : ClearContentRegistry.ClearContentListener {
             override fun onClearContent(clearMaps: Boolean) =

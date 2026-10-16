@@ -11,7 +11,7 @@
     android:background="@color/od_bg"
     tools:ignore="Overdraw">
 
-    <!-- Main: title bar, connection line, faults, the PTT card, what we listen to. -->
+    <!-- Main: title bar, connection line, the PTT card, faults, what we listen to. -->
     <LinearLayout
         android:id="@+id/page_main"
         android:layout_width="match_parent"
@@ -297,7 +297,7 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Settings: the Devices and TX/RX tabs. -->
+    <!-- Settings: the Devices, TX/RX and Server tabs. -->
     <LinearLayout
         android:id="@+id/page_settings"
         android:layout_width="match_parent"

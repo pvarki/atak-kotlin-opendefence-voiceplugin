@@ -16,9 +16,8 @@ import fi.opendefence.atak.voice.audio.ipc.armIntent
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 
 /**
- * How long after its bind the client still arms the service (plan §11.4): Android checks a service record's first
- * startForeground against the APK's own state, which refuses the microphone, once the record is over 10 s old; the
- * platform makes the record at the bind. The rest covers the arm's own way to the service's startForeground.
+ * How long after its bind the client still arms the service (plan §11.4): Android's 10 s from the bind (see
+ * [PlantClient]), less the arm's own way to the service's startForeground.
  */
 internal const val ARM_FRESH_MS = 8_000L
 

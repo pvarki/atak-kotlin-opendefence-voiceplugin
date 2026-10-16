@@ -5,8 +5,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 
-// What the pane shows for a state, kept pure for the JVM tests: the status dot, the PTT's face, the members and the
-// listened nets.
+// What the pane shows for a state, kept pure for the JVM tests.
 
 /** The status dot: green once synced with the audio service attached, amber on the way, red when refused, grey off. */
 internal enum class Dot { OK, BUSY, BAD, OFF }

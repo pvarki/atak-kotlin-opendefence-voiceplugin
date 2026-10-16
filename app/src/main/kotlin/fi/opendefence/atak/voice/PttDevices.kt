@@ -24,7 +24,7 @@ internal class PttDevices {
      */
     fun clear(selected: String?) = known.keys.retainAll(setOfNotNull(selected))
 
-    /** The service lost the link to every device: it was restarted, the plugin's attach ended, or another was picked. */
+    /** The service lost the link to every device: it restarted, the plugin's attach ended, or another was picked. */
     fun unlink() = known.replaceAll { _, d -> d.copy(connected = false) }
 
     /** The user picked [address] over [previous]: a new pick starts unlinked, until its own reader reports. */
