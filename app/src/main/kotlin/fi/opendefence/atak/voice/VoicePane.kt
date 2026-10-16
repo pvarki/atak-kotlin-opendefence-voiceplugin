@@ -14,6 +14,7 @@ import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.isVisible
 import com.atak.plugins.impl.PluginLayoutInflater
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
@@ -241,8 +242,8 @@ internal class VoicePane(
         status.setText(voiceStatus)
         val problem = if (voiceOn) audioText(plant, fault) else "" // voice off unbinds the service on purpose
         faultText.setText(problem)
-        faultRow.visibility = visibleIf(problem.isNotEmpty())
-        allowMic.visibility = visibleIf(plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION)
+        faultRow.isVisible = problem.isNotEmpty()
+        allowMic.isVisible = plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION
         val net =
             if (voice?.link != Link.SYNCED) {
                 context.getString(R.string.net_offline)
@@ -268,7 +269,7 @@ internal class VoicePane(
                 if (there.isEmpty()) path else context.getString(R.string.listened_talking, path, callsigns(there))
             }
         listening.setText(if (heard.isEmpty()) "" else context.getString(R.string.listening, heard.joinToString(", ")))
-        listening.visibility = visibleIf(heard.isNotEmpty())
+        listening.isVisible = heard.isNotEmpty()
         renderNets(netTree(voice, listens))
         renderMembers(voice?.currentPath, inNet.map { it to (it in talk.here) })
         renderDevices(selected, devices)
@@ -287,7 +288,7 @@ internal class VoicePane(
 
     private fun renderScan() {
         val status = scanStatusOf(lastFault, scanning, scanned, found, voiceShownOn)
-        scanStatus.visibility = visibleIf(status != null)
+        scanStatus.isVisible = status != null
         val (text, color) =
             when (status) {
                 ScanStatus.VOICE_OFF -> R.string.status_voice_off to R.color.od_text_dim
@@ -327,14 +328,14 @@ internal class VoicePane(
     // Ends any press first: off Main none can be held, so only leaving Main and [home] end one.
     private fun show(page: Page) {
         release()
-        pages.forEach { (p, v) -> v.visibility = visibleIf(p == page) }
+        pages.forEach { (p, v) -> v.isVisible = p == page }
     }
 
     private fun showTab(shown: Tab) {
         for ((tab, controls) in tabs) {
             val (button, section) = controls
             val on = tab == shown
-            section.visibility = visibleIf(on)
+            section.isVisible = on
             button.isSelected = on
             button.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
             button.setTextColor(context.getColor(if (on) R.color.od_bg else R.color.od_text))
@@ -448,7 +449,7 @@ internal class VoicePane(
                 context.getString(if (it.connected) R.string.ptt_device_connected else R.string.ptt_device_not_connected, label(it))
             } ?: context.getString(R.string.ptt_device_none),
         )
-        pttForget.visibility = visibleIf(chosen != null)
+        pttForget.isVisible = chosen != null
         pttDevices.removeAllViews()
         for (device in devices) {
             if (device.address == selected) continue
@@ -532,7 +533,5 @@ internal class VoicePane(
         const val ROW_MIN_DP = 48
         const val ROW_PAD_DP = 8
         const val ROW_GAP_DP = 8
-
-        fun visibleIf(on: Boolean): Int = if (on) View.VISIBLE else View.GONE
     }
 }
