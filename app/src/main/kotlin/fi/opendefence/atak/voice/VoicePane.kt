@@ -205,11 +205,7 @@ internal class VoicePane(
         face = next
         pttButton.setText(context.getString(next.label))
         pttButton.setBackgroundResource(next.background)
-        if (next.darkText) {
-            pttButton.setTextColor(context.getColor(R.color.od_bg))
-        } else {
-            pttButton.setTextColor(context.getColorStateList(R.color.od_text_states))
-        }
+        pttButton.setTextColor(context.getColorStateList(if (next.darkText) R.color.od_bg else R.color.od_text_states))
         val denial = setOf(PttFace.DENIED, PttFace.RELEASE)
         val tick =
             when {
@@ -481,27 +477,19 @@ internal class VoicePane(
         fault: Int,
     ): String =
         when (plant) {
-            PlantLink.UNBOUND -> {
-                context.getString(R.string.audio_unbound)
-            }
+            PlantLink.UNBOUND -> context.getString(R.string.audio_unbound)
+            PlantLink.UNTRUSTED -> context.getString(R.string.audio_untrusted)
+            PlantLink.REFUSED -> context.getString(R.string.audio_refused)
+            PlantLink.ATTACHED -> faultMessage(fault)
+        }
 
-            PlantLink.UNTRUSTED -> {
-                context.getString(R.string.audio_untrusted)
-            }
-
-            PlantLink.REFUSED -> {
-                context.getString(R.string.audio_refused)
-            }
-
-            PlantLink.ATTACHED -> {
-                when (fault) {
-                    IVoiceListener.FAULT_MIC_PERMISSION -> context.getString(R.string.fault_mic_permission)
-                    IVoiceListener.FAULT_NOT_FOREGROUND -> context.getString(R.string.fault_not_foreground)
-                    IVoiceListener.FAULT_CAPTURE -> context.getString(R.string.fault_capture)
-                    IVoiceListener.FAULT_BLUETOOTH_OFF -> context.getString(R.string.fault_bluetooth_off)
-                    else -> ""
-                }
-            }
+    private fun faultMessage(fault: Int): String =
+        when (fault) {
+            IVoiceListener.FAULT_MIC_PERMISSION -> context.getString(R.string.fault_mic_permission)
+            IVoiceListener.FAULT_NOT_FOREGROUND -> context.getString(R.string.fault_not_foreground)
+            IVoiceListener.FAULT_CAPTURE -> context.getString(R.string.fault_capture)
+            IVoiceListener.FAULT_BLUETOOTH_OFF -> context.getString(R.string.fault_bluetooth_off)
+            else -> ""
         }
 
     private fun text(
