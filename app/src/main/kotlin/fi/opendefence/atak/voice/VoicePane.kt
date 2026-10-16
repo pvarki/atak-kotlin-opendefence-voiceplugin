@@ -304,7 +304,7 @@ internal class VoicePane(
         scanStatus.setTextColor(context.getColor(color))
     }
 
-    /** Back to Main: the pane opens there every time, as XVoice's does. */
+    /** Back to Main, which ends a press: the pane opens there every time, as XVoice's does. */
     fun home() = show(Page.MAIN)
 
     // The card's one line: a join that is refused or on its way, else who talks in the joined net, else nothing.
@@ -328,8 +328,9 @@ internal class VoicePane(
 
     private fun callsigns(names: List<String>): String = names.joinToString(", ", transform = Username::callsign)
 
+    // Ends any press first: off Main none can be held, so only leaving Main and [home] end one.
     private fun show(page: Page) {
-        if (page != Page.MAIN) release()
+        release()
         pages.forEach { (p, v) -> v.visibility = visibleIf(p == page) }
     }
 

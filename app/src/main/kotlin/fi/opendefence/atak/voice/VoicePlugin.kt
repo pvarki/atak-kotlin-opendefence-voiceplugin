@@ -152,22 +152,12 @@ class VoicePlugin(
     // server list once they have all run, and coalesces a burst of updates.
     private val readHost = guardedTask("server update") { if (scheduler != null) rebuild(AtakIdentity.server()) }
 
-    // A press on the on-screen PTT ends when the pane hides or closes, and the pane opens on Main again.
+    // The pane opens on Main again when it hides or closes, which ends a press on the on-screen PTT.
     private val paneLifecycle =
         object : IHostUIService.IPaneLifecycleListener {
-            override fun onPaneVisible(visible: Boolean) =
-                guarded("pane") {
-                    if (!visible) {
-                        paneView?.release()
-                        paneView?.home()
-                    }
-                }
+            override fun onPaneVisible(visible: Boolean) = guarded("pane") { if (!visible) paneView?.home() }
 
-            override fun onPaneClose() =
-                guarded("pane") {
-                    paneView?.release()
-                    paneView?.home()
-                }
+            override fun onPaneClose() = guarded("pane") { paneView?.home() }
         }
 
     // ATAK's clear content: the two stored values go (plan §7 S9 commit 7), the service lets the PTT device go and
