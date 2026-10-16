@@ -56,17 +56,27 @@ private const val SAMPLES_PER_MS = SAMPLE_RATE_HZ / 1000
 /** The most concealment a speaker gets in a row before it stalls: 60 ms. */
 internal const val CONCEAL_MAX_SAMPLES = 60 * SAMPLES_PER_MS
 
-/** D13: a playing speaker that holds this much more than the cushion drops its oldest audio down to the cushion. */
-internal const val TRIM_ABOVE_MS = 140
+/**
+ * A 10 ms chunk whose samples all stay within this, -40 dBFS, is quiet: a speaker past its level may drop one inside a
+ * pause. ponytail: a fixed level, so noise above it (a vehicle, wind) never drains; one set from the burst's own noise
+ * floor if field backlogs need it.
+ */
+internal const val QUIET_PEAK = 328
 
-/** The cross-fade where the trim cuts, and where late audio replaces concealment: 5 ms. */
+/** Warm audio more than this past a speaker's level is cut down to it. */
+internal const val CUT_ABOVE_MS = 1_000
+
+/** The cross-fade where audio is cut, and where late audio replaces concealment: 5 ms. */
 internal const val FADE_SAMPLES = 5 * SAMPLES_PER_MS
 
-// A speaker's counts of its burst, in samples: concealment heard, late audio dropped, concealment decoded.
+// A speaker's counts of its burst, in samples: concealment heard, late audio dropped, concealment decoded, quiet
+// audio dropped, audio cut.
 private const val CONCEALED = 0
 private const val LATE = 1
 private const val PLC = 2
-private const val COUNTS = 3
+private const val QUIET = 3
+private const val CUT = 4
+private const val COUNTS = 5
 
 /**
  * Incoming voice and tones, from Opus packets to the mix the writer pulls (Playout).
@@ -110,10 +120,12 @@ private const val COUNTS = 3
  * [SETTLE_MS] of the link's first packet after [LINK_QUIET_MS] without one count in none, as a radio waking up holds
  * them.
  *
- * D13's trim is the backstop that catches a speaker up after a stall: one that plays and holds more than the cushion
- * and [TRIM_ABOVE_MS] drops its oldest audio down to the cushion, cross-fading the cut over [FADE_SAMPLES]. Audio
- * that came while no track played (a cold start, a reopen) is never trimmed: a speaker that holds any is left alone
- * until its queue has run empty, so a cold burst loses no words.
+ * A playing speaker more than two pulls past its level, owing nothing, drops each 10 ms chunk inside a pause: one about
+ * to play that is quiet ([QUIET_PEAK]), with the chunk it played last and the one after it quiet too, so a backlog, as
+ * after a radio hold, drains through the talker's pauses with no word or stop lost (Android's speed control is refused
+ * on fast tracks). Warm audio more than [CUT_ABOVE_MS] past the level is cut down to it, cross-fading over
+ * [FADE_SAMPLES]. Audio that came while no track played (a cold start, a reopen) is never cut (M4): a speaker that
+ * holds any drains through its pauses alone, and plays late, until its queue has run empty.
  *
  * A terminator ends its burst also when its packet's decode puts out nothing or fails. A packet [TRACK_IDLE_MS] after
  * the speaker's previous one begins a new burst, as one whose terminator was lost would otherwise run on; the burst
@@ -123,8 +135,8 @@ private const val COUNTS = 3
  *
  * Timing (M2, [Timing]): each packet's arrival and decode; a speaker's start, logged between the pull that mixed it
  * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the cushion
- * in ms; each burst that played out, in ms: the concealment heard, the late audio dropped and the concealment
- * decoded; and each trim, with the ms it dropped. No line names the speaker: its session number, with Murmur's
+ * in ms; and each burst that played out, in ms: the concealment heard, the late audio dropped, the concealment
+ * decoded, the quiet audio dropped and the audio cut. No line names the speaker: its session number, with Murmur's
  * session-to-name map, would tell who talked when.
  */
 internal class AudioPlayback(
@@ -274,6 +286,10 @@ internal class AudioPlayback(
                     busy = true
                     continue
                 }
+                while (s.debt == 0 && s.lastQuiet && s.queued > level + 2 * PULL_SAMPLES && s.quiet(0) && s.quiet(PULL_SAMPLES)) {
+                    s.skip(PULL_SAMPLES, fade = false) // inside a pause: both sides of the join are quiet
+                    s.counts[QUIET] += PULL_SAMPLES
+                }
                 val n = s.takeInto(sum)
                 if (n > 0) flags = flags or PULLED_AUDIBLE
                 if (s.queued == 0 && s.over) {
@@ -309,10 +325,12 @@ internal class AudioPlayback(
         for (i in 0 until finished) {
             val c = i * COUNTS
             Timing.event(
-                "rx.burst conceal=%d late=%d plc=%d",
+                "rx.burst conceal=%d late=%d plc=%d quiet=%d cut=%d",
                 ms(endedCounts[c + CONCEALED]),
                 ms(endedCounts[c + LATE]),
                 ms(endedCounts[c + PLC]),
+                ms(endedCounts[c + QUIET]),
+                ms(endedCounts[c + CUT]),
             )
         }
         if (ask) submit(Request.Conceal)
@@ -479,13 +497,11 @@ internal class AudioPlayback(
         val open = trackOpen()
         val need = synchronized(lock) { if (s.fits(pcm.size)) 0 else s.queued + pcm.size }
         val bigger = if (need > 0) ShortArray(maxOf(need, 2 * s.ring.size).coerceAtMost(SPEAKER_BACKLOG_SAMPLES)) else null
-        var cut = 0
         synchronized(lock) {
             bigger?.let { s.moveTo(it) }
             add(s, pcm, last, open, t)
-            cut = trim(s)
+            cut(s)
         }
-        if (cut > 0) Timing.event("rx.trim ms=%d", (cut / SAMPLES_PER_MS).toLong())
         return true
     }
 
@@ -515,13 +531,13 @@ internal class AudioPlayback(
         if (delayCount < DELAYS_KEPT) delayCount++
     }
 
-    /** Under [lock]: D13's trim of [s] (see the class); returns the samples it dropped. */
-    private fun trim(s: Speaker): Int {
-        val keep = cushionMs * SAMPLES_PER_MS
-        if (!s.playing || s.cold || s.queued <= keep + TRIM_ABOVE_MS * SAMPLES_PER_MS) return 0
-        val cut = s.queued - keep
-        s.skip(cut)
-        return cut
+    /** Under [lock]: warm audio more than [CUT_ABOVE_MS] past [s]'s level is cut down to it. */
+    private fun cut(s: Speaker) {
+        val level = level()
+        if (!s.playing || s.cold || s.queued <= level + CUT_ABOVE_MS * SAMPLES_PER_MS) return
+        val n = s.queued - level
+        s.skip(n)
+        s.counts[CUT] += n
     }
 
     /** Under [lock]: what a speaker holds when it plays in step, the cushion and one frame, in samples. */
@@ -682,6 +698,7 @@ internal class AudioPlayback(
         var stalled = false // it ran dry with its concealment spent, and waits to resume
         var debt = 0 // concealment queued whose audio has not come, in samples
         var concealing = 0 // concealment queued since its own audio last joined the queue, in samples
+        var lastQuiet = false // the chunk it played last was quiet
         val counts = IntArray(COUNTS) // its burst's, in samples
 
         fun fits(n: Int) = queued + n <= ring.size || ring.size == SPEAKER_BACKLOG_SAMPLES
@@ -781,26 +798,45 @@ internal class AudioPlayback(
             }
         }
 
-        /** Adds up to [sum]'s size into it; returns how many samples it had. */
+        /** Adds up to [sum]'s size into it, noting whether that was a quiet chunk; returns how many samples it had. */
         fun takeInto(sum: IntArray): Int {
             val n = minOf(sum.size, queued)
             var at = head
+            var quiet = n == sum.size
             for (i in 0 until n) {
-                sum[i] += ring[at]
+                val v = ring[at]
+                sum[i] += v
+                if (v > QUIET_PEAK || v < -QUIET_PEAK) quiet = false
                 if (++at == ring.size) at = 0
             }
             head = at
             queued -= n
+            lastQuiet = quiet
             return n
         }
 
-        /** Drops the oldest [n] samples, the [FADE_SAMPLES] that would have played next fading into the kept. */
-        fun skip(n: Int) {
+        /** Whether the [PULL_SAMPLES] from [offset] on all stay within [QUIET_PEAK]; it holds them. */
+        fun quiet(offset: Int): Boolean {
+            var at = (head + offset) % ring.size
+            for (i in 0 until PULL_SAMPLES) {
+                if (ring[at] > QUIET_PEAK || ring[at] < -QUIET_PEAK) return false
+                if (++at == ring.size) at = 0
+            }
+            return true
+        }
+
+        /** Drops the oldest [n] samples, the [FADE_SAMPLES] that would have played next fading into the kept if [fade]. */
+        fun skip(
+            n: Int,
+            fade: Boolean = true,
+        ) {
             val to = (head + n) % ring.size
-            for (i in 0 until FADE_SAMPLES) {
-                val gone = ring[(head + i) % ring.size]
-                val k = (to + i) % ring.size
-                ring[k] = ((gone * (FADE_SAMPLES - i) + ring[k] * i) / FADE_SAMPLES).toShort()
+            if (fade) {
+                for (i in 0 until FADE_SAMPLES) {
+                    val gone = ring[(head + i) % ring.size]
+                    val k = (to + i) % ring.size
+                    ring[k] = ((gone * (FADE_SAMPLES - i) + ring[k] * i) / FADE_SAMPLES).toShort()
+                }
             }
             head = to
             queued -= n
@@ -829,6 +865,7 @@ internal class AudioPlayback(
             head = 0
             queued = 0
             playing = false
+            lastQuiet = false
             asked = false
             stalled = false
             debt = 0

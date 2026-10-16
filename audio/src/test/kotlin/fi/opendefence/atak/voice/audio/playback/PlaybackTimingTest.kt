@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.TimingReset
+import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
@@ -18,7 +19,7 @@ import kotlin.test.assertTrue
 /**
  * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
  * start with whether the track was open already and the link's cushion, each burst that played out with what was
- * concealed and late, a trim, and a track over SCO's silent pad, which tells where its voice starts. They change
+ * concealed, late, dropped and cut, and a track over SCO's silent pad, which tells where its voice starts. They change
  * nothing that is played.
  */
 class PlaybackTimingTest {
@@ -80,13 +81,13 @@ class PlaybackTimingTest {
                 "rx.dec",
                 "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 5, after the cushion's time
                 "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 6, in the same pull
-                "rx.burst conceal=0 late=0 plc=0", // speaker 5's
+                "rx.burst conceal=0 late=0 plc=0 quiet=0 cut=0", // speaker 5's
                 "rx.play last=0",
                 "rx.dec",
                 "rx.mix warm=1 cushion=$CUSHION_START_MS", // speaker 5's next burst, on the open track; no delay counted yet
                 "rx.play last=1",
                 "rx.dec",
-                "rx.burst conceal=35 late=20 plc=40", // its last packet came after its concealment, which fades out
+                "rx.burst conceal=35 late=20 plc=40 quiet=0 cut=0", // its last packet came after its concealment, which fades out
             ),
             lines,
         )
@@ -115,16 +116,25 @@ class PlaybackTimingTest {
     }
 
     @Test
-    fun `a trim logs the ms it dropped`() {
+    fun `a burst's line counts the quiet audio dropped and the audio cut`() {
         Timing.on = true
         val scheduler = ManualScheduler()
         val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { true }, {})
+        val out = ShortArray(PULL_SAMPLES)
         repeat(4) { playback.play(1, voice(1), false) }
         scheduler.runUntilIdle()
-        playback.pull(ShortArray(PULL_SAMPLES)) // it plays, 70 ms left
-        repeat(7) { playback.play(1, voice(1), false) } // 70 + 140 ms: past 60 + 140 at the 7th
+        playback.pull(out) // it plays, 70 ms left
+        repeat(CUT_ABOVE_MS / FRAME_MS + 1) { playback.play(1, voice(1), false) } // 1090 ms: past 80 + 1000
+        repeat(4) { playback.play(1, voice(0), false) } // then 80 ms of silence, and 80 of voice
+        repeat(4) { playback.play(1, voice(1), false) }
+        playback.play(1, byteArrayOf(), true)
         scheduler.runUntilIdle()
-        assertEquals(listOf("rx.trim ms=150"), timings().filter { it.startsWith("rx.trim") }, "210 ms down to 60")
+        repeat(30) { playback.pull(out) }
+        assertEquals(
+            listOf("rx.burst conceal=0 late=0 plc=0 quiet=50 cut=1010"),
+            timings().filter { it.startsWith("rx.burst") },
+            "1090 ms down to 80; then the pause's inside, past its level and two pulls",
+        )
     }
 
     @Test

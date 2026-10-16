@@ -914,19 +914,39 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a playing speaker more than the cushion and TRIM_ABOVE_MS behind drops its oldest audio down to the cushion`() {
+    fun `a playing speaker past its level drops the quiet chunks inside a pause, never voice`() {
+        packets(2)
+        packets(6, level = 0) // a radio hold: 200 ms at once, the talker silent in the middle
+        packets(2, level = 2)
+        scheduler.runUntilIdle()
+        val heard = List(20) { pull() }
+        // The pause's first chunk plays; then, past its level and two pulls, 50 ms of the pause goes.
+        assertEquals(List(4) { 1000 } + List(7) { 0 } + List(4) { 2000 } + List(5) { 0 }, heard)
+    }
+
+    @Test
+    fun `a stop between voiced frames is never dropped`() {
+        packets(3)
+        packets(1, level = 0) // 20 ms, two quiet chunks with voice on either side
+        packets(6)
+        scheduler.runUntilIdle()
+        assertEquals(List(6) { 1000 } + listOf(0, 0) + List(12) { 1000 }, List(20) { pull() })
+    }
+
+    @Test
+    fun `warm audio more than CUT_ABOVE_MS past the level is cut down to it`() {
         trackOpen = true
         packets(4)
         scheduler.runUntilIdle()
-        assertEquals(listOf(1000, 1000), List(2) { pull() })
-        val keep = CUSHION_START_MS * SAMPLE_RATE_HZ / 1000
-        val bound = keep + TRIM_ABOVE_MS * SAMPLE_RATE_HZ / 1000
+        assertEquals(1000, pull())
+        val level = CUSHION_START_MS * SAMPLE_RATE_HZ / 1000 + FRAME_SAMPLES
+        val bound = level + CUT_ABOVE_MS * SAMPLE_RATE_HZ / 1000
         packets((bound - playback.queued()) / FRAME_SAMPLES, level = 3) // a stall's packets, all at once
         scheduler.runUntilIdle()
-        assertEquals(bound, playback.queued(), "at the bound: nothing dropped yet")
+        assertTrue(playback.queued() <= bound, "at the bound: nothing cut yet")
         packets(1, level = 3)
         scheduler.runUntilIdle()
-        assertEquals(keep, playback.queued(), "down to the cushion, the newest audio kept")
+        assertEquals(level, playback.queued(), "down to its level, the newest audio kept")
         playback.pull(out)
         assertEquals(1000, out[0].toInt(), "the cut fades from the audio that would have played next")
         assertTrue(out.take(FADE_SAMPLES).zipWithNext().all { (a, b) -> b >= a }, "a 5 ms ramp, no step")
@@ -934,23 +954,22 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `audio that came before the track played is never trimmed, and the speaker's next burst is trimmed again`() {
-        packets(20) // 400 ms while no track played: a cold start
+    fun `audio that came before the track played is never cut, and a speaker's next burst is cut again`() {
+        packets(CUT_ABOVE_MS / FRAME_MS + 10) // 1.2 s while no track played: a cold start
         scheduler.runUntilIdle()
         trackOpen = true
-        packets(10, level = 2) // far past the bound
+        packets(1)
         playback.play(1, ByteArray(0), true)
         scheduler.runUntilIdle()
-        val heard = List(70) { pull() }
-        assertEquals(20 * 2, heard.count { it == 1000 }, "every cold frame")
-        assertEquals(10 * 2, heard.count { it == 2000 })
+        val cold = CUT_ABOVE_MS / FRAME_MS + 11
+        assertEquals(cold * FRAME_SAMPLES, playback.queued(), "nothing cut")
+        assertEquals(2 * cold, List(2 * cold + 10) { pull() }.count { it == 1000 }, "every cold frame")
         packets(4) // its next burst comes while the track plays
         scheduler.runUntilIdle()
         pull()
-        val keep = CUSHION_START_MS * SAMPLE_RATE_HZ / 1000
-        packets((keep + TRIM_ABOVE_MS * SAMPLE_RATE_HZ / 1000 - playback.queued()) / FRAME_SAMPLES + 1)
+        packets(CUT_ABOVE_MS / FRAME_MS + 1)
         scheduler.runUntilIdle()
-        assertEquals(keep, playback.queued(), "trimmed")
+        assertEquals(CUSHION_START_MS * SAMPLE_RATE_HZ / 1000 + FRAME_SAMPLES, playback.queued(), "cut")
     }
 
     @Test
