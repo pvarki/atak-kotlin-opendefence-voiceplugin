@@ -11,6 +11,30 @@ internal const val FRAME_MS = 20
 /** 960 samples. */
 internal const val FRAME_SAMPLES = SAMPLE_RATE_HZ / 1000 * FRAME_MS
 
+/**
+ * The audio an Opus [packet] carries, in samples at 48 kHz: its TOC byte's frame duration (CELT 2.5, 5, 10 or 20 ms,
+ * hybrid 10 or 20, SILK 10, 20, 40 or 60) times its frame count (RFC 6716 §3.1); 0 for a packet too short to tell.
+ */
+internal fun opusSamples(packet: ByteArray): Int {
+    if (packet.isEmpty()) return 0
+    val toc = packet[0].toInt() and 0xFF
+    val frames =
+        when (toc and 0x3) {
+            0 -> 1
+            1, 2 -> 2
+            else -> if (packet.size > 1) packet[1].toInt() and 0x3F else 0
+        }
+    val size = (toc shr 3) and 0x3
+    val frame =
+        when {
+            toc and 0x80 != 0 -> SAMPLE_RATE_HZ / 400 shl size
+            toc and 0x60 == 0x60 -> if (toc and 0x08 != 0) SAMPLE_RATE_HZ / 50 else SAMPLE_RATE_HZ / 100
+            size == 3 -> SAMPLE_RATE_HZ * 3 / 50
+            else -> SAMPLE_RATE_HZ / 100 shl size
+        }
+    return frames * frame
+}
+
 /** Fixed (N14): the binder has no tuning knob, so the server's max_bandwidth is only logged, never obeyed. */
 internal const val OPUS_BITRATE = 32_000
 
