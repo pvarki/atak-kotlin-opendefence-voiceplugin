@@ -162,15 +162,12 @@ internal data class Talkers(
  * the joined one. One the member lists do not place yet shows with the joined net: speech is never hidden.
  */
 internal fun talkersOf(voice: VoiceState?): Talkers {
-    val talkers = voice?.talkers.orEmpty()
-    if (talkers.isEmpty()) return Talkers(emptyList(), emptyMap())
     val here = membersOf(voice).toSet()
     val listened = listenedOf(voice)
-    val inNet = ArrayList<String>()
-    val elsewhere = LinkedHashMap<String, MutableList<String>>()
-    for (name in talkers) {
-        val net = if (name in here) null else listened.firstOrNull { name in voice?.members?.get(it).orEmpty() }
-        if (net == null) inNet += name else elsewhere.getOrPut(net) { ArrayList() } += name
-    }
-    return Talkers(inNet, elsewhere)
+    // By the listened net a talker is in; null for the joined net's members and anyone no listened net holds.
+    val byNet =
+        voice?.talkers.orEmpty().groupBy { name ->
+            if (name in here) null else listened.firstOrNull { name in voice?.members?.get(it).orEmpty() }
+        }
+    return Talkers(byNet[null].orEmpty(), byNet.mapNotNull { (net, names) -> net?.let { it to names } }.toMap())
 }
