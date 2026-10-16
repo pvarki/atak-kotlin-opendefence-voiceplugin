@@ -305,14 +305,8 @@ class VoicePlugin(
         // 3. The core thread, before the service hears the last can-talk: a can-talk that the core still had queued
         // (a re-attach's re-send) must not land after the false below.
         guarded("stop core") { scheduler?.let(::drain) }
-        // 4. The service may stay up for another client, and its onUnbind runs only once every client has gone
-        // (plan §11.5 f): can-talk false first, then the unbind.
-        plant?.let { p ->
-            guarded("stop can-talk") { p.setCanTalk(false) }
-            guarded("stop ptt device") { p.selectPtt(null) }
-            guarded("stop ptt scan") { p.scanPtt(false) }
-            guarded("stop unbind") { p.unbind() }
-        }
+        // 4. The service: can-talk false, then the unbind.
+        plant?.let(::letGo)
         // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
         watcher = null
         samsungKey = null
@@ -364,6 +358,16 @@ class VoicePlugin(
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
         }
+    }
+
+    // The stop and voice off let the service go. It may stay up for another client, and its onUnbind runs only once
+    // every client has gone (plan §11.5 f): can-talk false, no PTT device and no scan first, then the unbind. Each
+    // step runs guarded, so one that throws skips none of the others.
+    private fun letGo(p: PlantClient) {
+        guarded("let go can-talk") { p.setCanTalk(false) }
+        guarded("let go ptt device") { p.selectPtt(null) }
+        guarded("let go ptt scan") { p.scanPtt(false) }
+        guarded("let go unbind") { p.unbind() }
     }
 
     // Stops the core thread and waits up to DRAIN_MS for its last task; an interrupt still lets the teardown go on.
@@ -524,30 +528,24 @@ class VoicePlugin(
     }
 
     // "Voice on" in Settings, stored so it holds across restarts. Off releases any press, drops the voice client and
-    // unbinds the service as the stop does (can-talk false and no PTT device first), so no microphone service runs and
-    // nothing is heard or sent; on binds again, and the attach dials anew.
+    // lets the service go as the stop does ([letGo]), so no microphone service runs and nothing is heard or sent; on
+    // binds again, and the attach dials anew.
     private fun voiceSwitch(on: Boolean) {
         prefs?.voiceOff = !on
         val p = plant ?: return
         if (on) {
             voiceStatus = ""
             p.bind()
+            render()
         } else {
             paneView?.release()
             samsungKey?.release()
             attached = false
             dropClient()
-            guarded("voice off can-talk") { p.setCanTalk(false) }
-            guarded("voice off ptt device") { p.selectPtt(null) }
-            guarded("voice off ptt scan") { p.scanPtt(false) }
-            p.unbind()
-            audio = PlantLink.UNBOUND
-            pttState = IVoiceListener.PTT_IDLE
-            fault = 0
-            pttDevices.unlink()
+            letGo(p)
             voiceStatus = context.getString(R.string.status_voice_off)
+            plantLinked(PlantLink.UNBOUND) // resets the service's state and renders
         }
-        render()
     }
 
     // The PTT tones on or off: stored, then sent; every attach gets the stored setting again.
