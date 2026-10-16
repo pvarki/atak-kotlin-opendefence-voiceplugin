@@ -277,69 +277,66 @@ class VoicePlugin(
                 } catch (e: Throwable) {
                     // The type only: a message may carry identity details.
                     Log.e(TAG, "start failed: ${e.javaClass.simpleName}")
-                    stopSafely() // undoes whatever the start registered
+                    guarded("stop") { stop() } // undoes whatever the start registered
                 }
             }
         }
 
-    private val stop =
-        object : Runnable {
-            override fun run() {
-                // Each step runs guarded: one that throws must not leave the client connected, the core running or
-                // the service bound.
-                // 1. No more host, network or pane events.
-                guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
-                guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
-                guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
-                main.removeCallbacks(readHost)
-                main.removeCallbacks(idleAfterDenial)
-                guarded("stop network") { watcher?.stop() }
-                guarded("stop arm") { focusView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
-                guarded("stop key") {
-                    keyView?.removeOnKeyListener(keys)
-                    samsungKey?.release() // while the service is still bound
-                }
-                guarded("stop ptt") { paneView?.release() }
-                guarded("stop pane") { pane?.let { ui?.closePane(it) } }
-                guarded("stop toolbar") { ui?.removeToolbarItem(toolbarItem) }
-                // 2. The client publishes CLOSED and runs no callback once this returns.
-                guarded("stop client") { client?.disconnect() }
-                // 3. The core thread, before the service hears the last can-talk: a can-talk that the core still had
-                // queued (a re-attach's re-send) must not land after the false below.
-                guarded("stop core") { scheduler?.let(::drain) }
-                // 4. The service may stay up for another client, and its onUnbind runs only once every client has
-                // gone (plan §11.5 f): can-talk false first, then the unbind.
-                plant?.let { p ->
-                    guarded("stop can-talk") { p.setCanTalk(false) }
-                    guarded("stop ptt device") { p.selectPtt(null) }
-                    guarded("stop ptt scan") { p.scanPtt(false) }
-                    guarded("stop unbind") { p.unbind() }
-                }
-                // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
-                watcher = null
-                samsungKey = null
-                keyView = null
-                focusView = null
-                pane = null
-                paneView = null
-                client = null
-                server = null
-                scheduler = null
-                plant = null
-                prefs = null
-                atakPrefs = null
-                follower = null
-                attached = false
-                audio = PlantLink.UNBOUND
-                voiceStatus = ""
-                voiceState = null
-                listens = emptySet()
-                pttState = IVoiceListener.PTT_IDLE
-                fault = 0
-                pttDevices.clear(null)
-                Log.i(TAG, "stopped")
-            }
+    // Each step runs guarded: one that throws must not leave the client connected, the core running or the service
+    // bound.
+    private fun stop() {
+        // 1. No more host, network or pane events.
+        guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
+        guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
+        guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
+        main.removeCallbacks(readHost)
+        main.removeCallbacks(idleAfterDenial)
+        guarded("stop network") { watcher?.stop() }
+        guarded("stop arm") { focusView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
+        guarded("stop key") {
+            keyView?.removeOnKeyListener(keys)
+            samsungKey?.release() // while the service is still bound
         }
+        guarded("stop ptt") { paneView?.release() }
+        guarded("stop pane") { pane?.let { ui?.closePane(it) } }
+        guarded("stop toolbar") { ui?.removeToolbarItem(toolbarItem) }
+        // 2. The client publishes CLOSED and runs no callback once this returns.
+        guarded("stop client") { client?.disconnect() }
+        // 3. The core thread, before the service hears the last can-talk: a can-talk that the core still had queued
+        // (a re-attach's re-send) must not land after the false below.
+        guarded("stop core") { scheduler?.let(::drain) }
+        // 4. The service may stay up for another client, and its onUnbind runs only once every client has gone
+        // (plan §11.5 f): can-talk false first, then the unbind.
+        plant?.let { p ->
+            guarded("stop can-talk") { p.setCanTalk(false) }
+            guarded("stop ptt device") { p.selectPtt(null) }
+            guarded("stop ptt scan") { p.scanPtt(false) }
+            guarded("stop unbind") { p.unbind() }
+        }
+        // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
+        watcher = null
+        samsungKey = null
+        keyView = null
+        focusView = null
+        pane = null
+        paneView = null
+        client = null
+        server = null
+        scheduler = null
+        plant = null
+        prefs = null
+        atakPrefs = null
+        follower = null
+        attached = false
+        audio = PlantLink.UNBOUND
+        voiceStatus = ""
+        voiceState = null
+        listens = emptySet()
+        pttState = IVoiceListener.PTT_IDLE
+        fault = 0
+        pttDevices.clear(null)
+        Log.i(TAG, "stopped")
+    }
 
     // ATAK loads plugins on its PluginScannerThread: the start work runs on main.
     override fun onStart() {
@@ -350,18 +347,15 @@ class VoicePlugin(
     override fun onStop() {
         main.removeCallbacks(start)
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            stopSafely()
+            guarded("stop") { stop() }
             return
         }
         val done = CountDownLatch(1)
         main.post(
             object : Runnable {
                 override fun run() {
-                    try {
-                        stopSafely()
-                    } finally {
-                        done.countDown()
-                    }
+                    guarded("stop") { stop() }
+                    done.countDown()
                 }
             },
         )
@@ -369,14 +363,6 @@ class VoicePlugin(
             if (!done.await(STOP_WAIT_MS, TimeUnit.MILLISECONDS)) Log.w(TAG, "stop still pending on ATAK main")
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-        }
-    }
-
-    private fun stopSafely() {
-        try {
-            stop.run()
-        } catch (e: Throwable) {
-            Log.e(TAG, "stop failed: ${e.javaClass.simpleName}")
         }
     }
 
