@@ -198,7 +198,10 @@ class VoiceService : Service() {
                 focus = { on ->
                     onAudio {
                         if (on) {
+                            // The controller's share of a burst's start (focus, the mode, the volume floor), timed.
+                            val asked = System.nanoTime()
                             val granted = controller.enterRx()
+                            Timing.event("rx.enter dur=%d granted=%d", System.nanoTime() - asked, if (granted) 1 else 0)
                             onPlay { sink.onFocus(granted) }
                         } else {
                             controller.exitRx()

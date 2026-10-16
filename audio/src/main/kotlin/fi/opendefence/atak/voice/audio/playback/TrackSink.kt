@@ -95,7 +95,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * root B acquires the link, posts [onScoUp] at once if it is CONNECTED, and otherwise forwards its next CONNECTED
  * (onScoUp), DISCONNECTED or SUSPENDED (onScoDown). A missing answer ends the wait after [SCO_PENDING_MAX_MS].
  *
- * Timing (M2, [Timing]): a track over SCO's silent pad, as it opens, so its voice starts at track position n.
+ * Timing (M2, [Timing]): each focus answer acted on, each track built for one, and a track over SCO's silent pad, as it
+ * opens, so its voice starts at track position n.
  */
 internal class TrackSink(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
@@ -147,6 +148,7 @@ internal class TrackSink(
     fun onFocus(granted: Boolean) {
         if (focusAnswersDue > 0) focusAnswersDue--
         if (focusAnswersDue > 0 || (state != State.AWAITING_FOCUS && state != State.ACTIVE)) return
+        Timing.event("rx.focus granted=%d", if (granted) 1 else 0)
         if (!granted) {
             fail()
             return
@@ -319,6 +321,7 @@ internal class TrackSink(
         if (needsSco()) return
         prepare()
         prepared = true
+        Timing.event("rx.prep")
     }
 
     /**
