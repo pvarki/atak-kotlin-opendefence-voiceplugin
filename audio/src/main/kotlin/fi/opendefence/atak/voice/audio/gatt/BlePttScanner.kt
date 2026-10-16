@@ -20,9 +20,6 @@ import java.util.concurrent.ScheduledFuture
 /** A scan stops on its own after this long: the binder's figure, which the plugin's pane counts down too. */
 internal const val SCAN_MS = IVoicePlant.PTT_SCAN_MS.toLong()
 
-/** A scan reports at most this many devices, then stops: anyone in range can advertise a family's service or name. */
-internal const val MAX_FOUND = 16
-
 /** A reported name is cut to this many characters: an extended advertisement can carry about 248 bytes of it. */
 internal const val MAX_NAME_CHARS = 32
 
@@ -75,7 +72,8 @@ internal fun GattPttConfig.advertisedBy(
  *   scan runs keeps it, pushes its end back and reports its finds again: the platform refuses an app that starts
  *   scans too often, and the plugin clears its list before a scan.
  * - A result that matches one of [configs] is reported to [onFound] once per address per scan, with its name as
- *   [plainName]; one without an address, or matching none, is dropped. At [MAX_FOUND] finds the scan stops.
+ *   [plainName]; one without an address, or matching none, is dropped. At [IVoicePlant.PTT_SCAN_MAX_FOUND] finds the
+ *   scan stops.
  * - A result or failure of a scan that is no longer the running one does nothing; a failure ends the scan.
  *
  * Threads: everything runs on [scheduler], odvoice-audio.
@@ -121,7 +119,7 @@ internal class PttScan<S : Any>(
         found[address] = shown
         Log.i(TAG, "PTT device found: ${redactMac(address)}")
         onFound(shown, address)
-        if (found.size >= MAX_FOUND) stop()
+        if (found.size >= IVoicePlant.PTT_SCAN_MAX_FOUND) stop()
     }
 
     /** The platform ended [scan] with [errorCode]. */

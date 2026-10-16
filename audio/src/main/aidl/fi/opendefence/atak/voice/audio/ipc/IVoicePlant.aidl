@@ -28,6 +28,8 @@ interface IVoicePlant {
     oneway void play(int session, in byte[] opus, boolean last);
     // How long a scan runs before it stops on its own, in milliseconds.
     const int PTT_SCAN_MS = 10000;
+    // A scan reports at most this many devices, then stops: anyone in range can advertise a family's service or name.
+    const int PTT_SCAN_MAX_FOUND = 16;
     // A scan for the BLE PTT devices the APK knows; each one found arrives as onPttDevice.
     void scanPtt(boolean on);
     // The one BLE PTT device whose reader is opened, by its address; null clears. Its edges stay inside the APK.

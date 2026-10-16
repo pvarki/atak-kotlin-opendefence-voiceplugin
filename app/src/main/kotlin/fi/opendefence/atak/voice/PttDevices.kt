@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice
 
-/** The finds the picker keeps, as many as the service's scan reports; the selected device comes on top of them. */
-internal const val MAX_PTT_DEVICES = 16
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PTT_SCAN_MAX_FOUND
 
 /** A BLE PTT device as the pane lists it; [connected] only for the selected one while its link is up. */
 internal data class PttDevice(
@@ -13,7 +12,7 @@ internal data class PttDevice(
 
 /**
  * The PTT devices the pane's picker shows (plan §7 S11 commit 3), from the service's onPttDevice: the devices the
- * last scan found and the selected one, at most [MAX_PTT_DEVICES] + 1, and the link of the selected one. Memory
+ * last scan found and the selected one, at most [PTT_SCAN_MAX_FOUND] + 1, and the link of the selected one. Memory
  * only; only the selected address is stored (VoicePrefs). Main thread.
  */
 internal class PttDevices {
@@ -38,7 +37,7 @@ internal class PttDevices {
 
     /**
      * A device found, or the selected one's link changed. A report without a name keeps the name known. A new device
-     * other than the [selected] one is dropped once [MAX_PTT_DEVICES] others are known.
+     * other than the [selected] one is dropped once [PTT_SCAN_MAX_FOUND] others are known.
      */
     fun report(
         name: String?,
@@ -47,7 +46,7 @@ internal class PttDevices {
         selected: String?,
     ) {
         if (address == null) return
-        if (address !in known && address != selected && known.keys.count { it != selected } >= MAX_PTT_DEVICES) return
+        if (address !in known && address != selected && known.keys.count { it != selected } >= PTT_SCAN_MAX_FOUND) return
         known[address] = PttDevice(address, name ?: known[address]?.name, connected)
     }
 

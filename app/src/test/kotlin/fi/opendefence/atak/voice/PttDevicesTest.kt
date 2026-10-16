@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice
 
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PTT_SCAN_MAX_FOUND
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -62,13 +63,13 @@ class PttDevicesTest {
 
     @Test
     fun `the finds are capped, and the selected device still counts`() {
-        for (i in 1..MAX_PTT_DEVICES + 5) devices.report("p$i", "00:00:00:00:00:%02X".format(i), false, null)
-        assertEquals(MAX_PTT_DEVICES, devices.rows(null).size)
+        for (i in 1..PTT_SCAN_MAX_FOUND + 5) devices.report("p$i", "00:00:00:00:00:%02X".format(i), false, null)
+        assertEquals(PTT_SCAN_MAX_FOUND, devices.rows(null).size)
         devices.report(null, A, true, A)
-        assertEquals(MAX_PTT_DEVICES + 1, devices.rows(A).size)
+        assertEquals(PTT_SCAN_MAX_FOUND + 1, devices.rows(A).size)
         assertEquals(PttDevice(A, null, true), devices.rows(A).first())
         devices.report("b", B, false, A)
-        assertEquals(MAX_PTT_DEVICES + 1, devices.rows(A).size, "a find over the cap")
+        assertEquals(PTT_SCAN_MAX_FOUND + 1, devices.rows(A).size, "a find over the cap")
     }
 
     @Test

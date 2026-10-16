@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.gatt
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PTT_SCAN_MAX_FOUND
 import java.util.UUID
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -142,8 +143,8 @@ class BlePttScannerTest {
     @Test
     fun `a scan stops at the cap`() {
         started()
-        for (i in 1..MAX_FOUND + 3) scan.offer("00:00:00:00:00:%02X".format(i), "Btn-$i", emptyList())
-        assertEquals(MAX_FOUND, found.size)
+        for (i in 1..PTT_SCAN_MAX_FOUND + 3) scan.offer("00:00:00:00:00:%02X".format(i), "Btn-$i", emptyList())
+        assertEquals(PTT_SCAN_MAX_FOUND, found.size)
         assertEquals(begun, ended)
     }
 
