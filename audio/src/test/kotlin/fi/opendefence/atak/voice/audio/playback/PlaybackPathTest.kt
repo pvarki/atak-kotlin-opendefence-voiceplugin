@@ -206,14 +206,15 @@ class PlaybackPathTest {
     }
 
     @Test
-    fun `a late packet plays silence, never an underrun`() {
+    fun `packets late past their concealment are dropped, and playback re-anchors with no underrun`() {
         val rig = PlaybackRig()
         for (i in 0 until 50) {
-            val late = if (i >= 20) 80L else 0L // from the 21st on, 80 ms late
+            val late = if (i >= 20) 80L else 0L // from the 21st on, 80 ms late: past the cushion
             rig.later(i * FRAME_MS + late) { rig.playback.play(1, voice(1), false) }
         }
         rig.run(3_000)
-        assertEquals(50 * FRAME_SAMPLES, rig.track.voice)
+        val lost = CONCEAL_MAX_SAMPLES / FRAME_SAMPLES // the packets whose concealment played
+        assertEquals((50 - lost) * FRAME_SAMPLES, rig.track.voice)
         assertEquals(0, rig.track.allUnderruns)
     }
 
@@ -392,8 +393,8 @@ class PlaybackPathTest {
      * The SM-A356B reply run, rounds 1 and 2: a 2 s screen press, whose end pre-warms the track on the playback thread;
      * 0.8 s after the release the same speaker's 75 packets, 20 ms apart, and no terminator (the probe sends none); the
      * next press 13.4 s after the one before. In round 2 the reply's first decode put out nothing, so its second
-     * packet's audio was once taken for the end of a dry run: rx.dry at once on the playback thread, and no start
-     * (rx.mix) from the writer. Round 1 counts too few frames for the cushion to be learned.
+     * packet's audio was once taken for the end of a dry run, with no start (rx.mix) from the writer. Round 1 counts
+     * too few frames for the cushion to be learned.
      */
     @Test
     fun `a reply after a burst that lost its terminator starts, though its first packet decodes to nothing`() {
@@ -404,7 +405,6 @@ class PlaybackPathTest {
             rig.burst(75, terminator = false)
         }
         assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
-        assertEquals(0, dryRuns())
         assertEquals(150 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(List(2) { listOf("open", "focus", "unfocus", "close") }.flatten(), rig.events)
     }
@@ -421,7 +421,6 @@ class PlaybackPathTest {
             rig.burst(75, terminator = false)
         }
         assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
-        assertEquals(0, dryRuns())
     }
 
     @Test
@@ -434,7 +433,6 @@ class PlaybackPathTest {
             rig.burst(75, terminator = false)
         }
         assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
-        assertEquals(0, dryRuns())
     }
 
     @Test
@@ -450,7 +448,6 @@ class PlaybackPathTest {
         // Round 1's two bursts count enough steady frames for round 2's to learn the cushion.
         val cushions = listOf(CUSHION_START_MS, CUSHION_START_MS, CUSHION_MIN_MS, CUSHION_MIN_MS)
         assertEquals(cushions.map { "rx.mix warm=1 cushion=$it" }, starts())
-        assertEquals(0, dryRuns())
         assertEquals(CUSHION_MIN_MS, rig.playback.cushion)
     }
 
@@ -470,7 +467,6 @@ class PlaybackPathTest {
         }
         val cushions = listOf(CUSHION_START_MS, CUSHION_START_MS, CUSHION_MIN_MS) // learned once two replies counted
         assertEquals(cushions.map { "rx.mix warm=1 cushion=$it" }, starts())
-        assertEquals(0, dryRuns())
         assertEquals(CUSHION_MIN_MS, rig.playback.cushion)
         assertEquals(225 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(3, rig.track.opens)
@@ -526,9 +522,6 @@ class PlaybackPathTest {
 
     /** The speakers' starts logged so far (rx.mix). */
     private fun starts() = timings().filter { it.startsWith("rx.mix") }
-
-    /** The dry runs logged so far (rx.dry). */
-    private fun dryRuns() = timings().count { it == "rx.dry" }
 
     /** A rig with the timing lines on, and transmit on it without tones, as in the reply run. */
 

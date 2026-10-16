@@ -132,6 +132,9 @@ internal class MediaCodecOpusDecoder : OpusDecoder {
 
     override fun drain(): ShortArray = outputs(if (taken < given) CODEC_WAIT_US else 0).also { given = taken }
 
+    override val holding: Boolean
+        get() = taken < given
+
     override fun close() = codec.stopAndRelease()
 
     /** Every output the codec has, waiting up to [firstWaitUs] for the first. */

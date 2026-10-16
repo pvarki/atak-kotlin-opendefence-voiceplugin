@@ -74,6 +74,10 @@ internal interface OpusDecoder {
     /** At a burst's end: the audio the codec still holds of the packets decoded, empty when it holds none. */
     fun drain(): ShortArray
 
+    /** Whether the codec still holds output of a packet decoded, which a later decode or [drain] returns. */
+    val holding: Boolean
+        get() = false
+
     /** Releases the codec. The decoder is unusable afterwards. */
     fun close()
 }

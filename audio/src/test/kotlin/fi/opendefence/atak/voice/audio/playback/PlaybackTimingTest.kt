@@ -17,8 +17,9 @@ import kotlin.test.assertTrue
 
 /**
  * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
- * start with whether the track was open already and the link's cushion, a dry run mid-burst, a trim, and a track over
- * SCO's silent pad, which tells where its voice starts. They change nothing that is played.
+ * start with whether the track was open already and the link's cushion, each burst that played out with what was
+ * concealed and late, a trim, and a track over SCO's silent pad, which tells where its voice starts. They change
+ * nothing that is played.
  */
 class PlaybackTimingTest {
     @get:Rule
@@ -34,8 +35,8 @@ class PlaybackTimingTest {
         }
 
     /**
-     * Two speakers and a terminator; then, on a track already open, a speaker's next burst, which runs dry and comes
-     * back: the mix the writer pulled, 10 ms at a time.
+     * Two speakers and a terminator; then, on a track already open, a speaker's next burst, which runs short, is
+     * concealed, and ends with a packet too late to play: the mix the writer pulled, 10 ms at a time.
      */
     private fun play(timing: Boolean): List<List<Short>> {
         Timing.on = timing
@@ -54,18 +55,18 @@ class PlaybackTimingTest {
         playback.play(5, voice(1), false)
         playback.play(5, voice(2), false)
         playback.play(6, voice(3), false)
-        playback.play(5, byteArrayOf(), true) // speaker 5's burst ends: running dry next is no dry run
+        playback.play(5, byteArrayOf(), true) // speaker 5's burst ends
         pullFor(100)
         open = true
         playback.play(5, voice(4), false)
-        pullFor(100) // no terminator: it ran dry mid-burst
-        playback.play(5, voice(5), false)
+        pullFor(100) // no terminator: it runs short mid-burst, and is concealed
+        playback.play(5, voice(5), true)
         pullFor(100)
         return pulled
     }
 
     @Test
-    fun `playback logs each arrival and decode, a speaker's start and a dry run mid-burst, never the speaker`() {
+    fun `playback logs each arrival and decode, a speaker's start and each burst that played out, never the speaker`() {
         play(timing = true)
         val lines = timings().map { it.replace(Regex(" dur=\\d+"), "") }
         assertEquals(
@@ -79,12 +80,13 @@ class PlaybackTimingTest {
                 "rx.dec",
                 "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 5, after the cushion's time
                 "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 6, in the same pull
+                "rx.burst conceal=0 late=0 plc=0", // speaker 5's
                 "rx.play last=0",
                 "rx.dec",
                 "rx.mix warm=1 cushion=$CUSHION_START_MS", // speaker 5's next burst, on the open track; no delay counted yet
-                "rx.play last=0",
+                "rx.play last=1",
                 "rx.dec",
-                "rx.dry", // its burst's audio came after it had run dry: it plays on, with no new start
+                "rx.burst conceal=40 late=20 plc=40", // its last packet came after its concealment
             ),
             lines,
         )

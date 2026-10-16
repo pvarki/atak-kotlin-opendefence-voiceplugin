@@ -11,6 +11,7 @@ import fi.opendefence.atak.voice.audio.codec.PRE_SKIP_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -21,10 +22,12 @@ import kotlin.test.assertTrue
 
 /**
  * Playback without a device: decoders are fakes that decode a [voice] packet to its level, in thousands, and a TOC
- * byte alone to silence (with [holdNext], as MediaCodec may, the next decode puts out nothing, and that decoder's next
- * decode or drain the audio held; with [loseNext] the next packet's audio never comes out; with [preSkip] a new
- * decoder's first output is short by the pre-skip, as MediaCodec's is), the playback thread is a manual scheduler, and
- * the test pulls the mix as the writer would, 10 ms at a time.
+ * byte alone to [concealed] thousands, silence unless a test sets it (with [holdNext], as MediaCodec may, the next
+ * decode puts out nothing, and that decoder's next decode or drain the audio held; with [loseNext] the next packet's
+ * audio never comes out; with [preSkip] a new decoder's first output is short by the pre-skip, as MediaCodec's is;
+ * with [concealNothing] a TOC byte alone puts out nothing; a TOC byte alone with frame code 2 or 3 is malformed and
+ * throws, as libopus rejects it), the playback thread is a manual scheduler, and the test pulls the mix as the writer
+ * would, 10 ms at a time.
  */
 class AudioPlaybackTest {
     private val scheduler = ManualScheduler()
@@ -36,7 +39,10 @@ class AudioPlaybackTest {
     private var holdNext = false
     private var loseNext = false
     private var drainFails = false
+    private var concealed = 0
+    private var concealNothing = false
     private var preSkip = false
+    private var lastInput: ByteArray? = null
     private val out = ShortArray(PULL_SAMPLES)
 
     private inner class FakeDecoder : OpusDecoder {
@@ -44,11 +50,17 @@ class AudioPlaybackTest {
         private var held = ShortArray(0)
         private var fresh = true
 
+        override val holding: Boolean
+            get() = held.isNotEmpty()
+
         override fun decode(opus: ByteArray): ShortArray {
             decodes++
+            lastInput = opus
             check(opus[0] != THROW) { "corrupt packet" }
+            check(opus.size > 1 || opus[0].toInt() and 2 == 0) { "a TOC byte alone with frame code 2 or 3" }
+            if (opus.size == 1 && concealNothing) return ShortArray(0)
             if (loseNext) return ShortArray(0).also { loseNext = false }
-            val level = if (opus.size == 1) 0 else opus[1].toInt()
+            val level = if (opus.size == 1) concealed else opus[1].toInt()
             val frame = ShortArray(FRAME_SAMPLES) { (level * 1000).toShort() }
             val pcm = held + if (preSkip && fresh) frame.copyOfRange(PRE_SKIP_SAMPLES, FRAME_SAMPLES) else frame
             fresh = false
@@ -90,10 +102,10 @@ class AudioPlaybackTest {
         session: Int = 1,
     ) = repeat(n) { playback.play(session, packet(level), false) }
 
-    /** One pull's first sample, every sample of these tests' pulls being the same: 0 for silence. */
+    /** One pull's last sample, every sample of these tests' pulls being the same past a 5 ms fade-in: 0 for silence. */
     private fun pull(): Int {
         playback.pull(out)
-        return out[0].toInt()
+        return out[PULL_SAMPLES - 1].toInt()
     }
 
     /** Pulls for [ms], 10 ms of the clock before each. */
@@ -187,7 +199,7 @@ class AudioPlaybackTest {
             playback.play(2, packet(2), false)
             heard += pullFor(10)
         }
-        heard += pullFor(100)
+        heard += pullFor(200) // past each speaker's concealment and stall
         val audible = heard.filter { it != 0 }
         assertEquals(listOf(1000) + List(2 * PACKETS - 1) { 3000 } + listOf(2000), audible)
         assertEquals(1, scheduler.queued, "only the decoder expiry is left")
@@ -219,14 +231,181 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a speaker that runs dry mid-burst plays silence and resumes as soon as its audio comes, with no new wait`() {
+    fun `a speaker that runs short mid-burst is concealed, and audio that comes before the concealment played replaces it`() {
+        concealed = -1
+        packets(4) // its level: it starts at once
+        scheduler.runUntilIdle()
+        assertEquals(List(8) { 1000 }, List(8) { pull() }, "the last pull leaves it short")
+        assertEquals(4, decodes, "the concealment waits for the playback thread")
+        scheduler.runUntilIdle()
+        assertEquals(5, decodes, "its last packet's TOC byte, alone")
+        packets(1) // in time after all
+        scheduler.runUntilIdle()
+        playback.pull(out)
+        assertEquals(-1000, out[0].toInt(), "faded in from the concealment")
+        assertTrue(out.take(FADE_SAMPLES).zipWithNext().all { (a, b) -> b >= a }, "a 5 ms ramp, no step")
+        assertTrue(out.drop(FADE_SAMPLES).all { it.toInt() == 1000 })
+        assertEquals(1000, pull(), "the packet whole: none of it late")
+    }
+
+    @Test
+    fun `audio whose concealment played is dropped, and the rest replaces the concealment still queued`() {
+        concealed = -1
         packets(4)
         scheduler.runUntilIdle()
-        assertEquals(List(8) { 1000 }, List(8) { pull() })
-        assertEquals(listOf(0, 0), List(2) { pull() }, "dry: silence")
+        repeat(8) { pull() }
+        scheduler.runUntilIdle()
+        assertEquals(-1000, pull(), "10 ms of concealment heard")
+        packets(1, level = 2) // 10 ms late
+        scheduler.runUntilIdle()
+        assertEquals(PULL_SAMPLES, playback.queued(), "its first half went")
+        playback.pull(out)
+        assertEquals(-1000, out[0].toInt(), "faded in from the concealment")
+        assertTrue(out.drop(FADE_SAMPLES).all { it.toInt() == 2000 }, "its second half")
+    }
+
+    @Test
+    fun `concealment stops after CONCEAL_MAX_SAMPLES in a row, and the speaker stalls owing nothing`() {
+        concealed = -1
+        packets(4)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        val heard =
+            List(12) {
+                scheduler.runUntilIdle()
+                playback.pull(out)
+                out.copyOf()
+            }
+        val concealing = CONCEAL_MAX_SAMPLES / PULL_SAMPLES
+        assertTrue(heard.take(concealing).all { pull -> pull.all { it.toInt() == -1000 } })
+        assertTrue(heard.drop(concealing).all { pull -> pull.all { it.toInt() == 0 } }, "then silence")
+        assertEquals(4 + CONCEAL_MAX_SAMPLES / FRAME_SAMPLES, decodes)
+        packets(2, level = 2) // the stall's audio at last, none of it late any more: too little to resume
+        scheduler.runUntilIdle()
+        assertEquals(0, pull())
+        packets(1, level = 3)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(2000, 2000, 2000, 2000, 3000, 3000), List(6) { pull() }, "re-anchored, every frame heard")
+    }
+
+    @Test
+    fun `a stalled speaker plays out what it holds once its burst is over`() {
+        packets(4)
+        scheduler.runUntilIdle()
+        repeat(20) {
+            scheduler.runUntilIdle()
+            pull()
+        } // its audio, its concealment, then the stall
+        packets(1) // too little to resume
+        playback.play(1, ByteArray(0), true)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(PULLED_AUDIBLE, PULLED_AUDIBLE or PULLED_BURST_END, 0), List(3) { playback.pull(out) })
+    }
+
+    @Test
+    fun `a speaker with no decoder to conceal with stalls once dry`() {
+        packets(4)
+        scheduler.runUntilIdle()
+        repeat(7) { pull() }
+        playback.play(1, byteArrayOf(THROW), false) // its decoder goes
+        scheduler.runUntilIdle()
+        repeat(4) {
+            pull() // the first leaves it short
+            scheduler.runUntilIdle()
+        }
+        assertEquals(5, decodes, "four packets and the bad one: no concealment, and no asking again")
         packets(1)
         scheduler.runUntilIdle()
-        assertEquals(1000, pull(), "at once")
+        assertEquals(0, pull(), "stalled: it waits for half the cushion and a frame")
+    }
+
+    @Test
+    fun `a speaker whose decoder still holds a frame is not concealed, and the frame plays when the next packet brings it`() {
+        concealed = -1
+        packets(4)
+        scheduler.runUntilIdle()
+        repeat(6) { pull() }
+        holdNext = true
+        packets(1) // its audio stays in the codec
+        scheduler.runUntilIdle()
+        assertEquals(listOf(1000, 1000), List(2) { pull() }, "the last pull leaves it short")
+        scheduler.runUntilIdle()
+        assertEquals(5, decodes, "no concealment while the codec holds a frame")
+        packets(1, level = 2) // brings the held frame and its own
+        scheduler.runUntilIdle()
+        assertEquals(listOf(1000, 1000, 2000, 2000), List(4) { pull() })
+    }
+
+    @Test
+    fun `concealment decodes a one-frame TOC, whatever frame code the speaker's packets carry`() {
+        packets(3)
+        playback.play(1, byteArrayOf((TOC_20MS.toInt() or 3).toByte(), 1), false) // code 3: one frame, its count in byte 1
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        scheduler.runUntilIdle()
+        assertContentEquals(byteArrayOf(TOC_20MS), lastInput, "code 0, the only code a TOC byte alone can carry")
+        assertEquals(1, built.size, "the decoder took it")
+    }
+
+    @Test
+    fun `a stalled speaker whose audio stops short of the resume level plays it half the cushion's time after it came`() {
+        packets(4)
+        scheduler.runUntilIdle()
+        repeat(20) {
+            scheduler.runUntilIdle()
+            pull()
+        } // its audio, its concealment, then the stall
+        packets(1) // too little to resume, and its burst's terminator never comes
+        scheduler.runUntilIdle()
+        assertEquals(0, pull())
+        scheduler.advance(CUSHION_START_MS / 2 - 1L)
+        assertEquals(0, pull())
+        scheduler.advance(1)
+        assertEquals(listOf(1000, 1000), List(2) { pull() }, "half the cushion's time after it came")
+        assertEquals(0, playback.queued(), "nothing is left to hold the track")
+    }
+
+    @Test
+    fun `late audio replaces the concealment queued behind the speaker's own audio`() {
+        concealed = -1
+        preSkip = true // its first frame is short, so a pull leaves part of a frame behind
+        packets(4)
+        scheduler.advance(CUSHION_START_MS.toLong())
+        repeat(7) { pull() }
+        val left = 4 * FRAME_SAMPLES - PRE_SKIP_SAMPLES - 7 * PULL_SAMPLES
+        assertTrue(left in 1 until PULL_SAMPLES, "short, with some of its own audio left")
+        scheduler.runUntilIdle()
+        packets(1, level = 2) // in time for the concealment queued behind that audio
+        scheduler.runUntilIdle()
+        playback.pull(out)
+        assertEquals(1000, out[left - 1].toInt(), "its own audio first")
+        assertEquals(-1000, out[left].toInt(), "then the fade from the concealment")
+        assertEquals(2000, out[PULL_SAMPLES - 1].toInt())
+    }
+
+    @Test
+    fun `speakers left short in one pull are concealed together`() {
+        concealed = -1
+        packets(4)
+        packets(4, session = 2)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        scheduler.runUntilIdle()
+        assertEquals(8 + 2, decodes, "each its own concealment")
+        assertEquals(-2000, pull())
+    }
+
+    @Test
+    fun `a concealment that puts out nothing spends the speaker's concealment, so it is not asked for again`() {
+        concealNothing = true
+        packets(4)
+        scheduler.runUntilIdle()
+        repeat(8) { pull() }
+        repeat(10) {
+            scheduler.runUntilIdle()
+            pull()
+        }
+        assertEquals(5, decodes, "one try")
     }
 
     @Test
@@ -265,7 +444,7 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a burst that played out reports its end in the pull that took its last audio`() {
+    fun `a burst that played out reports its end in the pull that took its last audio, and was never concealed`() {
         packets(3)
         playback.play(1, ByteArray(0), true)
         scheduler.runUntilIdle()
@@ -274,16 +453,18 @@ class AudioPlaybackTest {
         assertEquals(1, flags.count { it and PULLED_BURST_END != 0 })
         val silentFrom = flags.indexOfFirst { it and PULLED_AUDIBLE == 0 }
         assertEquals(silentFrom - 1, flags.indexOfFirst { it and PULLED_BURST_END != 0 }, "with its last audio")
+        scheduler.runUntilIdle()
+        assertEquals(3, decodes)
     }
 
     @Test
-    fun `a dry run, or another speaker playing or waiting, is no burst's end`() {
-        packets(3) // no terminator: running dry is no end
+    fun `running short, or another speaker playing or waiting, is no burst's end`() {
+        packets(3) // no terminator: running short is no end
         scheduler.runUntilIdle()
         scheduler.advance(CUSHION_START_MS.toLong())
         assertTrue(List(8) { playback.pull(out) }.none { it and PULLED_BURST_END != 0 })
         packets(30, session = 2) // a second speaker
-        packets(2) // the first speaker's next burst, ended at once
+        packets(2) // the first speaker's audio, ended at once
         playback.play(1, ByteArray(0), true)
         scheduler.runUntilIdle()
         scheduler.advance(CUSHION_START_MS.toLong())
@@ -291,24 +472,25 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a terminator that comes behind the last audio ends its burst`() {
+    fun `a terminator behind the last audio stops the concealment, and the burst ends once what it holds played`() {
         packets(4)
         scheduler.runUntilIdle()
-        repeat(9) { pull() } // played out, and dry before the terminator came
+        repeat(8) { pull() } // played out; the last pull asked for concealment
+        scheduler.runUntilIdle()
         playback.play(1, ByteArray(0), true)
         scheduler.runUntilIdle()
-        assertEquals(PULLED_BURST_END, playback.pull(out) and PULLED_BURST_END, "it ends the burst")
+        assertEquals(listOf(PULLED_AUDIBLE, PULLED_AUDIBLE or PULLED_BURST_END, 0), List(3) { playback.pull(out) })
+        scheduler.runUntilIdle()
+        assertEquals(5, decodes, "one concealment, none after the terminator")
     }
 
     @Test
     fun `a packet TRACK_IDLE_MS after its speaker's last begins a new burst with its own start wait`() {
         packets(4) // a burst whose terminator never comes
-        scheduler.runUntilIdle()
-        repeat(10) { pull() }
-        scheduler.advance(TRACK_IDLE_MS)
+        pullFor(TRACK_IDLE_MS) // its audio, its concealment, then the stall
         packets(1)
         scheduler.runUntilIdle()
-        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(0, pull(), "a new start wait, not a resume")
         scheduler.advance(CUSHION_START_MS.toLong())
         assertEquals(1000, pull())
     }
@@ -316,15 +498,13 @@ class AudioPlaybackTest {
     @Test
     fun `a burst after one that lost its terminator waits its own start, though its first packet puts out nothing`() {
         packets(4) // a burst whose terminator never comes
-        scheduler.runUntilIdle()
-        repeat(10) { pull() }
-        scheduler.advance(TRACK_IDLE_MS)
+        pullFor(TRACK_IDLE_MS)
         holdNext = true
         packets(1)
         scheduler.runUntilIdle()
         packets(1) // both frames
         scheduler.runUntilIdle()
-        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(0, pull(), "a new start wait, not a resume")
         packets(2)
         scheduler.runUntilIdle()
         assertEquals(1000, pull(), "its level")
@@ -333,28 +513,12 @@ class AudioPlaybackTest {
     @Test
     fun `a burst after one that lost its terminator waits its own start, though its first packet fails to decode`() {
         packets(4) // a burst whose terminator never comes
-        scheduler.runUntilIdle()
-        repeat(10) { pull() }
-        scheduler.advance(TRACK_IDLE_MS)
+        pullFor(TRACK_IDLE_MS)
         playback.play(1, byteArrayOf(THROW), false)
         packets(1) // on a fresh decoder
         scheduler.runUntilIdle()
         assertEquals(2, built.size)
-        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
-    }
-
-    @Test
-    fun `a burst begun by a stale gap resumes its dry runs with no new wait`() {
-        packets(4) // a burst whose terminator never comes
-        scheduler.runUntilIdle()
-        repeat(10) { pull() }
-        scheduler.advance(TRACK_IDLE_MS)
-        packets(4) // its level: it starts at once
-        scheduler.runUntilIdle()
-        assertEquals(List(8) { 1000 } + listOf(0, 0), List(10) { pull() }, "dry before its burst is over")
-        packets(1)
-        scheduler.runUntilIdle()
-        assertEquals(1000, pull(), "resumed at once")
+        assertEquals(0, pull(), "a new start wait, not a resume")
     }
 
     @Test
@@ -369,14 +533,14 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a terminator after the writer's last pull ends its burst, though the next burst begins first`() {
+    fun `a terminator after the writer's last pull ends its burst, and the next one plays on behind its concealment`() {
         packets(4)
         scheduler.runUntilIdle()
-        assertEquals(List(8) { 1000 }, List(8) { pull() }) // played out
+        assertEquals(List(8) { 1000 }, List(8) { pull() }) // played out; the last pull asked for concealment
         playback.play(1, ByteArray(0), true)
-        packets(1) // a re-key before the writer pulls again
+        packets(1, level = 2) // a re-key before the writer pulls again
         scheduler.runUntilIdle()
-        assertEquals(0, pull(), "its own start wait")
+        assertEquals(listOf(0, 0, 2000, 2000), List(4) { pull() }, "20 ms of concealment, then the re-key")
     }
 
     @Test
@@ -387,7 +551,7 @@ class AudioPlaybackTest {
         loseNext = true
         playback.play(1, packet(1), true) // the burst's last packet
         scheduler.runUntilIdle()
-        assertEquals(PULLED_BURST_END, playback.pull(out) and PULLED_BURST_END)
+        assertTrue(List(3) { playback.pull(out) }.any { it and PULLED_BURST_END != 0 })
     }
 
     @Test
@@ -397,11 +561,11 @@ class AudioPlaybackTest {
         assertEquals(List(8) { 1000 }, List(8) { pull() })
         playback.play(1, byteArrayOf(THROW), true) // the burst's last packet, as Mumble clients send it
         scheduler.runUntilIdle()
-        assertEquals(PULLED_BURST_END, playback.pull(out) and PULLED_BURST_END)
+        assertTrue(List(3) { playback.pull(out) }.any { it and PULLED_BURST_END != 0 })
         scheduler.advance(TRACK_IDLE_MS / 2)
         packets(1) // a re-key, on a fresh decoder
         scheduler.runUntilIdle()
-        assertEquals(0, pull(), "a new start wait, not a resumed dry run")
+        assertEquals(0, pull(), "a new start wait")
     }
 
     @Test
@@ -416,23 +580,21 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `a terminator alone brings the audio the speaker's decoder still held, and the wait for it is no dry run`() {
+    fun `a terminator alone brings the audio the speaker's decoder still held`() {
         packets(2)
         scheduler.runUntilIdle()
         holdNext = true
         packets(1) // the codec holds this one's audio
-        assertEquals(List(5) { 0 } + List(4) { 1000 } + 0, pullFor(100), "the cushion's wait, two frames, then dry")
         playback.play(1, ByteArray(0), true)
-        assertEquals(List(2) { 1000 }, pullFor(100).filter { it != 0 }, "the third frame")
+        assertEquals(6, pullFor(200).count { it == 1000 }, "the third frame too")
+        assertEquals(3, decodes, "and no concealment")
     }
 
     @Test
     fun `audio a decoder still held when its burst lost its terminator is dropped at the stale gap`() {
-        packets(2)
-        scheduler.runUntilIdle()
         holdNext = true
-        packets(1) // the burst's last packet, its audio still in the codec, and the terminator never comes
-        assertEquals(4, pullFor(200).count { it == 1000 })
+        packets(1) // the burst's one packet, its audio still in the codec, and the terminator never comes
+        assertEquals(List(20) { 0 }, pullFor(200))
         scheduler.advance(TRACK_IDLE_MS)
         packets(3, level = 2)
         assertEquals(List(6) { 2000 }, pullFor(200).filter { it != 0 }, "nothing of the burst before the gap")
@@ -447,17 +609,19 @@ class AudioPlaybackTest {
         packets(1, session = 2)
         playback.play(2, ByteArray(0), true) // a terminator alone
         assertEquals(2, pullFor(200).count { it == 1000 })
+        assertEquals(4, decodes, "both bursts ended: no concealment")
     }
 
     @Test
     fun `after a failed sink dropped a playing speaker's audio, its next packet waits a fresh start`() {
         packets(4)
         scheduler.runUntilIdle()
-        repeat(10) { pull() } // playing, and dry
+        repeat(8) { pull() } // played out, and asked for concealment
         playback.discard()
         packets(1)
         scheduler.runUntilIdle()
         assertEquals(0, pull(), "a fresh start wait")
+        assertEquals(5, decodes, "no concealment")
     }
 
     @Test
@@ -655,7 +819,8 @@ class AudioPlaybackTest {
             AudioPlayback(
                 newDecoder = {
                     object : OpusDecoder {
-                        override fun decode(opus: ByteArray) = ShortArray(FRAME_SAMPLES) { 1 }
+                        override fun decode(opus: ByteArray) =
+                            if (opus.size > 1) ShortArray(FRAME_SAMPLES) { 1000 } else ShortArray(0) // concealment: spent
 
                         override fun drain() = ShortArray(0)
 
@@ -668,13 +833,18 @@ class AudioPlaybackTest {
                 demand = {},
             )
         val taken = AtomicLong()
+        val sent = AtomicBoolean()
         val writer =
             thread(name = "writer") {
                 val buffer = ShortArray(PULL_SAMPLES)
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-                while (taken.get() < STRESS_SAMPLES && System.nanoTime() < deadline) {
+                while (!(sent.get() && p.waiting == 0 && p.queued() == 0) && System.nanoTime() < deadline) {
+                    if (!sent.get() && p.queued() < 3 * FRAME_SAMPLES) { // keeps pace with the packets, mostly
+                        Thread.yield()
+                        continue
+                    }
                     p.pull(buffer)
-                    taken.addAndGet(buffer.sumOf { it.toLong() })
+                    taken.addAndGet(buffer.sumOf { it.toLong() } / 1000)
                 }
             }
         val behind = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
@@ -683,9 +853,11 @@ class AudioPlaybackTest {
                 assertTrue(System.nanoTime() < behind, "the playback thread stayed behind for 30 s")
                 Thread.sleep(1)
             }
-            p.play(1 + it % 3, packet(1), false) // three speakers, so the queues grow, wrap and run dry
+            p.play(1 + it % 3, packet(1), false) // three speakers, so the queues grow, wrap, and now and then run short
             if (it % 50 == 0) Thread.sleep(1)
         }
+        for (session in 1..3) p.play(session, ByteArray(0), true)
+        sent.set(true)
         writer.join(35_000)
         play.shutdownNow()
         assertEquals(STRESS_SAMPLES, taken.get(), "every sample once: none lost, none twice")
@@ -732,8 +904,8 @@ class AudioPlaybackTest {
         assertEquals(keep, playback.queued(), "down to the cushion, the newest audio kept")
         playback.pull(out)
         assertEquals(1000, out[0].toInt(), "the cut fades from the audio that would have played next")
-        assertTrue(out.take(TRIM_FADE_SAMPLES).zipWithNext().all { (a, b) -> b >= a }, "a 5 ms ramp, no step")
-        assertTrue(out.drop(TRIM_FADE_SAMPLES).all { it.toInt() == 3000 })
+        assertTrue(out.take(FADE_SAMPLES).zipWithNext().all { (a, b) -> b >= a }, "a 5 ms ramp, no step")
+        assertTrue(out.drop(FADE_SAMPLES).all { it.toInt() == 3000 })
     }
 
     @Test

@@ -55,7 +55,11 @@ internal class PlaybackRig(
     private inner class Decoder : OpusDecoder {
         private var held = ShortArray(0)
 
+        override val holding: Boolean
+            get() = held.isNotEmpty()
+
         override fun decode(opus: ByteArray): ShortArray {
+            check(opus.size > 1 || opus[0].toInt() and 2 == 0) { "a TOC byte alone with frame code 2 or 3" }
             val level = if (opus.size == 1) 0 else opus[1] * 1000 // concealment the track counts as no voice
             val pcm = held + ShortArray(FRAME_SAMPLES) { level.toShort() }
             held = if (holdNext) pcm else ShortArray(0)
