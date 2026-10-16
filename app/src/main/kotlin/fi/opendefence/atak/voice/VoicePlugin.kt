@@ -122,8 +122,7 @@ class VoicePlugin(
     private var scheduler: ScheduledExecutorService? = null
     private var watcher: NetworkAvailabilityWatcher? = null
     private var samsungKey: SamsungKey? = null
-    private var keyView: MapView? = null // the view the key listener is registered on
-    private var focusView: MapView? = null // the view whose window focus arms the service
+    private var mapView: MapView? = null // ATAK's: its context, its key events and its window focus
 
     @Volatile private var plant: PlantClient? = null
 
@@ -243,12 +242,13 @@ class VoicePlugin(
                                 override fun newThread(task: Runnable) = Thread(task, "odvoice-core")
                             },
                         )
+                    val map = checkNotNull(MapView.getMapView()) { "no ATAK map view" }.also { mapView = it }
                     // ATAK's own context: Android checks the caller's package against ATAK's UID.
-                    val atak = checkNotNull(MapView.getMapView()?.context) { "no ATAK context" }
+                    val atak = map.context
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
                     if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
                         samsungKey = SamsungKey { ptt(IVoicePlant.INPUT_KEY, it) }
-                        keyView = MapView.getMapView()?.also { it.addOnKeyListener(keys) }
+                        map.addOnKeyListener(keys)
                     }
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
                     prefs = VoicePrefs(atak.getSharedPreferences(VoicePrefs.FILE, Context.MODE_PRIVATE))
@@ -256,7 +256,7 @@ class VoicePlugin(
                     atakPrefs = AtakPreferences.getInstance(atak).also { it.registerListener(profileChanged) }
                     readProfile()
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
-                    focusView = MapView.getMapView()?.also { it.viewTreeObserver.addOnWindowFocusChangeListener(focus) }
+                    map.viewTreeObserver.addOnWindowFocusChangeListener(focus)
                     render()
                     // The voice client follows once the service attached (plantLinked).
                     plant =
@@ -292,9 +292,9 @@ class VoicePlugin(
         main.removeCallbacks(readHost)
         main.removeCallbacks(idleAfterDenial)
         guarded("stop network") { watcher?.stop() }
-        guarded("stop arm") { focusView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
+        guarded("stop arm") { mapView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
         guarded("stop key") {
-            keyView?.removeOnKeyListener(keys)
+            if (samsungKey != null) mapView?.removeOnKeyListener(keys)
             samsungKey?.release() // while the service is still bound
         }
         guarded("stop ptt") { paneView?.release() }
@@ -310,8 +310,7 @@ class VoicePlugin(
         // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
         watcher = null
         samsungKey = null
-        keyView = null
-        focusView = null
+        mapView = null
         pane = null
         paneView = null
         client = null
@@ -435,7 +434,7 @@ class VoicePlugin(
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
                 prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
                 plant?.setTones(prefs?.tones == true)
-                if (focusView?.hasWindowFocus() == true) arm()
+                if (mapView?.hasWindowFocus() == true) arm()
                 if (!attached) {
                     attached = true
                     rebuild(AtakIdentity.server())
@@ -468,7 +467,7 @@ class VoicePlugin(
 
     // Whether the APK holds [permission]: the plugin's code runs as ATAK, so it asks the package manager.
     private fun granted(permission: String): Boolean {
-        val pm = MapView.getMapView()?.context?.packageManager ?: return false
+        val pm = mapView?.context?.packageManager ?: return false
         return pm.checkPermission(permission, context.packageName) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -573,7 +572,7 @@ class VoicePlugin(
 
     // "Allow microphone": the service's permission activity, which asks for the APK's own fixed permission set.
     private fun askPermission() {
-        MapView.getMapView()?.context?.startActivity(permissionIntent(context.packageName))
+        mapView?.context?.startActivity(permissionIntent(context.packageName))
     }
 
     // One client per TAK server: the same host and port keep their client, any change replaces it (plan §11.5 g).
