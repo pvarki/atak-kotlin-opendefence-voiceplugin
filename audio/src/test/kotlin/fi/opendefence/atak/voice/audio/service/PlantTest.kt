@@ -441,7 +441,7 @@ class PlantTest {
         plant.setCanTalk(true)
         plant.pttDown(INPUT_SCREEN)
         scheduler.runUntilIdle()
-        rig.scoUp()
+        rig.sco.comeUp()
         assertEquals(TxController.State.PRIMING, tx.state)
         assertEquals(1, rig.link.holdersCount())
         deaths.single()()

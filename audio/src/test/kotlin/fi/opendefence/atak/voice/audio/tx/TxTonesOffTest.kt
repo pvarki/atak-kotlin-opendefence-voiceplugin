@@ -54,18 +54,17 @@ class TxTonesOffTest {
     @Test
     fun `over SCO the priming gates stay, and the frames they took are dropped`() {
         // A cold link starts with hiss, and an input not yet routed with garbage (TxControllerScreechTest).
-        val cold = TxRig(sco = true).also { it.tx.tones = false }
+        val cold = TxRig(scoNeeded = true).also { it.tx.tones = false }
         assertTrue(cold.tx.start())
-        cold.scoUp()
+        cold.sco.comeUp()
         repeat(PRIME_ALIVE_COLD_FRAMES - 1) { cold.feed(level = 12) }
         assertEquals(TxController.State.PRIMING, cold.tx.state, "hiss below the cold floor")
         cold.feed(level = 12)
         cold.scheduler.advance(COLD_SCO_HOLD_MS)
         assertEquals(TxController.State.TALKING, cold.tx.state)
 
-        val warm = TxRig(sco = true).also { it.tx.tones = false }
-        warm.link.acquire(this) // playback holds the link up
-        warm.scoUp()
+        val warm = TxRig(scoNeeded = true).also { it.tx.tones = false }
+        warm.warmLink()
         assertTrue(warm.tx.start())
         warm.feed(level = 0)
         assertEquals(TxController.State.PRIMING, warm.tx.state, "one silent frame is not enough")

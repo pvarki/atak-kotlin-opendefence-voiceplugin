@@ -52,9 +52,9 @@ class TxControllerSmokeTest {
 
     @Test
     fun `a cold SCO press runs end to end and gives SCO back after the cool-down`() {
-        val rig = TxRig(sco = true)
+        val rig = TxRig(scoNeeded = true)
         rig.tx.start()
-        rig.scoUp()
+        rig.sco.comeUp()
         rig.feed(level = 1_000)
         rig.scheduler.advance(COLD_SCO_HOLD_MS)
         assertEquals(listOf(TptTone.PERMIT), rig.tones.map { it.tone })

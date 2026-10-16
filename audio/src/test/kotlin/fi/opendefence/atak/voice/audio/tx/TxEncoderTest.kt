@@ -42,10 +42,7 @@ class TxEncoderTest {
         setUp: (TxRig) -> Unit = {},
     ): TxRig {
         val rig = TxRig(sco).also(setUp)
-        if (sco) {
-            rig.link.acquire(this) // playback holds a warm link
-            rig.scoUp()
-        }
+        if (sco) rig.warmLink()
         rig.speak(count)
         return rig
     }
@@ -225,8 +222,7 @@ class TxEncoderTest {
                     r.tx.abort(withTone = true)
                 },
                 Triple("SCO lost", true) { r ->
-                    r.link.acquire(this)
-                    r.scoUp()
+                    r.warmLink()
                     r.speak()
                     r.link.handleSystemSuspend()
                 },

@@ -10,52 +10,31 @@ import kotlin.test.assertTrue
 /** ScoLink's reference counting and states on a manual clock, with the platform calls recorded. */
 class ScoLinkTest {
     private val scheduler = ManualScheduler()
-    private val calls = mutableListOf<String>()
+    private val sco = ScoRig(scheduler)
     private val states = mutableListOf<ScoLink.State>()
-    private var pinWorks = true
-    private var routedToBluetooth = false
-    private var watching = false
-
-    private val link =
-        ScoLink(
-            scheduler = scheduler,
-            pin = {
-                calls += "pin"
-                pinWorks
-            },
-            pinned = { routedToBluetooth },
-            unpin = { calls += "unpin" },
-            watch = {
-                watching = true
-                val stop: () -> Unit = { watching = false }
-                stop
-            },
-        ).also { it.addStateListener { s -> states += s } }
-
+    private val link = sco.link.also { it.addStateListener { s -> states += s } }
     private val playback = Any()
     private val transmit = Any()
 
     private fun connect() {
         link.acquire(playback)
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        sco.comeUp()
     }
 
     @Test
     fun `the link is up while any holder has it and goes with the last release`() {
         link.acquire(playback)
         link.acquire(transmit)
-        assertEquals(listOf("pin"), calls, "a second holder never sets SCO up twice")
+        assertEquals(listOf("pin"), sco.calls, "a second holder never sets SCO up twice")
         assertEquals(listOf(ScoLink.State.CONNECTING), states)
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, link.state)
         assertEquals(2, link.holdersCount())
         link.release(playback)
         assertEquals(ScoLink.State.CONNECTED, link.state)
         link.release(transmit)
         assertEquals(ScoLink.State.DISCONNECTED, link.state)
-        assertEquals(listOf("pin", "unpin"), calls)
+        assertEquals(listOf("pin", "unpin"), sco.calls)
         assertEquals(0, scheduler.queued, "no readiness check left behind")
     }
 
@@ -77,7 +56,7 @@ class ScoLinkTest {
         assertEquals(ScoLink.State.CONNECTING, link.state)
         scheduler.advance(1)
         assertEquals(ScoLink.State.DISCONNECTED, link.state)
-        assertEquals(listOf("pin", "unpin"), calls)
+        assertEquals(listOf("pin", "unpin"), sco.calls)
         // The holder heard DISCONNECTED and releases; a new acquire tries again.
         link.release(playback)
         link.acquire(transmit)
@@ -86,10 +65,10 @@ class ScoLinkTest {
 
     @Test
     fun `no Bluetooth device means DISCONNECTED at once and nothing to clear`() {
-        pinWorks = false
+        sco.pinWorks = false
         link.acquire(playback)
         assertEquals(listOf(ScoLink.State.CONNECTING, ScoLink.State.DISCONNECTED), states)
-        assertEquals(listOf("pin"), calls)
+        assertEquals(listOf("pin"), sco.calls)
     }
 
     @Test
@@ -102,7 +81,7 @@ class ScoLinkTest {
         link.release(transmit)
         link.acquire(transmit)
         assertEquals(ScoLink.State.CONNECTING, link.state)
-        assertEquals(listOf("pin", "unpin", "pin"), calls)
+        assertEquals(listOf("pin", "unpin", "pin"), sco.calls)
         link.handleSystemSuspend()
         link.release(playback)
         link.release(transmit)
@@ -115,25 +94,22 @@ class ScoLinkTest {
         link.acquire(playback)
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) // still connecting: not a drop
         assertEquals(ScoLink.State.CONNECTING, link.state)
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        sco.comeUp()
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BLUETOOTH_SCO) // our own selection
-        routedToBluetooth = false
+        sco.routed = false
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) // the track closed, the platform cleared it
         assertEquals(ScoLink.State.CONNECTING, link.state, "selected again, but not routed yet")
-        assertEquals(listOf("pin", "pin"), calls, "selected again once")
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        assertEquals(listOf("pin", "pin"), sco.calls, "selected again once")
+        sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, link.state)
         scheduler.advance(REPIN_WINDOW_MS)
-        routedToBluetooth = false
+        sco.routed = false
         link.onCommunicationDevice(null) // a later drop, past the window: selected again too
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, link.state)
         assertEquals(List(3) { listOf(ScoLink.State.CONNECTING, ScoLink.State.CONNECTED) }.flatten(), states)
         link.release(playback)
-        assertEquals(listOf("pin", "pin", "pin", "unpin"), calls)
+        assertEquals(listOf("pin", "pin", "pin", "unpin"), sco.calls)
         link.onCommunicationDevice(null) // after the last release: nothing to do
         assertEquals(ScoLink.State.DISCONNECTED, link.state)
         assertEquals(0, scheduler.queued)
@@ -144,7 +120,7 @@ class ScoLinkTest {
         // setCommunicationDevice accepts the request, SCO never comes back (at range, the headset's button), and the
         // platform reports no further change while the device stays on the earpiece.
         connect()
-        routedToBluetooth = false
+        sco.routed = false
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
         scheduler.advance(SCO_ACQUIRE_MS - 1)
         assertEquals(ScoLink.State.CONNECTING, link.state)
@@ -152,14 +128,14 @@ class ScoLinkTest {
         assertEquals(ScoLink.State.SUSPENDED, link.state)
         assertEquals(ScoLink.State.SUSPENDED, states.last(), "the holders hear it")
         assertEquals(1, link.holdersCount())
-        assertEquals(listOf("pin", "pin", "unpin"), calls)
+        assertEquals(listOf("pin", "pin", "unpin"), sco.calls)
         assertEquals(0, scheduler.queued, "no readiness check or window left behind")
     }
 
     @Test
     fun `a new holder on a link whose route never comes back suspends it after SCO_ACQUIRE_MS`() {
         connect()
-        routedToBluetooth = false // dropped, and the platform's report is still on its way
+        sco.routed = false // dropped, and the platform's report is still on its way
         link.acquire(transmit)
         assertEquals(ScoLink.State.CONNECTING, link.state, "no holder is told CONNECTED for a link off SCO")
         scheduler.advance(SCO_ACQUIRE_MS)
@@ -170,26 +146,25 @@ class ScoLinkTest {
     @Test
     fun `a selection that cannot be made again suspends the link for its holders`() {
         connect()
-        pinWorks = false
+        sco.pinWorks = false
         link.onCommunicationDevice(null) // the platform stopped SCO, the headset stays
         assertEquals(ScoLink.State.SUSPENDED, link.state)
         assertEquals(1, link.holdersCount())
-        assertEquals(listOf("pin", "pin", "unpin"), calls)
+        assertEquals(listOf("pin", "pin", "unpin"), sco.calls)
     }
 
     @Test
     fun `a selection lost again within REPIN_WINDOW_MS suspends the link`() {
         connect()
-        routedToBluetooth = false
+        sco.routed = false
         link.onCommunicationDevice(null)
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, link.state)
-        scheduler.advance(REPIN_WINDOW_MS - 1 - READINESS_MS)
-        routedToBluetooth = false
+        scheduler.advance(REPIN_WINDOW_MS - 1 - ScoRig.READINESS_MS)
+        sco.routed = false
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) // a call took it
         assertEquals(ScoLink.State.SUSPENDED, link.state)
-        assertEquals(listOf("pin", "pin", "unpin"), calls)
+        assertEquals(listOf("pin", "pin", "unpin"), sco.calls)
         assertEquals(0, scheduler.queued, "no window left behind")
     }
 
@@ -201,36 +176,31 @@ class ScoLinkTest {
         assertEquals(ScoLink.State.DISCONNECTED, link.state)
         assertEquals(0, link.holdersCount())
         link.onScoDeviceRemoved()
-        assertEquals(listOf("pin", "unpin"), calls)
+        assertEquals(listOf("pin", "unpin"), sco.calls)
     }
 
     @Test
     fun `a new holder on a warm link re-pins only when the platform dropped the route`() {
         connect()
         link.acquire(transmit)
-        assertEquals(listOf("pin"), calls)
+        assertEquals(listOf("pin"), sco.calls)
         link.release(transmit)
-        routedToBluetooth = false
+        sco.routed = false
         link.acquire(transmit)
-        assertEquals(listOf("pin", "pin"), calls)
+        assertEquals(listOf("pin", "pin"), sco.calls)
         assertEquals(ScoLink.State.CONNECTING, link.state)
-        routedToBluetooth = true
-        scheduler.advance(READINESS_MS)
+        sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, link.state, "routed again")
     }
 
     @Test
     fun `forceStop tears down for every holder and stops watching`() {
-        assertTrue(watching)
+        assertTrue(sco.watching)
         connect()
         link.acquire(transmit)
         link.forceStop()
         assertEquals(ScoLink.State.DISCONNECTED, link.state)
         assertEquals(0, link.holdersCount())
-        assertTrue(!watching)
-    }
-
-    private companion object {
-        const val READINESS_MS = 50L
+        assertTrue(!sco.watching)
     }
 }

@@ -13,6 +13,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.route.ScoRig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -69,9 +70,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `over SCO, no frame captured before the permit tone has been heard to its end is delivered`() {
-        val sco = TxRig(sco = true)
-        sco.link.acquire(this) // playback holds a warm link
-        sco.scoUp()
+        val sco = TxRig(scoNeeded = true)
+        sco.warmLink()
         assertNoToneInDelivery(sco)
     }
 
@@ -79,9 +79,8 @@ class TxControllerStateMachineTest {
     fun `behind a standing playback queue, no frame captured before the permit tone has been heard is delivered`() {
         // Full duplex: a received burst whose track replayed an SCO wait's backlog keeps it queued ahead of the tone.
         assertNoToneInDelivery(rig, queuedMs = 1_500)
-        val sco = TxRig(sco = true)
-        sco.link.acquire(this)
-        sco.scoUp()
+        val sco = TxRig(scoNeeded = true)
+        sco.warmLink()
         assertNoToneInDelivery(sco, queuedMs = 1_500)
     }
 
@@ -254,7 +253,7 @@ class TxControllerStateMachineTest {
         assertEquals(emptyList(), rig.prewarms, "not within the task that ended the burst")
         rig.scheduler.runUntilIdle()
         assertEquals(listOf(true), rig.prewarms, "once, while the cool-down exitTx started holds focus")
-        val sco = TxRig(sco = true)
+        val sco = TxRig(scoNeeded = true)
         assertTrue(sco.tx.start())
         sco.tx.stop()
         sco.scheduler.runUntilIdle()
@@ -616,7 +615,7 @@ class TxControllerStateMachineTest {
                 },
                 "a lost deny completion" to { r ->
                     r.tx.start()
-                    r.scoUp()
+                    r.sco.comeUp()
                     r.feed(level = 1_000)
                     r.scheduler.advance(COLD_SCO_HOLD_MS + 150)
                     r.toneDone()
@@ -625,7 +624,7 @@ class TxControllerStateMachineTest {
                 },
                 "SCO suspended in TALKING" to { r ->
                     r.tx.start()
-                    r.scoUp()
+                    r.sco.comeUp()
                     r.feed(level = 1_000)
                     r.scheduler.advance(COLD_SCO_HOLD_MS + 150)
                     r.toneDone()
@@ -639,12 +638,12 @@ class TxControllerStateMachineTest {
                 "a cold refused press" to { r ->
                     r.tx.canTalk = false
                     r.tx.start()
-                    r.scoUp()
+                    r.sco.comeUp()
                     r.toneDone()
                 },
             )
         for ((name, path) in paths) {
-            val r = TxRig(sco = true)
+            val r = TxRig(scoNeeded = true)
             path(r)
             try {
                 r.assertIdleAndReleased()
@@ -658,21 +657,21 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a cold SCO press waits in ACQUIRING_SCO and primes once SCO is up`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         assertTrue(r.tx.start())
         assertEquals(TxController.State.ACQUIRING_SCO, r.tx.state)
         assertTrue(r.audio.txOn, "focus comes at the press")
         assertTrue(r.captures.isEmpty(), "no capture before SCO is up")
         r.feed(level = 1_000)
         assertTrue(r.tones.isEmpty(), "frames before priming are ignored")
-        r.scoUp()
+        r.sco.comeUp()
         assertEquals(TxController.State.PRIMING, r.tx.state)
         assertEquals(1, r.captures.size)
     }
 
     @Test
     fun `SCO that never comes up denies the press after SCO_ACQUIRE_MS, and capture never starts`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         r.tx.start()
         r.scheduler.advance(SCO_ACQUIRE_MS - 1)
         assertEquals(TxController.State.ACQUIRING_SCO, r.tx.state)
@@ -686,8 +685,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `an SCO selection that fails at once denies the press`() {
-        val r = TxRig(sco = true)
-        r.pinWorks = false
+        val r = TxRig(scoNeeded = true)
+        r.sco.pinWorks = false
         assertFalse(r.tx.start())
         assertEquals(TxController.State.DENYING, r.tx.state)
         assertEquals(listOf(TptTone.DENY), r.tones.map { it.tone })
@@ -699,7 +698,7 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `SCO suspended while it comes up denies the press`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         assertTrue(r.tx.start())
         r.link.handleSystemSuspend()
         assertEquals(TxController.State.DENYING, r.tx.state)
@@ -709,14 +708,13 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a link that reads CONNECTED but is re-selected at the press gets the cold gates and the hold`() {
-        val r = TxRig(sco = true)
-        r.link.acquire(this) // playback holds the link
-        r.scoUp()
-        r.routedToSco = false // the platform dropped the selection; its report is still on the way
+        val r = TxRig(scoNeeded = true)
+        r.warmLink()
+        r.sco.routed = false // the platform dropped the selection; its report is still on the way
         assertTrue(r.tx.start())
         assertEquals(TxController.State.ACQUIRING_SCO, r.tx.state, "the acquire re-selects: a fresh bring-up")
         r.scheduler.advance(1_200)
-        r.scoUp()
+        r.sco.comeUp()
         assertEquals(TxController.State.PRIMING, r.tx.state)
         repeat(3) { r.feed(level = 40) } // warm-up hiss
         assertEquals(TxController.State.PRIMING, r.tx.state, "hiss below the cold floor")
@@ -729,18 +727,18 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a cold burst whose link is re-selected while it primes still waits COLD_SCO_HOLD_MS for the permit tone`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         assertTrue(r.tx.start())
-        r.scoUp()
+        r.sco.comeUp()
         assertEquals(TxController.State.PRIMING, r.tx.state)
-        r.routedToSco = false
+        r.sco.routed = false
         r.link.onCommunicationDevice(null) // the platform dropped the selection: CONNECTING again
         assertEquals(ScoLink.State.CONNECTING, r.link.state)
         r.feed(level = 1_000)
         assertEquals(TxController.State.PERMIT, r.tx.state)
         assertTrue(r.tones.isEmpty(), "the cold hold comes first, routed or not")
-        r.scoUp()
-        r.scheduler.advance(COLD_SCO_HOLD_MS - TxRig.READINESS_MS - 1)
+        r.sco.comeUp()
+        r.scheduler.advance(COLD_SCO_HOLD_MS - ScoRig.READINESS_MS - 1)
         assertTrue(r.tones.isEmpty())
         r.scheduler.advance(1)
         assertEquals(listOf(TptTone.PERMIT), r.tones.map { it.tone })
@@ -748,15 +746,14 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a repeated CONNECTED or a re-selection under a burst changes nothing`() {
-        val r = TxRig(sco = true)
-        r.link.acquire(this)
-        r.scoUp()
+        val r = TxRig(scoNeeded = true)
+        r.warmLink()
         r.talk()
         r.feedMany(5)
-        r.routedToSco = false
+        r.sco.routed = false
         r.link.onCommunicationDevice(null) // the platform dropped the idle selection: CONNECTING again
         assertEquals(ScoLink.State.CONNECTING, r.link.state)
-        r.scoUp()
+        r.sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, r.link.state)
         assertEquals(TxController.State.TALKING, r.tx.state)
         r.feedMany(5)
@@ -766,9 +763,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `an SCO burst whose link is re-selected when the permit tone completes still waits the SCO tail`() {
-        val r = TxRig(sco = true)
-        r.link.acquire(this)
-        r.scoUp()
+        val r = TxRig(scoNeeded = true)
+        r.warmLink()
         assertTrue(r.tx.start())
         r.feed(level = 1_000)
         val permit = r.tones.single()
@@ -779,9 +775,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `an SCO burst whose link is re-selected when the warning tone completes still waits the SCO tail`() {
-        val r = TxRig(sco = true)
-        r.link.acquire(this)
-        r.scoUp()
+        val r = TxRig(scoNeeded = true)
+        r.warmLink()
         r.talk()
         r.feedMany(5)
         r.tx.warn()
@@ -801,13 +796,13 @@ class TxControllerStateMachineTest {
         r: TxRig,
         tone: ToneCall,
     ) {
-        r.routedToSco = false
+        r.sco.routed = false
         r.link.onCommunicationDevice(null)
         assertEquals(ScoLink.State.CONNECTING, r.link.state)
         val before = r.delivered.size
         r.toneDone(tone)
         val heardToTheEnd = r.scheduler.now + TxRig.FRESH_TRACK_MS + TONE_TAIL_SCO_MS
-        r.routedToSco = true // the re-selection completes
+        r.sco.routed = true // the re-selection completes
         r.feedMany(40)
         assertEquals(ScoLink.State.CONNECTED, r.link.state)
         // Frames held back from before the tone was requested may still go out.
@@ -821,9 +816,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `SCO lost under a burst ends it with the terminator and the deny tone`() {
-        val r = TxRig(sco = true)
-        r.link.acquire(this)
-        r.scoUp()
+        val r = TxRig(scoNeeded = true)
+        r.warmLink()
         r.talk()
         r.feedMany(6)
         r.link.handleSystemSuspend()
@@ -835,18 +829,18 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a refused press on a cold SCO route plays the deny tone once SCO is up`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         r.tx.canTalk = false
         assertFalse(r.tx.start())
         assertEquals(listOf(PTT_DENIED), r.ptt)
         assertTrue(r.tones.isEmpty(), "the headset could not hear it yet")
-        r.scoUp()
+        r.sco.comeUp()
         assertEquals(listOf(TptTone.DENY), r.tones.map { it.tone })
     }
 
     @Test
     fun `a refused press whose SCO never comes up still plays the deny tone`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         r.tx.canTalk = false
         r.tx.start()
         r.scheduler.advance(SCO_ACQUIRE_MS)
@@ -855,9 +849,9 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `SCO stays for the cool-down after a burst, and a press within it finds it warm`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         r.tx.start()
-        r.scoUp()
+        r.sco.comeUp()
         r.tx.stop()
         assertEquals(1, r.link.holdersCount())
         r.scheduler.advance(SCO_COOLDOWN_MS - 1)
@@ -875,9 +869,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a press that does not use SCO gives back the cool-down's hold, and SCO loss leaves its burst alone`() {
-        val r = TxRig(sco = true)
-        r.link.acquire(this) // playback holds the link
-        r.scoUp()
+        val r = TxRig(scoNeeded = true)
+        r.warmLink()
         r.talk()
         r.tx.stop()
         assertEquals(2, r.link.holdersCount(), "transmit keeps SCO for the cool-down")
@@ -900,9 +893,9 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `unbind releases SCO at once`() {
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         r.tx.start()
-        r.scoUp()
+        r.sco.comeUp()
         r.tx.stop()
         r.tx.abort(withTone = false)
         assertEquals(0, r.link.holdersCount())
@@ -913,9 +906,8 @@ class TxControllerStateMachineTest {
 
     @Test
     fun `a press within REFRACTORY_WARM_MS of the last stop is ignored`() {
-        val r = TxRig(sco = true) // a route that needs SCO, with the link up: only the warm refractory applies
-        r.link.acquire(this)
-        r.scoUp()
+        val r = TxRig(scoNeeded = true) // a route that needs SCO, with the link up: only the warm refractory applies
+        r.warmLink()
         r.tx.start()
         r.tx.stop()
         r.scheduler.advance(REFRACTORY_WARM_MS - 1)
@@ -934,7 +926,7 @@ class TxControllerStateMachineTest {
         rig.scheduler.advance(100 - (REFRACTORY_WARM_MS - 1)) // 100 ms after the stop
         assertTrue(tx.start(), "100 ms after the stop, a route without SCO starts a burst")
 
-        val sco = TxRig(sco = true)
+        val sco = TxRig(scoNeeded = true)
         sco.tx.start()
         sco.tx.stop() // SCO never came up
         sco.scheduler.advance(100)
@@ -945,7 +937,7 @@ class TxControllerStateMachineTest {
         sco.scheduler.advance(1)
         assertTrue(sco.tx.start())
 
-        val failed = TxRig(sco = true).also { it.tx.tones = false }
+        val failed = TxRig(scoNeeded = true).also { it.tx.tones = false }
         failed.tx.start()
         failed.scheduler.advance(SCO_ACQUIRE_MS) // never up: denied, and the link let go at once
         failed.scheduler.advance(100)
@@ -957,7 +949,7 @@ class TxControllerStateMachineTest {
     @Test
     fun `frames in IDLE, ACQUIRING_SCO and PERMIT are dropped, never encoded`() {
         rig.feed(level = 30_000, burst = 0)
-        val r = TxRig(sco = true)
+        val r = TxRig(scoNeeded = true)
         r.tx.start()
         r.feed(level = 30_000, burst = 1)
         assertEquals(TxController.State.ACQUIRING_SCO, r.tx.state)

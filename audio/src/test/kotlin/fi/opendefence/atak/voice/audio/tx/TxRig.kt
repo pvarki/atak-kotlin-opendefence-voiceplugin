@@ -11,6 +11,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.playback.PREROLL_SAMPLES
 import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.route.ScoRig
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -113,29 +114,17 @@ internal class ToneCall(
 }
 
 /**
- * A TxController on fakes and a manual clock: a real ScoLink over a recording platform, the AudioController fake,
- * capture, tones, the encoder and the binder's emit as recorders. Frames are posted to the audio thread as root B
- * posts them, and their read time is remembered.
+ * A TxController on fakes and a manual clock: a real ScoLink on [ScoRig], the AudioController fake, capture, tones,
+ * the encoder and the binder's emit as recorders. Frames are posted to the audio thread as root B posts them, and
+ * their read time is remembered.
  */
 internal class TxRig(
-    sco: Boolean = false,
+    var scoNeeded: Boolean = false,
 ) {
     val scheduler = ManualScheduler()
     val audio = FakeAudioController()
-    var scoNeeded = sco
-    var pinWorks = true
-    var routedToSco = false
-    val link =
-        ScoLink(
-            scheduler = scheduler,
-            pin = { pinWorks },
-            pinned = { routedToSco },
-            unpin = { routedToSco = false },
-            watch = {
-                val stop: () -> Unit = {}
-                stop
-            },
-        )
+    val sco = ScoRig(scheduler)
+    val link = sco.link
     val captures = mutableListOf<Int?>()
     var captureStartMs = 0L // how long the audio thread waits on a capture's start
     val capturing: Int?
@@ -258,10 +247,10 @@ internal class TxRig(
         scheduler.runUntilIdle()
     }
 
-    /** SCO comes up: the platform routes to the selected device and the link's readiness poll sees it. */
-    fun scoUp() {
-        routedToSco = true
-        scheduler.advance(READINESS_MS)
+    /** Playback holds the link up: SCO is CONNECTED before the press. */
+    fun warmLink() {
+        link.acquire(this)
+        sco.comeUp()
     }
 
     /**
@@ -298,9 +287,6 @@ internal class TxRig(
     }
 
     companion object {
-        /** Longer than ScoLink's readiness poll. */
-        const val READINESS_MS = 25L
-
         /** What a freshly opened track holds ahead of a tone's end: TrackSink's pre-roll. */
         const val FRESH_TRACK_MS = PREROLL_SAMPLES * 1000L / SAMPLE_RATE_HZ
 

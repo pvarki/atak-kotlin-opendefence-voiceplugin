@@ -29,9 +29,9 @@ class TxControllerColdScoWarmupTest {
 
     @Test
     fun `a cold SCO burst waits PRIME_COLD_MS for its first frame`() {
-        val rig = TxRig(sco = true)
+        val rig = TxRig(scoNeeded = true)
         rig.tx.start()
-        rig.scoUp() // priming starts as the link comes up
+        rig.sco.comeUp() // priming starts as the link comes up
         rig.scheduler.advance(PRIME_COLD_MS - 1)
         assertEquals(TxController.State.PRIMING, rig.tx.state, "a warm burst would have timed out at PRIME_MS")
         rig.scheduler.advance(1)
@@ -40,9 +40,9 @@ class TxControllerColdScoWarmupTest {
 
     @Test
     fun `a cold SCO burst plays the permit tone COLD_SCO_HOLD_MS after the microphone is live`() {
-        val rig = TxRig(sco = true)
+        val rig = TxRig(scoNeeded = true)
         rig.tx.start()
-        rig.scoUp()
+        rig.sco.comeUp()
         rig.feed(level = 1_000)
         val live = rig.scheduler.now
         rig.scheduler.advance(COLD_SCO_HOLD_MS - 1)
@@ -55,9 +55,9 @@ class TxControllerColdScoWarmupTest {
 
     @Test
     fun `a cold SCO burst ignores hiss below the cold floor until 300 ms of it have come`() {
-        val rig = TxRig(sco = true)
+        val rig = TxRig(scoNeeded = true)
         rig.tx.start()
-        rig.scoUp()
+        rig.sco.comeUp()
         rig.feed(level = 0)
         repeat(PRIME_ALIVE_COLD_FRAMES - 1) { rig.feed(level = 12) }
         assertEquals(TxController.State.PRIMING, rig.tx.state, "zeros do not count, hiss is below the floor")
@@ -67,9 +67,8 @@ class TxControllerColdScoWarmupTest {
 
     @Test
     fun `a warm SCO burst primes on the fast gates and plays the permit tone at once`() {
-        val rig = TxRig(sco = true)
-        rig.link.acquire(this) // playback holds the link up
-        rig.scoUp()
+        val rig = TxRig(scoNeeded = true)
+        rig.warmLink()
         rig.tx.start()
         assertEquals(TxController.State.PRIMING, rig.tx.state)
         repeat(PRIME_ALIVE_FRAMES) { rig.feed(level = 12) }
@@ -78,7 +77,7 @@ class TxControllerColdScoWarmupTest {
 
     @Test
     fun `a cold burst whose SCO never came up is denied, never primed without the link`() {
-        val rig = TxRig(sco = true)
+        val rig = TxRig(scoNeeded = true)
         rig.tx.start()
         rig.scheduler.advance(fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS)
         rig.feed(level = 1_000)

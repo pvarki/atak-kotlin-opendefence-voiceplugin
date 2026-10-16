@@ -7,37 +7,25 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.route.SCO_ACQUIRE_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.route.ScoRig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * TrackSink on a real ScoLink, both on one manual clock that stands for the playback and audio threads. [sco] is
- * root B's wiring as TrackSink's contract asks: acquire, answer at once when the link is already CONNECTED, and
- * forward the link's later CONNECTED, DISCONNECTED and SUSPENDED.
+ * TrackSink on a real ScoLink, both on one manual clock that stands for the playback and audio threads. The sink's
+ * sco callback and the listener in init are root B's wiring as TrackSink's contract asks: acquire, answer at once
+ * when the link is already CONNECTED, and forward the link's later CONNECTED, DISCONNECTED and SUSPENDED.
  */
 class TrackSinkScoTest {
     private val clock = ManualScheduler()
-    private var routed = false
-    private var pinWorks = true
-    private var pins = 0
+    private val sco = ScoRig(clock)
+    private val link = sco.link
     private var answerWarmLink = true
     private val focus = mutableListOf<String>()
     private val pads = mutableListOf<Int>() // each track's, as it opened
     private var queued = 0 // what the mix holds
     private val transmit = Any()
-
-    private val link =
-        ScoLink(
-            scheduler = clock,
-            pin = {
-                pins++
-                pinWorks
-            },
-            pinned = { routed },
-            unpin = {},
-            watch = { {} },
-        )
 
     private val sink: TrackSink =
         TrackSink(
@@ -80,8 +68,7 @@ class TrackSinkScoTest {
 
     private fun transmitHoldsSco() {
         link.acquire(transmit)
-        routed = true
-        clock.advance(READINESS_MS)
+        sco.comeUp()
         assertEquals(ScoLink.State.CONNECTED, link.state)
     }
 
@@ -105,11 +92,11 @@ class TrackSinkScoTest {
     @Test
     fun `a burst on a link whose route the platform dropped waits until it is routed again`() {
         transmitHoldsSco()
-        routed = false // the platform cleared the selection; its report has not come yet
+        sco.routed = false // the platform cleared the selection; its report has not come yet
         frames(5)
         assertEquals(TrackSink.State.PENDING_SCO, sink.state, "never played to the earpiece")
         assertEquals(ScoLink.State.CONNECTING, link.state)
-        routed = true
+        sco.routed = true
         frames(2) // the next readiness check
         assertEquals(TrackSink.State.ACTIVE, sink.state)
         assertEquals(7 * FRAME_SAMPLES, queued, "the mix kept every frame for it")
@@ -122,7 +109,7 @@ class TrackSinkScoTest {
         transmitHoldsSco()
         frames(5)
         assertEquals(TrackSink.State.ACTIVE, sink.state)
-        routed = false
+        sco.routed = false
         link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) // SCO audio lost at range
         repeat((SCO_ACQUIRE_MS / FRAME_MS).toInt()) { frames(1) }
         assertEquals(TrackSink.State.FAILED, sink.state)
@@ -148,15 +135,11 @@ class TrackSinkScoTest {
 
     @Test
     fun `SCO that cannot be selected costs one attempt per burst`() {
-        pinWorks = false
+        sco.pinWorks = false
         frames(50)
-        assertEquals(1, pins, "one second of frames, one SCO attempt")
+        assertEquals(1, sco.pins, "one second of frames, one SCO attempt")
         assertEquals(listOf("focus", "unfocus"), focus)
         assertEquals(TrackSink.State.FAILED, sink.state)
         assertEquals(0, link.holdersCount())
-    }
-
-    private companion object {
-        const val READINESS_MS = 50L
     }
 }
