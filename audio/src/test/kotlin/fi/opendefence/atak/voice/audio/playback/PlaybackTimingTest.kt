@@ -81,7 +81,7 @@ class PlaybackTimingTest {
                 "rx.mix warm=0 cushion=$CUSHION_START_MS", // speaker 6, in the same pull
                 "rx.play last=0",
                 "rx.dec",
-                "rx.mix warm=1 cushion=${CUSHION_START_MS - CUSHION_DOWN_MS}", // speaker 5's next burst, on the open track
+                "rx.mix warm=1 cushion=$CUSHION_START_MS", // speaker 5's next burst, on the open track; no delay counted yet
                 "rx.play last=0",
                 "rx.dec",
                 "rx.dry", // its burst's audio came after it had run dry: it plays on, with no new start
@@ -107,7 +107,7 @@ class PlaybackTimingTest {
         rig.burst(3)
         rig.run(200) // after the window: a new track again
         assertEquals(
-            listOf(0, 1, 1, 0).mapIndexed { i, warm -> "rx.mix warm=$warm cushion=${CUSHION_START_MS - i * CUSHION_DOWN_MS}" },
+            listOf(0, 1, 1, 0).map { warm -> "rx.mix warm=$warm cushion=$CUSHION_START_MS" }, // too few frames to learn
             timings().filter { it.startsWith("rx.mix") },
         )
     }
@@ -117,10 +117,10 @@ class PlaybackTimingTest {
         Timing.on = true
         val scheduler = ManualScheduler()
         val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { true }, {})
-        repeat(3) { playback.play(1, voice(1), false) }
+        repeat(4) { playback.play(1, voice(1), false) }
         scheduler.runUntilIdle()
-        playback.pull(ShortArray(PULL_SAMPLES)) // it plays, 50 ms left
-        repeat(9) { playback.play(1, voice(1), false) } // 50 + 160 ms: past 60 + 140 at the 8th
+        playback.pull(ShortArray(PULL_SAMPLES)) // it plays, 70 ms left
+        repeat(7) { playback.play(1, voice(1), false) } // 70 + 140 ms: past 60 + 140 at the 7th
         scheduler.runUntilIdle()
         assertEquals(listOf("rx.trim ms=150"), timings().filter { it.startsWith("rx.trim") }, "210 ms down to 60")
     }

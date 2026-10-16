@@ -6,6 +6,7 @@ import fi.opendefence.atak.voice.audio.WarnLimiter
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.OpusDecoder
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.codec.opusSamples
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,14 +36,20 @@ private const val QUEUE_START_SAMPLES = 8 * FRAME_SAMPLES
  */
 internal const val DECODE_FAILURES_MAX = 3
 
-/** The jitter cushion a link starts with, in ms, and its bounds. */
+/** D43: the jitter cushion a link starts with, in ms, and its bounds. */
 internal const val CUSHION_START_MS = 60
 internal const val CUSHION_MIN_MS = 20
-internal const val CUSHION_MAX_MS = 150
+internal const val CUSHION_MAX_MS = 60
 
-/** The cushion rises this much at each dry run mid-burst, and falls [CUSHION_DOWN_MS] after a burst without one. */
-internal const val CUSHION_UP_MS = 10
-internal const val CUSHION_DOWN_MS = 2
+/** The cushion is the 99th percentile of the last this many frames' delays: at most 1 % come too late for it. */
+internal const val DELAYS_KEPT = 1_000
+
+/** It is learned once this many frames counted, the fewest whose 1 % is a frame. */
+internal const val DELAYS_MIN = 100
+
+/** Frames within [SETTLE_MS] of the link's first packet after [LINK_QUIET_MS] without one count in no delay. */
+internal const val LINK_QUIET_MS = 1_000L
+internal const val SETTLE_MS = 400L
 
 private const val SAMPLES_PER_MS = SAMPLE_RATE_HZ / 1000
 
@@ -73,17 +80,19 @@ internal const val TRIM_FADE_SAMPLES = 5 * SAMPLES_PER_MS
  * same time, Guard and the joined net among them, are summed sample by sample. A tone plays at once over the voice,
  * and is done once the write that carried its last sample returned ([toneWritten]).
  *
- * The jitter cushion, after Mumble's per-user start level but one per link (every speaker comes over the one TCP
- * link), is kept for the service's life: it starts at [CUSHION_START_MS], rises [CUSHION_UP_MS] each time a playing
- * speaker runs dry mid-burst, falls [CUSHION_DOWN_MS] after each burst that played out without, and stays within
- * [CUSHION_MIN_MS]-[CUSHION_MAX_MS]. A speaker starts once it holds the cushion's worth of audio, or the cushion's time
- * after its burst's first audio came, whichever is first. One that runs dry mid-burst plays silence and resumes as soon
- * as its audio comes, with no new wait; the dry run counts then, so a terminator that comes behind the last audio is
- * none. A terminator ends its burst also when its packet's decode puts out nothing or fails. A packet [TRACK_IDLE_MS]
- * after the speaker's previous one begins a new burst, as one whose terminator was lost would otherwise run on; the
- * burst begins with the first audio from then on, as that packet's decode may put out none, and that is when the burst
- * before it counts as played out. What a speaker's decoder still holds at its burst's terminator plays as that burst's
- * last audio; at a stale gap it belongs to the burst before the gap, and is dropped.
+ * The jitter cushion, one per link (every speaker comes over the one TCP link) and kept for the service's life, is
+ * learned as each burst begins (D43): the 99th percentile of the last [DELAYS_KEPT] frames' delays, within
+ * [CUSHION_MIN_MS]-[CUSHION_MAX_MS], so at most 1 % of frames come later than the cushion; [CUSHION_START_MS] until
+ * [DELAYS_MIN] frames counted. A frame's delay is its arrival less its place in the burst, the packets before it by
+ * their TOC bytes ([opusSamples]), against the burst's frame that came soonest for its place. Frames within
+ * [SETTLE_MS] of the link's first packet after [LINK_QUIET_MS] without one count in none, as a radio waking up holds
+ * them. A speaker starts once it holds its level, the cushion and one frame, or once the cushion's time passed since its
+ * burst's first audio came, whichever is first. One that runs dry mid-burst plays silence and resumes as soon as its
+ * audio comes, with no new wait. A terminator ends its burst also when its packet's decode puts out nothing or fails. A
+ * packet [TRACK_IDLE_MS] after the speaker's previous one begins a new burst, as one whose terminator was lost would
+ * otherwise run on; the burst begins with the first audio from then on, as that packet's decode may put out none. What
+ * a speaker's decoder still holds at its burst's terminator plays as that burst's last audio; at a stale gap it belongs
+ * to the burst before the gap, and is dropped.
  *
  * D13's trim is the backstop that catches a speaker up after a stall: one that plays and holds more than the cushion
  * and [TRIM_ABOVE_MS] drops its oldest audio down to the cushion, cross-fading the cut over [TRIM_FADE_SAMPLES]. Audio
@@ -114,6 +123,11 @@ internal class AudioPlayback(
     private val failures = HashMap<Int, ArrayDeque<Long>>() // per session, outliving its Speaker
     private val decoderWarning = WarnLimiter(now)
     private var cancelExpiry: (() -> Unit)? = null
+    private val delays = IntArray(DELAYS_KEPT) // the frames' delays in ms, a ring written at [delayAt]
+    private var delayCount = 0
+    private var delayAt = 0
+    private var heardAt = Long.MIN_VALUE / 2 // the link's last packet
+    private var settleUntil = 0L // frames before it count in no delay
 
     // Under [lock], shared with the writer: every speaker's queue and play state, the speakers mixed, the tone, the
     // link's cushion in ms.
@@ -209,9 +223,10 @@ internal class AudioPlayback(
         val t = now()
         synchronized(lock) {
             startCushion = cushionMs
+            val level = level()
             for (i in 0 until mixing.size) {
                 val s = mixing[i]
-                if (!s.playing && s.queued > 0 && (s.queued >= cushionMs * SAMPLES_PER_MS || t - s.firstAt >= cushionMs)) {
+                if (!s.playing && s.queued > 0 && (s.queued >= level || t - s.firstAt >= cushionMs)) {
                     s.playing = true
                     startedWarm[started++] = !s.cold
                 }
@@ -224,7 +239,6 @@ internal class AudioPlayback(
                 if (s.queued == 0 && s.over) {
                     s.playing = false // its burst played out
                     burstEnded = true
-                    if (!s.ranDry) cushionMs = maxOf(cushionMs - CUSHION_DOWN_MS, CUSHION_MIN_MS)
                 } else {
                     busy = true
                     if (n < PULL_SAMPLES) s.dry = true
@@ -308,6 +322,8 @@ internal class AudioPlayback(
 
     private fun receive(p: Request.Packet): Boolean {
         val t = now()
+        if (t - heardAt >= LINK_QUIET_MS) settleUntil = t + SETTLE_MS
+        heardAt = t
         muted[p.session]?.let { until ->
             if (t < until) return false
             muted.remove(p.session)
@@ -346,6 +362,8 @@ internal class AudioPlayback(
                 return false
             }
         Timing.event("rx.dec dur=%d", System.nanoTime() - decoding)
+        if (speaker.over || speaker.stale) begin(speaker)
+        note(speaker, opusSamples(p.opus), t)
         return queue(speaker, pcm, p.last, t)
     }
 
@@ -374,6 +392,34 @@ internal class AudioPlayback(
         return true
     }
 
+    /** A burst begins: its frames' delays count from its own, and the cushion is learned from the frames before. */
+    private fun begin(s: Speaker) {
+        s.place = 0
+        s.base = Long.MAX_VALUE
+        if (delayCount < DELAYS_MIN) return
+        val sorted = delays.copyOf(delayCount).apply { sort() }
+        val ms = sorted[(delayCount * 99 + 99) / 100 - 1].coerceIn(CUSHION_MIN_MS, CUSHION_MAX_MS)
+        synchronized(lock) { cushionMs = ms }
+    }
+
+    /** A packet of [n] samples of [s]'s burst came at [t]: its delay counts, unless the link is settling (see the class). */
+    private fun note(
+        s: Speaker,
+        n: Int,
+        t: Long,
+    ) {
+        val x = t - s.place / SAMPLES_PER_MS
+        s.base = minOf(s.base, x)
+        s.place += n
+        if (t < settleUntil) return
+        delays[delayAt] = minOf(x - s.base, CUSHION_MAX_MS + 1L).toInt()
+        delayAt = (delayAt + 1) % DELAYS_KEPT
+        if (delayCount < DELAYS_KEPT) delayCount++
+    }
+
+    /** Under [lock]: what a speaker holds when it plays in step, the cushion and one frame, in samples. */
+    private fun level() = cushionMs * SAMPLES_PER_MS + FRAME_SAMPLES
+
     /** Under [lock]: D13's trim of [s] (see the class); returns the samples it dropped. */
     private fun trim(s: Speaker): Int {
         val keep = cushionMs * SAMPLES_PER_MS
@@ -385,9 +431,7 @@ internal class AudioPlayback(
 
     /**
      * Under [lock]: [pcm] joins [s]'s queue, [open] when a track played as it came. It begins a new burst after a
-     * terminator or a stale gap, and otherwise ends a dry run, which grows the cushion. True when it ended one. A new
-     * burst first counts the last one, which played, if the writer has not: that one lost its terminator, its
-     * terminator came after the writer's last pull, or its audio still plays.
+     * terminator or a stale gap, and otherwise ends a dry run. True when it ended one.
      */
     private fun add(
         s: Speaker,
@@ -398,16 +442,12 @@ internal class AudioPlayback(
     ): Boolean {
         var resumed = false
         if (s.over || s.stale) {
-            if (s.playing && !s.ranDry) cushionMs = maxOf(cushionMs - CUSHION_DOWN_MS, CUSHION_MIN_MS)
             s.over = false
             s.stale = false
             s.dry = false
-            s.ranDry = false
             if (s.queued == 0) s.playing = false // a new start wait, unless the last burst's audio still plays
         } else if (s.dry) {
             s.dry = false
-            s.ranDry = true
-            cushionMs = minOf(cushionMs + CUSHION_UP_MS, CUSHION_MAX_MS)
             resumed = true
         }
         if (s.queued == 0) {
@@ -510,15 +550,17 @@ internal class AudioPlayback(
     }
 
     /**
-     * One speaker: its decoder (none after a failure, until its next packet) and whether a stale gap began a burst
-     * that has had no audio yet, the playback thread's, and under [lock] the audio the writer has not taken, a ring of
-     * [ring] from [head], and how it plays.
+     * One speaker: its decoder (none after a failure, until its next packet), whether a stale gap began a burst that
+     * has had no audio yet, and its burst's place and soonest frame, the playback thread's; and under [lock] the audio
+     * the writer has not taken, a ring of [ring] from [head], and how it plays.
      */
     private class Speaker(
         var lastUsed: Long,
     ) {
         var decoder: OpusDecoder? = null
         var stale = false
+        var place = 0L // where the burst's next packet starts, by the packets' TOC bytes, in samples
+        var base = 0L // the soonest any of the burst's frames came: its arrival less its place, in ms
         var ring = ShortArray(QUEUE_START_SAMPLES)
         private var head = 0
         var queued = 0
@@ -528,7 +570,6 @@ internal class AudioPlayback(
         var firstAt = 0L // when the audio it starts with came
         var over = true // its burst's last packet came
         var dry = false // it ran dry while playing, before its burst was over
-        var ranDry = false // its burst ran dry and went on
 
         fun fits(n: Int) = queued + n <= ring.size || ring.size == SPEAKER_BACKLOG_SAMPLES
 

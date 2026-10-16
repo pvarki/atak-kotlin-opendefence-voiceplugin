@@ -45,7 +45,8 @@ class PlaybackPathTest {
         rig.run(3_000 + WARM_WINDOW_MS)
         assertEquals(50 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(listOf(0), rig.pads)
-        assertTrue(rig.track.leadIn < PREROLL_SAMPLES, "${rig.track.leadIn} samples of silence ahead of the voice")
+        val wait = OUT_START_FRAMES + CUSHION_START_MS * FRAME_SAMPLES / FRAME_MS // the writer's buffer and the cushion
+        assertTrue(rig.track.leadIn <= wait, "${rig.track.leadIn} samples of silence ahead of the voice")
         assertEquals(0, rig.track.allUnderruns)
         assertEquals(listOf("focus", "open", "unfocus", "close"), rig.events)
     }
@@ -391,8 +392,8 @@ class PlaybackPathTest {
      * The SM-A356B reply run, rounds 1 and 2: a 2 s screen press, whose end pre-warms the track on the playback thread;
      * 0.8 s after the release the same speaker's 75 packets, 20 ms apart, and no terminator (the probe sends none); the
      * next press 13.4 s after the one before. In round 2 the reply's first decode put out nothing, so its second
-     * packet's audio was taken for the end of a dry run: rx.dry at once on the playback thread, no start (rx.mix) from
-     * the writer, and the cushion up. Round 1, clean, counts once round 2's first audio comes.
+     * packet's audio was once taken for the end of a dry run: rx.dry at once on the playback thread, and no start
+     * (rx.mix) from the writer. Round 1 counts too few frames for the cushion to be learned.
      */
     @Test
     fun `a reply after a burst that lost its terminator starts, though its first packet decodes to nothing`() {
@@ -402,10 +403,8 @@ class PlaybackPathTest {
             rig.holdNext = true
             rig.burst(75, terminator = false)
         }
-        val clean = CUSHION_START_MS - CUSHION_DOWN_MS
-        assertEquals(listOf(CUSHION_START_MS, clean).map { "rx.mix warm=1 cushion=$it" }, starts())
+        assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
         assertEquals(0, dryRuns())
-        assertEquals(clean, rig.playback.cushion)
         assertEquals(150 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(List(2) { listOf("open", "focus", "unfocus", "close") }.flatten(), rig.events)
     }
@@ -421,10 +420,8 @@ class PlaybackPathTest {
             rig.holdNext = true
             rig.burst(75, terminator = false)
         }
-        val clean = CUSHION_START_MS - CUSHION_DOWN_MS // round 1 played out without a dry run
-        assertEquals(listOf(CUSHION_START_MS, clean).map { "rx.mix warm=1 cushion=$it" }, starts())
+        assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
         assertEquals(0, dryRuns())
-        assertEquals(clean, rig.playback.cushion)
     }
 
     @Test
@@ -438,7 +435,6 @@ class PlaybackPathTest {
         }
         assertEquals(List(2) { "rx.mix warm=1 cushion=$CUSHION_START_MS" }, starts())
         assertEquals(0, dryRuns())
-        assertEquals(CUSHION_START_MS, rig.playback.cushion)
     }
 
     @Test
@@ -451,10 +447,11 @@ class PlaybackPathTest {
                 rig.burst(75, level = 2, session = 2, startMs = 10, terminator = false)
             }
         }
-        val clean = CUSHION_START_MS - 2 * CUSHION_DOWN_MS // both round 1 bursts, as round 2 begins
-        assertEquals(listOf(CUSHION_START_MS, CUSHION_START_MS, clean, clean).map { "rx.mix warm=1 cushion=$it" }, starts())
+        // Round 1's two bursts count enough steady frames for round 2's to learn the cushion.
+        val cushions = listOf(CUSHION_START_MS, CUSHION_START_MS, CUSHION_MIN_MS, CUSHION_MIN_MS)
+        assertEquals(cushions.map { "rx.mix warm=1 cushion=$it" }, starts())
         assertEquals(0, dryRuns())
-        assertEquals(clean, rig.playback.cushion)
+        assertEquals(CUSHION_MIN_MS, rig.playback.cushion)
     }
 
     @Test
@@ -471,10 +468,10 @@ class PlaybackPathTest {
             rig.burst(if (ahead) 74 else 75, startMs = if (ahead) FRAME_MS.toLong() else 1, terminator = false)
             rig.run(REST_MS)
         }
-        val cushions = List(3) { CUSHION_START_MS - it * CUSHION_DOWN_MS } // each reply counts the clean one before it
+        val cushions = listOf(CUSHION_START_MS, CUSHION_START_MS, CUSHION_MIN_MS) // learned once two replies counted
         assertEquals(cushions.map { "rx.mix warm=1 cushion=$it" }, starts())
         assertEquals(0, dryRuns())
-        assertEquals(cushions.last(), rig.playback.cushion)
+        assertEquals(CUSHION_MIN_MS, rig.playback.cushion)
         assertEquals(225 * FRAME_SAMPLES, rig.track.voice)
         assertEquals(3, rig.track.opens)
     }
