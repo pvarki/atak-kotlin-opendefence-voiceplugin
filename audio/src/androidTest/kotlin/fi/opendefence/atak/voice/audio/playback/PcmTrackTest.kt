@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.playback
 
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
@@ -37,6 +39,30 @@ class PcmTrackTest {
             assertEquals(AudioAttributes.USAGE_VOICE_COMMUNICATION, attributes.usage)
         } finally {
             pcm.close()
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.TIRAMISU) // AudioTrack.getAudioAttributes
+    fun onTheSpeakerTheFastTrackPlaysGameUsageAtLowLatencyAndNoAppMayCaptureIt() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val audio = context.getSystemService(AudioManager::class.java)
+        val speaker = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).first { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        val onSpeaker = PcmTrack(captureSession = { 0 }, preferred = { speaker })
+        try {
+            assertNotNull(onSpeaker.open(overSco = false))
+            val t = checkNotNull(onSpeaker.track)
+            assertTrue(onSpeaker.fast)
+            assertEquals(AudioAttributes.ALLOW_CAPTURE_BY_NONE, t.audioAttributes.allowedCapturePolicy)
+            assertEquals(AudioAttributes.USAGE_GAME, t.audioAttributes.usage)
+            if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_AUDIO_LOW_LATENCY)) {
+                assertEquals(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY, t.performanceMode)
+            }
+            onSpeaker.open(overSco = true)
+            assertFalse("over SCO it is the call track", onSpeaker.fast)
+            assertEquals(AudioAttributes.USAGE_VOICE_COMMUNICATION, checkNotNull(onSpeaker.track).audioAttributes.usage)
+        } finally {
+            onSpeaker.close()
         }
     }
 

@@ -12,6 +12,8 @@ class FakeAudio {
     var mode = AudioManager.MODE_NORMAL
     var otherAppMode = AudioManager.MODE_NORMAL
     var volume = MIN_VOLUME // AOSP's minimum index for STREAM_VOICE_CALL
+    var stream = AudioManager.STREAM_VOICE_CALL // the stream voice plays on
+    val setOn = mutableListOf<Int>() // the stream of each volume set
     var speaker = false
     var grant = true
     val speakerCalls = mutableListOf<Boolean>()
@@ -39,10 +41,14 @@ class FakeAudio {
                 if (it) modeAtSpeaker = mode
                 speaker = it
             },
+            voiceStream = { stream },
             voiceVolume = { volume },
             minVoiceVolume = { MIN_VOLUME },
             maxVoiceVolume = { 10 },
-            setVoiceVolume = { volume = it },
+            setVoiceVolume = { on, to ->
+                setOn += on
+                volume = to
+            },
         )
 
     private companion object {

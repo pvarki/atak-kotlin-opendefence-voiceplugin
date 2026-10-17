@@ -397,9 +397,19 @@ internal class TrackSink(
 }
 
 /**
- * The playback AudioTrack: voice communication and speech, 48 kHz mono 16-bit, with [TRACK_CAPACITY_FRAMES] of
- * capacity, of which the writer keeps only the effective size filled (Playout). It starts once that is full, which
- * the writer's first writes do at once. No app may capture it (ALLOW_CAPTURE_BY_NONE). It joins the live capture's
+ * The playback AudioTrack: speech, 48 kHz mono 16-bit, with [TRACK_CAPACITY_FRAMES] of capacity, of which the writer
+ * keeps only the effective size filled (Playout). It starts once that is full, which the writer's first writes do at
+ * once. No app may capture it (ALLOW_CAPTURE_BY_NONE).
+ *
+ * On the speaker and wired routes, USB included, it is the fast track (D42): game usage at low latency, the one usage
+ * the platform grants low latency on an SM-A356B, where the call usage's request comes back refused. That moves the
+ * track off the call path, so its level follows the media volume, not the call volume, and the call path's echo
+ * canceller no longer has it: the mix mutes while transmitting there (half-duplex, AudioPlayback). On an SM-A356B's
+ * speaker it played ~45 ms sooner in a conversation and ~35 ms later at a cold start (VOICE-250MS-PLAN). Over SCO, on
+ * the earpiece and with no route it is the call track: voice-communication usage at the call volume. [fast] tells
+ * which one is open.
+ *
+ * It joins the live capture's
  * audio session ([captureSession]), so the echo canceller has the downlink to subtract from the microphone, and has
  * one of its own while none runs (0 asks the platform for a new one). On an SM-A356B, playback outside the capture's
  * session leaked into the uplink at about -25 to -35 dB through a whole full-duplex run; inside it the canceller
@@ -424,21 +434,30 @@ internal class PcmTrack(
     internal var ready: AudioTrack? = null
         private set
 
-    /** Builds a track without SCO and leaves it stopped, so that [open] only has to start it. */
+    /** Whether the open track is the fast one; read on the writer's thread. */
+    @Volatile
+    internal var fast = false
+        private set
+
+    private var readyFast = false // the kind of track [ready] is
+
+    /** Builds a track without SCO, for the route then, and leaves it stopped, so that [open] only has to start it. */
     fun prepare() {
         ready?.release()
-        ready = build(overSco = false)
+        readyFast = isFast(preferred()?.type)
+        ready = build(overSco = false, readyFast)
     }
 
     /**
-     * A track, playing: the one [prepare] built unless this one is over SCO, or a new one; null when none opens. Over
-     * SCO it has no explicit device: ScoLink's pin routes it.
+     * A track, playing: the one [prepare] built unless this one is over SCO or the route now wants the other kind, or a
+     * new one; null when none opens. Over SCO it has no explicit device: ScoLink's pin routes it.
      */
     fun open(overSco: Boolean): OutTrack? {
-        val built = ready.takeUnless { overSco }
+        val wantFast = !overSco && isFast(preferred()?.type)
+        val built = ready.takeUnless { overSco || readyFast != wantFast }
         if (built != null) ready = null
         close()
-        val t = built?.apply { preferredDevice = preferred() } ?: build(overSco) ?: return null
+        val t = built?.apply { preferredDevice = preferred() } ?: build(overSco, wantFast) ?: return null
         try {
             t.play()
         } catch (e: IllegalStateException) {
@@ -447,6 +466,7 @@ internal class PcmTrack(
             return null
         }
         track = t
+        fast = wantFast
         if (Timing.on) {
             Timing.event(
                 "rx.track perf=%d cap=%d size=%d dev=%d",
@@ -463,13 +483,17 @@ internal class PcmTrack(
     fun close() {
         ready?.release()
         ready = null
+        fast = false
         val t = track ?: return
         track = null
         if (Timing.on) Timing.event("rx.close underruns=%d", t.underrunCount.toLong())
         t.release() // stops it first
     }
 
-    private fun build(overSco: Boolean): AudioTrack? {
+    private fun build(
+        overSco: Boolean,
+        fast: Boolean,
+    ): AudioTrack? {
         val bytes =
             AudioTrack
                 .getMinBufferSize(SAMPLE_RATE_HZ, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -481,7 +505,7 @@ internal class PcmTrack(
                     .setAudioAttributes(
                         AudioAttributes
                             .Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setUsage(if (fast) AudioAttributes.USAGE_GAME else AudioAttributes.USAGE_VOICE_COMMUNICATION)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
                             .build(),
@@ -494,6 +518,7 @@ internal class PcmTrack(
                             .build(),
                     ).setBufferSizeInBytes(bytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setPerformanceMode(if (fast) AudioTrack.PERFORMANCE_MODE_LOW_LATENCY else AudioTrack.PERFORMANCE_MODE_NONE)
                     .setSessionId(captureSession())
                     .build()
             } catch (e: UnsupportedOperationException) {
@@ -574,3 +599,16 @@ internal fun unplayedMs(
     written: Long,
     head: Int,
 ): Long = ((written.toInt() - head).coerceAtLeast(0) * 1000L + SAMPLE_RATE_HZ - 1) / SAMPLE_RATE_HZ
+
+/** The outputs the fast track plays on: the speaker and wired ones, USB included (D42). */
+private val FAST_ROUTES =
+    setOf(
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+    )
+
+/** Whether playback on an output of [type] (null: none) is the fast track (PcmTrack). */
+internal fun isFast(type: Int?): Boolean = type != null && type in FAST_ROUTES

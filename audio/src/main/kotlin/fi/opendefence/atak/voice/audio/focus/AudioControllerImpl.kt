@@ -13,7 +13,7 @@ import fi.opendefence.atak.voice.audio.after
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 
-/** A voice-call volume at its minimum is raised to this share of its maximum, and no further. */
+/** A volume voice plays at, at its minimum, is raised to this share of its maximum, and no further. */
 private const val VOICE_VOLUME_FLOOR_SHARE = 0.2
 
 /**
@@ -37,10 +37,11 @@ internal class SystemAudio(
     val setMode: (Int) -> Unit,
     val speakerOn: () -> Boolean,
     val setSpeaker: (Boolean) -> Unit,
-    val voiceVolume: () -> Int,
-    val minVoiceVolume: () -> Int,
-    val maxVoiceVolume: () -> Int,
-    val setVoiceVolume: (Int) -> Unit,
+    val voiceStream: () -> Int,
+    val voiceVolume: (stream: Int) -> Int,
+    val minVoiceVolume: (stream: Int) -> Int,
+    val maxVoiceVolume: (stream: Int) -> Int,
+    val setVoiceVolume: (stream: Int, volume: Int) -> Unit,
 )
 
 /**
@@ -50,8 +51,9 @@ internal class SystemAudio(
  * thread, which [scheduler] is.
  *
  * One focus request is held while either direction runs: the first to start asks for it, and it is given back only
- * when both directions have ended, so ending one never takes focus from the other. Either direction raises a voice-call
- * volume at its minimum to [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other volume alone. Engaging sets
+ * when both directions have ended, so ending one never takes focus from the other. Either direction raises the volume
+ * voice plays at, the voice-call stream's or on the fast track the media stream's (PcmTrack), from its minimum to
+ * [VOICE_VOLUME_FLOOR_SHARE] of its maximum, leaving any other volume alone. Engaging sets
  * MODE_IN_COMMUNICATION; around playback it first selects the speaker when [useSpeaker] says the route is the speaker
  * (otherwise a voice-communication stream plays on the earpiece). Selected ahead of the mode, the speaker comes with
  * it; selected after, the call path starts on the earpiece and moves, which on an SM-A356B cost a cold burst about
@@ -101,6 +103,7 @@ internal class AudioControllerImpl(
     private var modeSet = false
     private var savedVolume: Int? = null
     private var raisedVolume: Int? = null
+    private var raisedStream = AudioManager.STREAM_VOICE_CALL
     private var ownsSpeaker = false
     private var restore: ScheduledFuture<*>? = null
     private var cooling = false // both directions ended in order; focus is held until the restore
@@ -221,17 +224,19 @@ internal class AudioControllerImpl(
         raiseVolume()
     }
 
-    /** Saves the volume only when it raises it from the minimum (a muted stream reads below it). */
+    /** Saves the volume only when it raises it from the minimum (a muted stream reads below it), with its stream. */
     private fun raiseVolume() {
         if (savedVolume != null) return
-        val current = system.voiceVolume()
-        val min = system.minVoiceVolume()
-        val max = system.maxVoiceVolume()
+        val stream = system.voiceStream()
+        val current = system.voiceVolume(stream)
+        val min = system.minVoiceVolume(stream)
+        val max = system.maxVoiceVolume(stream)
         val floor = maxOf(min + 1, (max * VOICE_VOLUME_FLOOR_SHARE).toInt()).coerceAtMost(max)
         if (current <= min && floor > current) {
             savedVolume = current
             raisedVolume = floor
-            system.setVoiceVolume(floor)
+            raisedStream = stream
+            system.setVoiceVolume(stream, floor)
         }
     }
 
@@ -248,9 +253,9 @@ internal class AudioControllerImpl(
         // Only our own speaker selection: SCO may have taken the communication device since.
         if (ownsSpeaker && system.speakerOn()) system.setSpeaker(false)
         ownsSpeaker = false
-        // Only while it is still the raised volume: one the user changed since stays.
+        // Only while it is still the raised volume, on the stream raised: one the user changed since stays.
         val saved = savedVolume
-        if (saved != null && system.voiceVolume() == raisedVolume) system.setVoiceVolume(saved)
+        if (saved != null && system.voiceVolume(raisedStream) == raisedVolume) system.setVoiceVolume(raisedStream, saved)
         savedVolume = null
         raisedVolume = null
     }
@@ -270,6 +275,7 @@ internal class AudioControllerImpl(
             onFocusLost: () -> Unit,
             onGiveBack: () -> Unit,
             coolDownMs: () -> Long,
+            voiceStream: () -> Int,
         ): AudioControllerImpl {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             lateinit var controller: AudioControllerImpl
@@ -291,7 +297,6 @@ internal class AudioControllerImpl(
                             .build(),
                     ).setOnAudioFocusChangeListener(listener)
                     .build()
-            val stream = AudioManager.STREAM_VOICE_CALL
             controller =
                 AudioControllerImpl(
                     scheduler = scheduler,
@@ -310,14 +315,15 @@ internal class AudioControllerImpl(
                                     am.clearCommunicationDevice()
                                 }
                             },
-                            voiceVolume = { am.getStreamVolume(stream) },
-                            minVoiceVolume = { am.getStreamMinVolume(stream) },
-                            maxVoiceVolume = { am.getStreamMaxVolume(stream) },
-                            setVoiceVolume = { volume ->
+                            voiceStream = voiceStream,
+                            voiceVolume = { am.getStreamVolume(it) },
+                            minVoiceVolume = { am.getStreamMinVolume(it) },
+                            maxVoiceVolume = { am.getStreamMaxVolume(it) },
+                            setVoiceVolume = { stream, volume ->
                                 try {
                                     am.setStreamVolume(stream, volume, 0)
                                 } catch (e: SecurityException) {
-                                    Log.w(TAG, "voice-call volume not changed (Do Not Disturb)", e)
+                                    Log.w(TAG, "voice volume not changed (Do Not Disturb)", e)
                                 }
                             },
                         ),

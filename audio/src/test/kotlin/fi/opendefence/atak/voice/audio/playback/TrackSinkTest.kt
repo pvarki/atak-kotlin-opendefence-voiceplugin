@@ -595,4 +595,27 @@ class TrackSinkTest {
         assertEquals(1L, unplayedMs(1, 0), "rounded up")
         assertEquals(0L, unplayedMs(1_000, 1_500))
     }
+
+    @Test
+    fun `the fast track plays on the speaker and wired outputs, and the call track elsewhere`() {
+        val fast =
+            listOf(
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+            )
+        val call =
+            listOf(
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_HEARING_AID,
+            )
+        assertTrue(fast.all(::isFast))
+        assertTrue(call.none(::isFast))
+        assertFalse(isFast(null), "no route")
+    }
 }

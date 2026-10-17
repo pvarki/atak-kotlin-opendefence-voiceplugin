@@ -16,7 +16,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <application>
+    <!-- No app may capture what this one plays: the voice tracks say so too (PcmTrack), the fast one included. -->
+    <application android:allowAudioPlaybackCapture="false">
         <!--
             Exported so that ATAK's UID can bind it. ATAK and the plugin have different signers, so no signature
             permission fits: CallerGate checks ATAK's signer at attach and the UID on every call (plan §2.4, J2).

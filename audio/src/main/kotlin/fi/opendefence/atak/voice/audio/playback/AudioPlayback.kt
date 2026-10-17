@@ -102,7 +102,9 @@ private const val COUNTS = 5
  * adds what it decodes, grows a queue outside the lock, and tells the sink there is audio ([demand]). Each [pull] sums
  * [PULL_SAMPLES] from every playing speaker and the tone, clamped, silence where nobody plays. Speakers who talk at the
  * same time, Guard and the joined net among them, are summed sample by sample. A tone plays at once over the voice,
- * and is done once the write that carried its last sample returned ([toneWritten]).
+ * and is done once the write that carried its last sample returned ([toneWritten]). While [halfDuplex] holds
+ * (transmitting on the fast track, which the call path's echo canceller does not see: D42), a pull takes the speakers'
+ * audio as ever and plays none of it; the tone still plays.
  *
  * The jitter buffer (D43) plays each speaker on a schedule. A speaker starts once it holds its level, the link's
  * cushion and one frame, or once the cushion's time passed since its burst's first audio came, whichever is first.
@@ -150,6 +152,7 @@ internal class AudioPlayback(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
     private val trackOpen: () -> Boolean,
     private val demand: () -> Unit,
+    private val halfDuplex: () -> Boolean = { false },
 ) {
     private val pending = AtomicInteger()
     private val requests = ConcurrentLinkedQueue<Request>()
@@ -180,6 +183,7 @@ internal class AudioPlayback(
 
     // The writer's own.
     private val sum = IntArray(PULL_SAMPLES)
+    private val unheard = IntArray(PULL_SAMPLES) // where a muted pull's voice goes
     private val startedWarm = BooleanArray(DECODER_LRU)
     private var started = 0
     private var startCushion = 0 // the cushion the last pull's starts waited for
@@ -272,6 +276,8 @@ internal class AudioPlayback(
         var busy = false // a speaker plays on, or waits to start or resume
         var ask = false
         val t = now()
+        val silent = halfDuplex()
+        if (silent) unheard.fill(0)
         synchronized(lock) {
             startCushion = cushionMs
             val level = level()
@@ -298,7 +304,7 @@ internal class AudioPlayback(
                     s.skip(PULL_SAMPLES, fade = false) // inside a pause: both sides of the join are quiet
                     s.counts[QUIET] += PULL_SAMPLES
                 }
-                val n = s.takeInto(sum)
+                val n = s.takeInto(if (silent) unheard else sum)
                 if (n > 0) flags = flags or PULLED_AUDIBLE
                 if (s.queued == 0 && s.over) {
                     s.playing = false // its burst played out

@@ -42,6 +42,7 @@ class AudioPlaybackTest {
     private var drainFails = false
     private var concealed = 0
     private var concealNothing = false
+    private var halfDuplex = false
     private var preSkip = false
     private var lastInput: ByteArray? = null
     private val out = ShortArray(PULL_SAMPLES)
@@ -94,6 +95,7 @@ class AudioPlaybackTest {
             schedule = scheduler.delayed(),
             trackOpen = { trackOpen },
             demand = { demands++ },
+            halfDuplex = { halfDuplex },
         )
 
     private fun packet(level: Int) = voice(level)
@@ -1059,6 +1061,21 @@ class AudioPlaybackTest {
         packets(CUT_ABOVE_MS / FRAME_MS + 1)
         scheduler.runUntilIdle()
         assertEquals(CUSHION_START_MS * SAMPLE_RATE_HZ / 1000 + FRAME_SAMPLES, playback.queued(), "cut")
+    }
+
+    @Test
+    fun `half-duplex takes the speakers' audio and plays none of it, and a tone still plays`() {
+        packets(4)
+        scheduler.runUntilIdle()
+        assertEquals(1000, pull())
+        halfDuplex = true
+        assertEquals(0, pull(), "taken, not heard")
+        assertEquals(4 * FRAME_SAMPLES - 2 * PULL_SAMPLES, playback.queued(), "its schedule went on")
+        playback.tone(ShortArray(PULL_SAMPLES) { 7 }) { _, _ -> }
+        scheduler.runUntilIdle()
+        assertEquals(7, pull())
+        halfDuplex = false
+        assertEquals(1000, pull())
     }
 
     @Test

@@ -270,6 +270,18 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `on the fast track the volume raised and restored is the media stream's`() {
+        audio.stream = AudioManager.STREAM_MUSIC
+        controller.enterRx()
+        assertEquals(2, audio.volume)
+        audio.stream = AudioManager.STREAM_VOICE_CALL // the route changed meanwhile
+        controller.exitRx()
+        scheduler.advance(WARM_WINDOW_MS)
+        assertEquals(1, audio.volume)
+        assertEquals(listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_MUSIC), audio.setOn, "raised and restored there")
+    }
+
+    @Test
     fun `a volume the user raises after the floor survives the restore`() {
         controller.enterRx()
         assertEquals(2, audio.volume)

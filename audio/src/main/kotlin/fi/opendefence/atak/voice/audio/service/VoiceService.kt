@@ -47,6 +47,7 @@ import fi.opendefence.atak.voice.audio.playback.AudioPlayback
 import fi.opendefence.atak.voice.audio.playback.PcmTrack
 import fi.opendefence.atak.voice.audio.playback.Playout
 import fi.opendefence.atak.voice.audio.playback.TrackSink
+import fi.opendefence.atak.voice.audio.playback.isFast
 import fi.opendefence.atak.voice.audio.route.AudioRouter
 import fi.opendefence.atak.voice.audio.route.BtAudioPolicy
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
@@ -121,6 +122,8 @@ class VoiceService : Service() {
     private lateinit var plant: Plant
     private lateinit var binder: IBinder
 
+    @Volatile private var capturing = false // from a capture's start to its stop; read on the writer's thread
+
     override fun onCreate() {
         super.onCreate()
         initAudit(this)
@@ -177,6 +180,14 @@ class VoiceService : Service() {
                 onFocusLost = { onPlay { sink.onFocusLost() } },
                 onGiveBack = { onPlay { sink.onFocusReturned() } },
                 coolDownMs = { if (needsSco()) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
+                // The fast track plays at the media volume (PcmTrack), the call track at the voice-call one.
+                voiceStream = {
+                    if (scoLink.holdersCount() == 0 && isFast(router.preferredDevice()?.type)) {
+                        AudioManager.STREAM_MUSIC
+                    } else {
+                        AudioManager.STREAM_VOICE_CALL
+                    }
+                },
             )
         capture =
             AudioCapture(
@@ -233,6 +244,7 @@ class VoiceService : Service() {
                 schedule = playSchedule,
                 trackOpen = { sink.playing },
                 demand = { sink.demand() },
+                halfDuplex = { capturing && track.fast }, // off the call path's echo canceller (D42)
             )
         playout =
             Playout(
@@ -249,7 +261,10 @@ class VoiceService : Service() {
                 scheduler = audio,
                 audio = controller,
                 needsSco = needsSco,
-                capture = { burst -> if (burst == null) capture.stop() else capture.start(burst) },
+                capture = { burst ->
+                    capturing = burst != null // ahead of the record's start, so the mix is quiet by its first frame
+                    if (burst == null) capture.stop() else capture.start(burst)
+                },
                 tone = { tone, id ->
                     // On odvoice-out once the write with the tone's last sample returned, or odvoice-play when the
                     // sink dropped it: whether it went into a playing track, and what that track held then.
