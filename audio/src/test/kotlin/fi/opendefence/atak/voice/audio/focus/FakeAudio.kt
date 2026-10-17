@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.focus
 
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 
 /**
@@ -12,8 +13,16 @@ class FakeAudio {
     var mode = AudioManager.MODE_NORMAL
     val modes = mutableListOf<Int>() // every mode set, in order
     var otherAppMode = AudioManager.MODE_NORMAL
-    var volume = MIN_VOLUME // AOSP's minimum index for STREAM_VOICE_CALL
     var stream = AudioManager.STREAM_VOICE_CALL // the stream voice plays on
+    var output: Int? = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER // the output it plays on
+    private val volumes = HashMap<Pair<Int, Int?>, Int>() // as Android keeps them: per stream and output
+
+    /** The current stream's volume on the current output; AOSP's minimum index for STREAM_VOICE_CALL until set. */
+    var volume: Int
+        get() = volumes[stream to output] ?: MIN_VOLUME
+        set(value) {
+            volumes[stream to output] = value
+        }
     val setOn = mutableListOf<Int>() // the stream of each volume set
     var speaker = false
     var grant = true
@@ -46,12 +55,13 @@ class FakeAudio {
                 speaker = it
             },
             voiceStream = { stream },
-            voiceVolume = { volume },
+            output = { output },
+            voiceVolume = { on -> volumes[on to output] ?: MIN_VOLUME },
             minVoiceVolume = { MIN_VOLUME },
             maxVoiceVolume = { 10 },
             setVoiceVolume = { on, to ->
                 setOn += on
-                volume = to
+                volumes[on to output] = to
             },
         )
 

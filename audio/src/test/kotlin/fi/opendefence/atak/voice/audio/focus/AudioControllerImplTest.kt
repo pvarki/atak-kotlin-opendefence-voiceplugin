@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.focus
 
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import kotlin.test.Test
@@ -351,15 +352,145 @@ class AudioControllerImplTest {
     }
 
     @Test
-    fun `on the fast track the volume raised and restored is the media stream's`() {
+    fun `on the fast track the volume raised and restored is the media stream's, and a stream voice moves to gets its own`() {
         audio.stream = AudioManager.STREAM_MUSIC
         controller.enterRx()
         assertEquals(2, audio.volume)
-        audio.stream = AudioManager.STREAM_VOICE_CALL // the route changed meanwhile
+        audio.stream = AudioManager.STREAM_VOICE_CALL // the route changed meanwhile: the call track now
+        controller.exitRx()
+        assertEquals(2, audio.volume, "the call stream's floor too")
+        scheduler.advance(WARM_WINDOW_MS)
+        assertEquals(1, audio.volume)
+        audio.stream = AudioManager.STREAM_MUSIC
+        assertEquals(1, audio.volume)
+        val music = AudioManager.STREAM_MUSIC
+        val call = AudioManager.STREAM_VOICE_CALL
+        assertEquals(listOf(music, call, music, call), audio.setOn, "each raised and restored on its own stream")
+    }
+
+    @Test
+    fun `each output keeps its own floor, and a raise goes back only while its output is current`() {
+        audio.stream = AudioManager.STREAM_MUSIC // the fast track, on the speaker
+        assertTrue(controller.enterTx())
+        assertEquals(2, audio.volume)
+        controller.exitTx()
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET // plugged in during the cool-down, at its own minimum
+        controller.onOutput(audio.output)
+        assertTrue(controller.enterTx()) // the next press
+        assertEquals(2, audio.volume, "the headset's own floor")
+        controller.exitTx()
+        scheduler.advance(WARM_WINDOW_MS) // given back on the headset
+        assertEquals(1, audio.volume, "the headset's put back")
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        assertEquals(2, audio.volume, "the speaker's waits: only the current output's volume can be set")
+        controller.onOutput(audio.output)
+        assertEquals(1, audio.volume, "put back once current, outside a conversation")
+    }
+
+    @Test
+    fun `a raise is never written onto another output, nor put back during a conversation`() {
+        audio.stream = AudioManager.STREAM_MUSIC
+        assertTrue(controller.enterRx()) // raised on the speaker
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET
+        audio.volume = 2 // the headset's, set by the user, the floor's value by chance
+        controller.onOutput(audio.output)
+        controller.exitRx()
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER // back during the cool-down
+        controller.onOutput(audio.output)
+        assertEquals(2, audio.volume, "a conversation still holds it")
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET
+        scheduler.advance(WARM_WINDOW_MS) // given back on the headset
+        assertEquals(2, audio.volume, "the speaker's saved volume never lands on the headset")
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        controller.onOutput(audio.output)
+        assertEquals(1, audio.volume)
+    }
+
+    @Test
+    fun `every conversation from the minimum gets the floor, after a give-back or a put-back on a route change`() {
+        controller.enterRx()
         controller.exitRx()
         scheduler.advance(WARM_WINDOW_MS)
         assertEquals(1, audio.volume)
-        assertEquals(listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_MUSIC), audio.setOn, "raised and restored there")
+        controller.enterRx()
+        assertEquals(2, audio.volume, "raised again after the give-back")
+        controller.exitRx()
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET
+        audio.volume = 3
+        scheduler.advance(WARM_WINDOW_MS) // given back on the headset: the speaker's waits
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        controller.onOutput(audio.output)
+        assertEquals(1, audio.volume)
+        controller.enterRx()
+        assertEquals(2, audio.volume, "raised again after the put-back")
+    }
+
+    @Test
+    fun `a raise the user changed is forgotten at the give-back, so a later minimum is raised again`() {
+        controller.enterRx()
+        audio.volume = 5
+        controller.exitRx()
+        scheduler.advance(WARM_WINDOW_MS)
+        audio.volume = 1 // turned down to the minimum later
+        controller.enterRx()
+        assertEquals(2, audio.volume)
+    }
+
+    @Test
+    fun `a route change outside a conversation puts back only the raises on the output it makes current`() {
+        audio.stream = AudioManager.STREAM_MUSIC
+        controller.enterRx() // raised on the speaker
+        controller.exitRx()
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET
+        audio.volume = 3 // the headset's own
+        scheduler.advance(WARM_WINDOW_MS) // given back on the headset: the speaker's waits
+        audio.volume = 2 // set by the user to the floor's value
+        controller.onOutput(AudioDeviceInfo.TYPE_WIRED_HEADSET) // another device came or went; the headset stays current
+        assertEquals(2, audio.volume, "the speaker's saved volume never lands on the headset")
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        controller.onOutput(audio.output)
+        assertEquals(1, audio.volume, "kept, and put back once its output is current")
+    }
+
+    @Test
+    fun `an output voice moves to in a conversation gets the floor at the next engage, and a raise waits it out`() {
+        audio.stream = AudioManager.STREAM_MUSIC
+        controller.enterRx() // raised on the speaker
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET // plugged in mid-burst, at its own minimum
+        controller.onOutput(audio.output)
+        assertEquals(1, audio.volume, "the playing track still holds the volume on the speaker")
+        controller.exitRx() // the burst's end engages, the track on the headset now
+        assertEquals(2, audio.volume, "the headset's own floor")
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER // unplugged again in the cool-down
+        controller.onOutput(audio.output)
+        assertEquals(2, audio.volume, "the speaker's raise waits out the conversation")
+        scheduler.advance(WARM_WINDOW_MS)
+        assertEquals(1, audio.volume, "given back on the speaker")
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET
+        controller.onOutput(audio.output)
+        assertEquals(1, audio.volume, "and the headset's once current")
+    }
+
+    @Test
+    fun `Bluetooth SCO gets no floor, so nothing lands on a device SCO is not on yet`() {
+        audio.output = AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        assertTrue(controller.enterTx())
+        controller.exitTx()
+        scheduler.advance(WARM_WINDOW_MS)
+        assertEquals(emptyList(), audio.setOn, "neither raised nor restored")
+    }
+
+    @Test
+    fun `a teardown outside a conversation puts back a raise on the current output`() {
+        audio.stream = AudioManager.STREAM_MUSIC
+        controller.enterRx() // raised on the speaker
+        controller.exitRx()
+        audio.output = AudioDeviceInfo.TYPE_WIRED_HEADSET
+        audio.volume = 3
+        scheduler.advance(WARM_WINDOW_MS) // given back on the headset: the speaker's waits
+        audio.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER // the route change the stopping router held back
+        controller.returnToIdle()
+        assertEquals(1, audio.volume)
     }
 
     @Test

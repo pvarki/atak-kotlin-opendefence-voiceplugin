@@ -38,6 +38,8 @@ internal class SystemAudio(
     val speakerOn: () -> Boolean,
     val setSpeaker: (Boolean) -> Unit,
     val voiceStream: () -> Int,
+    /** The type of the output voice plays on now, null for none; a volume is the current output's. */
+    val output: () -> Int?,
     val voiceVolume: (stream: Int) -> Int,
     val minVoiceVolume: (stream: Int) -> Int,
     val maxVoiceVolume: (stream: Int) -> Int,
@@ -73,7 +75,14 @@ internal class SystemAudio(
  *
  * After an orderly end focus, the mode and the volume are kept for [coolDownMs] and then given back together,
  * so a quick reply finds everything warm and paused media never resumes into the voice-call route in between. The
- * restore puts the volume back only while it is still the raised one: a volume the user changed is left alone. The
+ * restore puts the volume back only while it is still the raised one: a volume the user changed is left alone.
+ * Android keeps a volume per output and sets only the current one's, so the floor is raised per stream and output,
+ * and each raise is put back while its output is current: at the give-back, or later, once its output is current again
+ * outside a conversation ([onOutput]); never onto another output (D53, VOICE-250MS-PLAN). An output voice moves to in a
+ * conversation gets its floor at the next engage, once the track plays there: until then the playing track holds the
+ * stream's volume on the output it was on. A raise still waiting when this service ends stays: no app can reach an output that
+ * is not current. Bluetooth SCO gets no floor: the call stream's volume is the headset's only once SCO audio runs,
+ * after the raise would come, and the call stream never mutes. The
  * mode is restored with MODE_NORMAL, never a saved value: from Android 12 the mode is a request per process, and
  * getMode() returns the mode owner's, which may be another app's, so setting a saved value back could leave this
  * process in communication mode.
@@ -108,9 +117,7 @@ internal class AudioControllerImpl(
         private set
 
     private var modeSet = false
-    private var savedVolume: Int? = null
-    private var raisedVolume: Int? = null
-    private var raisedStream = AudioManager.STREAM_VOICE_CALL
+    private val raises = ArrayList<Raise>(2) // floors raised and not yet put back, at most one per stream and output
     private var ownsSpeaker = false
     private var restore: ScheduledFuture<*>? = null
     private var cooling = false // both directions ended in order; focus is held until the restore
@@ -156,7 +163,7 @@ internal class AudioControllerImpl(
 
     /** Drops everything at once, the cool-down included: unbind, death, teardown. Safe in any state. */
     fun returnToIdle() {
-        if (warm) giveBack()
+        if (warm) giveBack() else restoreVolumes(system.output()) // a route change the stopped router held back
     }
 
     /**
@@ -236,20 +243,27 @@ internal class AudioControllerImpl(
         raiseVolume()
     }
 
-    /** Saves the volume only when it raises it from the minimum (a muted stream reads below it), with its stream. */
+    /** Raises the current stream and output's volume only from its minimum (a muted stream reads below it), once. */
     private fun raiseVolume() {
-        if (savedVolume != null) return
         val stream = system.voiceStream()
+        val output = system.output()
+        if (output == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return // see the class comment
+        if (raises.any { it.stream == stream && it.output == output }) return
         val current = system.voiceVolume(stream)
         val min = system.minVoiceVolume(stream)
         val max = system.maxVoiceVolume(stream)
         val floor = maxOf(min + 1, (max * VOICE_VOLUME_FLOOR_SHARE).toInt()).coerceAtMost(max)
         if (current <= min && floor > current) {
-            savedVolume = current
-            raisedVolume = floor
-            raisedStream = stream
+            raises += Raise(stream, output, current, floor)
             system.setVoiceVolume(stream, floor)
         }
+    }
+
+    /** Puts back each raise on [output], the current output, that still reads its floor; one the user changed stays. */
+    private fun restoreVolumes(output: Int?) {
+        val due = raises.filter { it.output == output }
+        raises -= due
+        due.forEach { if (system.voiceVolume(it.stream) == it.floor) system.setVoiceVolume(it.stream, it.saved) }
     }
 
     private fun cancelRestore() {
@@ -265,12 +279,20 @@ internal class AudioControllerImpl(
         // Only our own speaker selection: SCO may have taken the communication device since.
         if (ownsSpeaker && system.speakerOn()) system.setSpeaker(false)
         ownsSpeaker = false
-        // Only while it is still the raised volume, on the stream raised: one the user changed since stays.
-        val saved = savedVolume
-        if (saved != null && system.voiceVolume(raisedStream) == raisedVolume) system.setVoiceVolume(raisedStream, saved)
-        savedVolume = null
-        raisedVolume = null
+        restoreVolumes(system.output()) // a raise on another output waits for it: see onOutput
     }
+
+    /** The output voice plays on is now of [type]: outside a conversation, a raise left there goes back. */
+    fun onOutput(type: Int?) {
+        if (!warm) restoreVolumes(type)
+    }
+
+    private class Raise(
+        val stream: Int,
+        val output: Int?,
+        val saved: Int,
+        val floor: Int,
+    )
 
     companion object {
         /**
@@ -288,6 +310,7 @@ internal class AudioControllerImpl(
             onGiveBack: () -> Unit,
             coolDownMs: () -> Long,
             voiceStream: () -> Int,
+            output: () -> Int?,
             fastRoute: () -> Boolean,
         ): AudioControllerImpl {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
@@ -329,6 +352,7 @@ internal class AudioControllerImpl(
                                 }
                             },
                             voiceStream = voiceStream,
+                            output = output,
                             voiceVolume = { am.getStreamVolume(it) },
                             minVoiceVolume = { am.getStreamMinVolume(it) },
                             maxVoiceVolume = { am.getStreamMaxVolume(it) },

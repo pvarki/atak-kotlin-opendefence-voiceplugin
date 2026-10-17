@@ -160,7 +160,10 @@ class VoiceService : Service() {
                 context = this,
                 audio = audio,
                 txActive = { tx.state != TxController.State.IDLE },
-                onRoute = { device -> onPlay { sink.onRoute(device?.type) } },
+                onRoute = { device ->
+                    controller.onOutput(device?.type)
+                    onPlay { sink.onRoute(device?.type) }
+                },
             )
         // The adapter's state, from the policy's receiver, for the PTT scanner and reader: Plant exists before
         // policy.start() runs below.
@@ -184,6 +187,7 @@ class VoiceService : Service() {
                 coolDownMs = { if (needsSco()) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
                 // The fast track plays at the media volume (PcmTrack), the call track at the voice-call one.
                 voiceStream = { if (fastRoute()) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL },
+                output = { router.preferredDevice()?.type },
                 fastRoute = fastRoute,
             )
         capture =
