@@ -429,9 +429,11 @@ internal class AudioPlayback(
             muted.remove(p.session)
         }
         if (p.opus.isEmpty()) {
-            // A terminator alone: the speaker's burst is over, with what its decoder still held.
+            // A terminator alone: the speaker's burst is over, with what its decoder still held, unless that came
+            // before a stale gap, as for audio: a press with no audio ends with a terminator alone, seconds later.
             val s = speakers[p.session] ?: return false
-            val tail = s.decoder?.let(::drained) ?: ShortArray(0)
+            val held = s.decoder?.let(::drained) ?: ShortArray(0)
+            val tail = if (t - s.lastUsed >= TRACK_IDLE_MS) ShortArray(0) else held
             return queue(s, tail, true, t)
         }
         val speaker = speakers[p.session] ?: admit(p.session, t)

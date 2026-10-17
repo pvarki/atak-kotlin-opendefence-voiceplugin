@@ -711,6 +711,16 @@ class AudioPlaybackTest {
     }
 
     @Test
+    fun `a terminator alone after a stale gap plays nothing a decoder held from before it`() {
+        holdNext = true
+        packets(1) // the burst's one packet, its audio still in the codec, and the terminator never comes
+        assertEquals(List(20) { 0 }, pullFor(200))
+        scheduler.advance(TRACK_IDLE_MS)
+        playback.play(1, ByteArray(0), true) // a press with no audio ends with a terminator alone
+        assertEquals(emptyList(), pullFor(200).filter { it != 0 }, "nothing of the burst before the gap")
+    }
+
+    @Test
     fun `a drain that fails costs only the audio the decoder held`() {
         drainFails = true
         packets(2)
