@@ -43,6 +43,13 @@ import java.util.concurrent.TimeUnit
  * or after [disconnect]. [powerSaving], read at each dial, pings every [MumbleSession.PING_SAVING_MS] instead of
  * [MumbleSession.PING_MS]: a mobile radio then idles between Pings, at the cost of waking up for a pause's first
  * words.
+ *
+ * Key-up beacons (D41, VOICE-250MS-PLAN): a voice packet with an empty payload that is not a terminator
+ * ([MumbleVoicePacket.buildKeyUp]) says a speaker pressed and their audio is on its way, so a listener can get its
+ * output ready. From [keyUp] until the burst's first frame, [unkey] or [BEACON_MAX_MS], one goes out every [BEACON_MS]
+ * while canSpeak holds, the sequence moved on by that time; a train no audio followed just ends: a key-up is no
+ * audio, so no burst ends, and a terminator would only make listeners drain a stale decoder. Only with [beacons] on.
+ * Incoming, a key-up goes to [onKeyUp], and only from our net or a listener; never to [onVoice] or the talker list.
  */
 class VoiceClient(
     private val dial: () -> Dial,
@@ -56,6 +63,10 @@ class VoiceClient(
     private val network: () -> Boolean = { true },
     /** Keeps the CPU awake for this many ms from now, or lets it sleep at 0; on the core thread. */
     private val awake: (ms: Long) -> Unit = {},
+    /** Whether [keyUp] sends beacons: D41's fleet switch. */
+    private val beacons: Boolean = false,
+    /** The plugin's version, sent with [RELEASE] so the server sees who runs what. */
+    private val version: String = "",
 ) {
     /** Every new snapshot, on the core thread. */
     @Volatile
@@ -64,6 +75,10 @@ class VoiceClient(
     /** Incoming voice: Murmur's session of the speaker, one Opus frame, and whether it ends the burst. */
     @Volatile
     var onVoice: (session: Int, opus: ByteArray, last: Boolean) -> Unit = { _, _, _ -> }
+
+    /** A speaker keyed up, by Murmur's session: their audio is on its way. On the core thread. */
+    @Volatile
+    var onKeyUp: (session: Int) -> Unit = {}
 
     // Read by disconnect() on any thread, to close a session stuck in a write; written on the core thread.
     @Volatile
@@ -98,6 +113,8 @@ class VoiceClient(
     private var answerTimer: Future<*>? = null // forgets unanswered requests
     private var pacing: Future<*>? = null // set for SELF_STATE_GAP_MS after each of our UserStates
     private var sequence = 0L
+    private var firstFrame = 0L // the sequence of the burst's first frame, for the timing line
+    private var beaconTrain: Future<*>? = null
     private val talking = HashMap<Int, Future<*>>()
     private var state = VoiceState()
 
@@ -166,6 +183,16 @@ class VoiceClient(
     ) {
         val frame = opus.copyOf() // the caller may reuse its buffer once this returns
         post { speak(frame, last) }
+    }
+
+    /** Our press was taken and its audio is on its way, from any thread: key-up beacons until its first frame. */
+    fun keyUp() {
+        post { startBeacons() }
+    }
+
+    /** Our press ended, released or denied, from any thread: a train no frame followed ends, with no packet. */
+    fun unkey() {
+        post { endBeacons() }
     }
 
     /**
@@ -261,6 +288,7 @@ class VoiceClient(
         session?.close()
         session = null
         listOfNotNull(timer, ping, answerTimer, pacing).forEach { it.cancel(false) }
+        stopBeacons()
         timer = null
         ping = null
         answerTimer = null
@@ -281,7 +309,7 @@ class VoiceClient(
             Mumble.Version
                 .newBuilder()
                 .setVersion(PROTOCOL_1_4_0)
-                .setRelease(RELEASE)
+                .setRelease("$RELEASE $version".trimEnd())
                 .build(),
         )
         // The certificate is the credential: no password and no access tokens.
@@ -352,6 +380,13 @@ class VoiceClient(
     private fun voice(packet: MumbleVoicePacket.Parsed) {
         if (link != Link.SYNCED) return
         val who = packet.session.toInt()
+        // A key-up. Murmur also relays shouts and whispers, which Whisper gates, not Speak (VOICE-250MS-PLAN V22): no
+        // key-up from them.
+        if (packet.opusPayload.isEmpty() && !packet.terminator) {
+            val heard = packet.context == MumbleVoicePacket.CONTEXT_NORMAL || packet.context == MumbleVoicePacket.CONTEXT_LISTEN
+            if (heard) callback { onKeyUp(who) }
+            return
+        }
         val old = talking.remove(who)
         old?.cancel(false)
         val known = old != null
@@ -369,6 +404,7 @@ class VoiceClient(
         opus: ByteArray,
         last: Boolean,
     ) {
+        stopBeacons() // the burst's frames go on in its beacons' sequence
         val s = session
         if (!state.canSpeak || s == null) {
             sequence = 0
@@ -382,8 +418,40 @@ class VoiceClient(
                 return
             }
         s.sendVoice(packet)
-        if (timing) logTiming("tx.write k=${sequence / SEQUENCE_STEP} last=${if (last) 1 else 0}") // k: index in the burst
+        if (sequence == 0L) firstFrame = 0L
+        // k: the frame's index in its burst, beacons ahead of it not counted
+        if (timing) logTiming("tx.write k=${(sequence - firstFrame) / SEQUENCE_STEP} seq=$sequence last=${if (last) 1 else 0}")
         sequence = if (last) 0 else sequence + SEQUENCE_STEP
+    }
+
+    // A train runs from a burst's start only (sequence 0, nothing sent yet), and only while we may speak.
+    private fun startBeacons() {
+        if (!beacons || beaconTrain != null || sequence != 0L || !state.canSpeak) return
+        var left = BEACON_MAX_MS / BEACON_MS
+        beacon()
+        beaconTrain = every(BEACON_MS) { if (--left > 0) beacon() else endBeacons() }
+    }
+
+    private fun beacon() {
+        val s = session
+        if (!state.canSpeak || s == null) return // speak() ends the train with the burst's next frame or unkey
+        s.sendVoice(MumbleVoicePacket.buildKeyUp(sequence))
+        if (timing) logTiming("tx.beacon k=${sequence / BEACON_STEP}")
+        sequence += BEACON_STEP
+    }
+
+    // A train no frame followed ends with no packet, and the next burst starts afresh.
+    private fun endBeacons() {
+        if (stopBeacons()) sequence = 0
+    }
+
+    // True if a train ran.
+    private fun stopBeacons(): Boolean {
+        val train = beaconTrain ?: return false
+        train.cancel(false)
+        beaconTrain = null
+        firstFrame = sequence // the burst's frames, or its terminator, go on from here
+        return true
     }
 
     // Sends one UserState with what is due and not out already: the wanted join once Nets allows it, or else the
@@ -579,5 +647,13 @@ class VoiceClient(
 
         // The sequence counts 10 ms units, and v1 sends 20 ms frames like the browser.
         private const val SEQUENCE_STEP = 2
+
+        /** A key-up beacon goes out this often while our press waits for its first frame. */
+        const val BEACON_MS = 50L
+
+        /** A train's longest run: past a cold SCO press's wait for its link (ScoLink's 3 s) and its priming. */
+        const val BEACON_MAX_MS = 5_000L
+
+        private const val BEACON_STEP = BEACON_MS / 10
     }
 }

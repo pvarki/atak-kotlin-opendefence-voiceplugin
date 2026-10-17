@@ -75,6 +75,8 @@ internal fun FakeMurmur.Peer.assertNothingSent() {
 internal class ClientRig(
     murmur: Boolean = false,
     timing: Boolean = false,
+    beacons: Boolean = false,
+    version: String = "",
 ) : Closeable {
     val ca = TestCa.root("Platform CA")
     val scheduler = ManualScheduler()
@@ -85,6 +87,7 @@ internal class ClientRig(
     private val silent = if (murmur) null else LoopbackServer.silent()
     val states = mutableListOf<VoiceState>()
     val voices = mutableListOf<Triple<Int, List<Byte>, Boolean>>()
+    val keyUps = mutableListOf<Int>()
     var powerSaving = false
     var online = true
     val awakes = mutableListOf<Long>() // each keep-awake the client asked for, 0 to sleep
@@ -101,9 +104,12 @@ internal class ClientRig(
             powerSaving = { powerSaving },
             network = { online },
             awake = { awakes += it },
+            beacons = beacons,
+            version = version,
         ).apply {
             onState = { states += it }
             onVoice = { session, opus, last -> voices += Triple(session, opus.toList(), last) }
+            onKeyUp = { keyUps += it }
         }
 
     val state: VoiceState get() = states.lastOrNull() ?: VoiceState()

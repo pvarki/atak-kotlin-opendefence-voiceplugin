@@ -128,12 +128,13 @@ internal const val ENTER = 0x04
 internal const val SPEAK = 0x08
 internal const val LISTEN = 0x800
 
-/** A server-to-client Opus voice packet; values below 0x4000. */
+/** A server-to-client Opus voice packet; values below 0x4000. [context] says how it reached us, 0 our channel. */
 internal fun voicePacket(
     session: Int,
     sequence: Int,
     opus: ByteArray,
     terminator: Boolean = false,
+    context: Int = 0,
 ): ByteArray {
     val out = ByteArrayOutputStream()
 
@@ -146,7 +147,7 @@ internal fun voicePacket(
             out.write(v and 0xFF)
         }
     }
-    out.write(0x80) // Opus, normal talk
+    out.write(0x80 or context) // Opus
     varint(session)
     varint(sequence)
     varint(opus.size or (if (terminator) 0x2000 else 0))

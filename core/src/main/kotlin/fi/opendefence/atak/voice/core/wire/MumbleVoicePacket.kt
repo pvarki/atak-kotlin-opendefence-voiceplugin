@@ -9,7 +9,8 @@ import java.io.ByteArrayOutputStream
  * that announces 1.4.0.
  *
  * Wire format (Opus):
- * - byte 0: `type << 5 | target` (type 4 = Opus; target 0 = normal talk);
+ * - byte 0: `type << 5 | target` (type 4 = Opus; to the server target 0 = normal talk; from it the context, how the
+ *   audio reached us: 0 our channel, 1 a shout, 2 a whisper, 3 a channel we listen to);
  * - varint: the speaker's session (server to client only);
  * - varint: the sequence number;
  * - varint: the Opus header, bit 13 = terminator and bits 0..12 = payload length;
@@ -24,12 +25,17 @@ internal object MumbleVoicePacket {
     /** Murmur drops a larger voice packet. */
     const val VOICE_PACKET_MAX = 1024
 
+    /** Contexts (Mumble's AudioContext): audio in our channel, and in a channel we listen to. */
+    const val CONTEXT_NORMAL = 0
+    const val CONTEXT_LISTEN = 3
+
     private const val TERMINATOR = 1L shl 13
     private const val LENGTH_MASK = 0x1FFFL
 
     /**
      * A client-to-server packet: the [parse] layout without the session, which the server fills in. The packet
-     * is at most [VOICE_PACKET_MAX], and an empty [opusPayload] is allowed only as a [terminator].
+     * is at most [VOICE_PACKET_MAX], and an empty [opusPayload] is allowed only as a [terminator]: an empty one
+     * without it is a key-up ([buildKeyUp]).
      */
     fun buildOutbound(
         sequence: Long,
@@ -43,6 +49,19 @@ internal object MumbleVoicePacket {
         writeVarint(out, opusPayload.size.toLong() or (if (terminator) TERMINATOR else 0L))
         out.write(opusPayload)
         require(out.size() <= VOICE_PACKET_MAX) { "voice packet of ${out.size()} bytes" }
+        return out.toByteArray()
+    }
+
+    /**
+     * A key-up (D41): a speaker pressed and their audio is on its way. A voice packet with an empty payload that is not
+     * a terminator, which no Opus encoder sends: Murmur 1.5 relays it, and receivers that predate D41 drop it unplayed
+     * (this plugin's [parse] before it, the browser client's player).
+     */
+    fun buildKeyUp(sequence: Long): ByteArray {
+        val out = ByteArrayOutputStream(8)
+        out.write(TYPE_OPUS_AUDIO shl 5) // target 0: normal talk
+        writeVarint(out, sequence)
+        writeVarint(out, 0) // no payload, no terminator
         return out.toByteArray()
     }
 
@@ -81,11 +100,12 @@ internal object MumbleVoicePacket {
         val sequence: Long,
         val opusPayload: ByteArray,
         val terminator: Boolean,
+        val context: Int,
     )
 
     /**
      * A server-to-client packet, or null when it is not Opus or is malformed: over [VOICE_PACKET_MAX], a
-     * truncated or negative varint, a payload past the end, or an empty payload without the terminator.
+     * truncated or negative varint, or a payload past the end. An empty payload without the terminator is a key-up.
      */
     fun parse(payload: ByteArray): Parsed? {
         if (payload.isEmpty() || payload.size > VOICE_PACKET_MAX) return null
@@ -98,9 +118,8 @@ internal object MumbleVoicePacket {
         val terminator = (opusHeader and TERMINATOR) != 0L
         val opusLen = (opusHeader and LENGTH_MASK).toInt()
         if (r.pos + opusLen > payload.size) return null
-        if (opusLen == 0 && !terminator) return null
         val opus = payload.copyOfRange(r.pos, r.pos + opusLen)
-        return Parsed(session, sequence, opus, terminator)
+        return Parsed(session, sequence, opus, terminator, header and 0x1F)
     }
 
     private class Reader(

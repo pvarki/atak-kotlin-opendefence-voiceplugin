@@ -18,12 +18,13 @@ class MumbleSessionTimingTest {
         val (events, lines) = receive(timing = true)
         assertEquals(
             listOf(
-                "rx.read k=0 seq=0 last=0", // speaker 5
-                "rx.read k=0 seq=40 last=0", // speaker 6
-                "rx.read k=1 seq=2 last=0",
-                "rx.read k=2 seq=4 last=1", // the terminator ends speaker 5's burst
-                "rx.read k=1 seq=42 last=0",
-                "rx.read k=0 seq=0 last=0",
+                "rx.read k=0 seq=0 n=2 last=0", // speaker 5
+                "rx.read k=0 seq=40 n=2 last=0", // speaker 6
+                "rx.read k=1 seq=2 n=2 last=0",
+                "rx.read k=2 seq=4 n=0 last=1", // the terminator ends speaker 5's burst
+                "rx.read k=0 seq=0 n=0 last=0", // speaker 7 keyed up
+                "rx.read k=1 seq=42 n=2 last=0",
+                "rx.read k=0 seq=0 n=2 last=0",
             ),
             lines,
         )
@@ -46,6 +47,7 @@ class MumbleSessionTimingTest {
                     voicePacket(session = 5, sequence = 2, opus = opus),
                     voicePacket(session = 5, sequence = 4, opus = byteArrayOf(), terminator = true),
                     byteArrayOf(0x80.toByte()), // malformed: no event and no line
+                    voicePacket(session = 7, sequence = 0, opus = byteArrayOf()), // a key-up
                     voicePacket(session = 6, sequence = 42, opus = opus),
                     voicePacket(session = 5, sequence = 0, opus = opus),
                 )

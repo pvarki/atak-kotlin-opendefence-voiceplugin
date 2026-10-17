@@ -26,7 +26,8 @@ class VoiceClientTest {
         session: Int,
         opus: ByteArray,
         last: Boolean = false,
-    ) = MumbleVoicePacket.parse(voicePacket(session, 1, opus, last))!!
+        context: Int = 0,
+    ) = MumbleVoicePacket.parse(voicePacket(session, 1, opus, last, context))!!
 
     /** Fails unless the next redial comes exactly [ms] after now. */
     private fun assertRedialAfter(ms: Long) {
@@ -396,6 +397,24 @@ class VoiceClientTest {
     }
 
     @Test
+    fun `an empty packet that is no terminator is a key-up from our net or a listener, never a frame`() {
+        val keyUp = byteArrayOf()
+        rig.connect()
+        rig.sync()
+        rig.message(user(8, "Bravo---b1VS1", channel = 12))
+        rig.event(Event.Voice(parsed(8, keyUp)))
+        rig.event(Event.Voice(parsed(8, keyUp, context = MumbleVoicePacket.CONTEXT_LISTEN)))
+        rig.event(Event.Voice(parsed(8, keyUp, context = 1))) // a shout
+        rig.event(Event.Voice(parsed(8, keyUp, context = 2))) // a whisper
+        assertEquals(listOf(8, 8), rig.keyUps)
+        assertEquals(emptyList(), rig.voices)
+        assertEquals(emptyList(), rig.state.talkers)
+        rig.event(Event.Voice(parsed(8, byteArrayOf(0x4B)))) // a one-byte Opus packet (DTX) is a frame
+        assertEquals(listOf(listOf<Byte>(0x4B)), rig.voices.map { it.second })
+        assertEquals(2, rig.keyUps.size)
+    }
+
+    @Test
     fun `incoming voice reaches onVoice and the talker list until the TTL or the terminator`() {
         rig.connect()
         rig.sync()
@@ -405,14 +424,14 @@ class VoiceClientTest {
         assertEquals(listOf(Triple(8, listOf<Byte>(1, 2), false)), rig.voices)
         assertEquals(listOf("Bravo---b1VS1"), rig.state.talkers)
         rig.scheduler.advance(VoiceClient.TALKER_TTL_MS - 100)
-        rig.event(Event.Voice(parsed(8, byteArrayOf(3))))
-        rig.event(Event.Voice(parsed(9, byteArrayOf(4))))
+        rig.event(Event.Voice(parsed(8, byteArrayOf(3, 0))))
+        rig.event(Event.Voice(parsed(9, byteArrayOf(4, 0))))
         assertEquals(listOf("Bravo---b1VS1", "Charlie---c1VS1"), rig.state.talkers)
         rig.scheduler.advance(VoiceClient.TALKER_TTL_MS - 1)
         assertEquals(2, rig.state.talkers.size, "the TTL restarts with each frame")
         rig.scheduler.advance(1)
         assertEquals(emptyList(), rig.state.talkers)
-        rig.event(Event.Voice(parsed(8, byteArrayOf(5))))
+        rig.event(Event.Voice(parsed(8, byteArrayOf(5, 0))))
         rig.event(Event.Voice(parsed(8, byteArrayOf(), last = true)))
         assertEquals(emptyList(), rig.state.talkers)
         assertEquals(Triple(8, emptyList<Byte>(), true), rig.voices.last())
@@ -424,13 +443,13 @@ class VoiceClientTest {
         rig.connect()
         rig.sync()
         rig.message(user(8, "Bravo---b1VS1", channel = 12))
-        rig.event(Event.Voice(parsed(8, byteArrayOf(1)))) // its TTL ends at TALKER_TTL_MS
+        rig.event(Event.Voice(parsed(8, byteArrayOf(1, 0)))) // its TTL ends at TALKER_TTL_MS
         rig.scheduler.advance(half)
         rig.event(Event.Ended(Refusal.LINK_LOST, null))
         rig.connect()
         rig.sync()
         rig.message(user(8, "Charlie---c1VS1", channel = 12)) // Murmur reuses session ids
-        rig.event(Event.Voice(parsed(8, byteArrayOf(2))))
+        rig.event(Event.Voice(parsed(8, byteArrayOf(2, 0))))
         rig.scheduler.advance(half)
         assertEquals(listOf("Charlie---c1VS1"), rig.state.talkers, "the old session's TTL cut the new talker short")
         rig.scheduler.advance(VoiceClient.TALKER_TTL_MS - half - 1)

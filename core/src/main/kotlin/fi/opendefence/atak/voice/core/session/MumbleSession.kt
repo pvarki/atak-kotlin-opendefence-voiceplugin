@@ -235,7 +235,7 @@ internal class MumbleSession(
     private fun timeRead(p: MumbleVoicePacket.Parsed) {
         val k = burstIndex.getOrDefault(p.session, 0)
         if (p.terminator) burstIndex.remove(p.session) else burstIndex[p.session] = k + 1
-        logTiming("rx.read k=$k seq=${p.sequence} last=${if (p.terminator) 1 else 0}")
+        logTiming("rx.read k=$k seq=${p.sequence} n=${p.opusPayload.size} last=${if (p.terminator) 1 else 0}") // n=0, not last: a key-up
     }
 
     // After our own close() nothing is classified, so a closed session writes no AUDIT or WARNING line.

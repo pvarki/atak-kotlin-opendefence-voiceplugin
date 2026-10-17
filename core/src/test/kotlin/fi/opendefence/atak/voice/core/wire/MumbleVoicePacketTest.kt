@@ -164,8 +164,19 @@ class MumbleVoicePacketTest {
     }
 
     @Test
-    fun `parse rejects a zero opus length without the terminator`() {
-        assertNull(MumbleVoicePacket.parse(frame(0x80, 0x01, 0x01, 0x00)))
+    fun `a zero opus length without the terminator parses as a key-up`() {
+        val p = assertNotNull(MumbleVoicePacket.parse(frame(0x80, 0x01, 0x01, 0x00)))
+        assertEquals(0, p.opusPayload.size)
+        assertFalse(p.terminator)
+    }
+
+    @Test
+    fun `a key-up goes out as an empty payload without the terminator`() {
+        val p = assertNotNull(MumbleVoicePacket.parse(serverShape(MumbleVoicePacket.buildKeyUp(300L))))
+        assertEquals(300L, p.sequence)
+        assertEquals(0, p.opusPayload.size)
+        assertFalse(p.terminator)
+        assertEquals(MumbleVoicePacket.CONTEXT_NORMAL, p.context)
     }
 
     @Test

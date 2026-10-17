@@ -10,6 +10,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -19,7 +20,7 @@ import kotlin.test.assertTrue
  * scripted fake Murmur.
  */
 class VoiceClientSendTest {
-    private val rig = ClientRig(murmur = true)
+    private val rig = ClientRig(murmur = true, beacons = true, version = "9.9.9")
     private lateinit var peer: FakeMurmur.Peer
 
     @AfterTest
@@ -58,7 +59,7 @@ class VoiceClientSendTest {
         rig.pump()
         val version = Mumble.Version.parseFrom(peer.expect(MumbleMessageType.VERSION).body)
         assertEquals(0x0001_0400, version.version)
-        assertTrue(version.release.isNotEmpty())
+        assertEquals("OpenDefence Voice 9.9.9", version.release, "the plugin's version too")
         val auth = Mumble.Authenticate.parseFrom(peer.expect(MumbleMessageType.AUTHENTICATE).body)
         assertEquals(USERNAME, auth.username)
         assertTrue(auth.opus)
@@ -341,6 +342,127 @@ class VoiceClientSendTest {
         assertEquals(listOf(false, false, false, true, false, false), sent.map { it.terminator })
         assertContentEquals(byteArrayOf(1, 9), sent[1].opus)
         assertEquals(0, sent[3].opus.size)
+    }
+
+    @Test
+    fun `keyUp sends a beacon at once and every BEACON_MS, and the burst's frames go on in its sequence`() {
+        secured()
+        rig.speaking()
+        peer.expectQueries()
+        rig.client.keyUp()
+        rig.pump()
+        rig.scheduler.advance(2 * VoiceClient.BEACON_MS)
+        rig.client.sendVoice(byteArrayOf(1, 2), false)
+        rig.client.sendVoice(byteArrayOf(3, 4), false)
+        rig.pump()
+        rig.scheduler.advance(VoiceClient.BEACON_MS)
+        val sent = List(5) { nextVoice() }
+        assertEquals(listOf(0, 5, 10, 15, 17), sent.map { it.sequence }, "10 ms units")
+        assertEquals(listOf(0, 0, 0, 2, 2), sent.map { it.opus.size }, "a key-up has no payload")
+        assertTrue(sent.none { it.terminator })
+        peer.assertNothingSent()
+    }
+
+    @Test
+    fun `a train no frame followed ends with no packet, at unkey or after BEACON_MAX_MS, and the next burst starts afresh`() {
+        secured()
+        rig.speaking()
+        peer.expectQueries()
+        rig.client.keyUp()
+        rig.pump()
+        rig.scheduler.advance(VoiceClient.BEACON_MS)
+        rig.client.unkey()
+        rig.pump()
+        assertEquals(listOf(0, 5), List(2) { nextVoice().sequence })
+        peer.assertNothingSent()
+        rig.client.keyUp()
+        rig.pump()
+        rig.scheduler.advance(VoiceClient.BEACON_MAX_MS)
+        val capped = List((VoiceClient.BEACON_MAX_MS / VoiceClient.BEACON_MS).toInt()) { nextVoice() }
+        assertEquals(0, capped.first().sequence, "a new train")
+        assertTrue(capped.none { it.terminator })
+        peer.assertNothingSent()
+        rig.client.unkey()
+        rig.client.sendVoice(byteArrayOf(1, 2), false)
+        rig.pump()
+        assertEquals(0, nextVoice().sequence, "the next burst starts afresh")
+    }
+
+    @Test
+    fun `a train sends nothing once canSpeak goes`() {
+        secured()
+        rig.speaking()
+        peer.expectQueries()
+        rig.client.keyUp()
+        rig.pump()
+        assertEquals(0, nextVoice().sequence)
+        rig.message(user(SELF, channel = 0)) // moved out mid-train
+        assertFalse(rig.state.canSpeak)
+        rig.scheduler.advance(3 * VoiceClient.BEACON_MS)
+        peer.assertNothingSent()
+    }
+
+    @Test
+    fun `a link drop ends a train, and the next session never hears it`() {
+        secured()
+        rig.speaking()
+        peer.expectQueries()
+        rig.client.keyUp()
+        rig.pump()
+        rig.scheduler.advance(VoiceClient.BEACON_MS)
+        assertEquals(listOf(0, 5), List(2) { nextVoice().sequence })
+        val old = peer
+        rig.event(Event.Ended(Refusal.LINK_LOST, null))
+        assertTrue(old.awaitGone(GONE_MS))
+        secured()
+        rig.speaking()
+        peer.expectQueries()
+        rig.scheduler.advance(VoiceClient.BEACON_MAX_MS)
+        peer.assertNothingSent()
+        rig.client.sendVoice(byteArrayOf(1, 2), false)
+        rig.pump()
+        assertEquals(0, nextVoice().sequence)
+    }
+
+    @Test
+    fun `disconnect ends a train`() {
+        secured()
+        rig.speaking()
+        peer.expectQueries()
+        rig.client.keyUp()
+        rig.pump()
+        assertEquals(0, nextVoice().sequence)
+        rig.disconnect()
+        rig.scheduler.advance(VoiceClient.BEACON_MAX_MS)
+        assertTrue(peer.awaitGone(GONE_MS))
+        assertEquals(0, rig.scheduler.pending, "no train left behind")
+    }
+
+    @Test
+    fun `no train without canSpeak, once a burst's first frame went, or without the switch`() {
+        secured()
+        rig.sync()
+        peer.expectQueries()
+        rig.client.keyUp() // in the root, without Speak
+        rig.pump()
+        peer.assertNothingSent()
+        rig.message(permissions(12, ENTER or SPEAK))
+        rig.message(user(SELF, channel = 12, actor = SELF))
+        rig.client.sendVoice(byteArrayOf(1, 2), false)
+        rig.client.keyUp() // late, behind the frame
+        rig.pump()
+        rig.scheduler.advance(VoiceClient.BEACON_MS)
+        assertEquals(0, nextVoice().sequence)
+        peer.assertNothingSent()
+        ClientRig(murmur = true).use { off ->
+            val p = off.secured()
+            off.speaking()
+            p.expectQueries()
+            off.client.keyUp()
+            off.pump()
+            off.scheduler.advance(VoiceClient.BEACON_MS)
+            p.assertNothingSent()
+        }
     }
 
     @Test
