@@ -29,6 +29,7 @@ class PlantClientTest {
     private var signedWith = SDK_KEY
     private val links = mutableListOf<PlantLink>()
     private val events = mutableListOf<String>()
+    private val keyings = mutableListOf<Int>() // on the binder thread
     private val arms = mutableListOf<List<Byte>>()
     private var mic = true
     private var armRefusal: RuntimeException? = null
@@ -62,6 +63,7 @@ class PlantClientTest {
         onPtt = { events += "ptt $it" },
         onDevice = { name, address, connected -> events += "device $name $address $connected" },
         onFault = { events += "fault $it" },
+        keying = { keyings += it },
         wrap = { it },
     )
 
@@ -403,12 +405,30 @@ class PlantClientTest {
         client.pttDown(IVoicePlant.INPUT_SCREEN)
         client.pttUp(IVoicePlant.INPUT_SCREEN)
         client.play(7, ByteArray(5), true)
+        client.prepare()
         client.scanPtt(false)
         client.selectPtt(null)
         assertEquals(
-            listOf("attach", "canTalk true", "down screen", "up screen", "play 7 5 true", "scan false", "select null"),
+            listOf("attach", "canTalk true", "down screen", "up screen", "play 7 5 true", "prepare", "scan false", "select null"),
             plant.calls,
         )
+    }
+
+    @Test
+    fun `every PTT state reaches keying on the binder thread, and PRIMING never reaches main`() {
+        val client = client()
+        client.bind()
+        val l = client.connect(FakePlant())
+        l.onPtt(IVoiceListener.PTT_PRIMING)
+        l.onTx(ByteArray(3), false)
+        l.onPtt(IVoiceListener.PTT_IDLE)
+        assertEquals(listOf(IVoiceListener.PTT_PRIMING, IVoiceListener.PTT_IDLE), keyings)
+        assertEquals(listOf("tx 3 false"), events)
+        runMain()
+        assertEquals(listOf("tx 3 false", "ptt ${IVoiceListener.PTT_IDLE}"), events, "no face for PRIMING")
+        assertNotNull(connection).onServiceDisconnected(null)
+        l.onPtt(IVoiceListener.PTT_PRIMING)
+        assertEquals(2, keyings.size, "an older listener's state is dropped")
     }
 
     @Test

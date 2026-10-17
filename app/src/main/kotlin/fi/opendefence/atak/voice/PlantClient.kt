@@ -70,8 +70,10 @@ internal enum class PlantLink {
  * [ARM_FRESH_MS], and [arm] starts the service as before meanwhile, so a service that cannot be armed even when new is
  * never rebound in a loop.
  *
- * Callbacks: [onTx] runs on the binder thread that delivered the frame (the voice client posts it to its own
- * thread); [onLink], [onPtt], [onDevice] and [onFault] run on main, through [post]. [bindService] and
+ * Callbacks: [onTx] and [keying] run on the binder thread that delivered the frame or the PTT state, so the voice
+ * client, which posts both to its own thread, gets a press's start and end in order with its frames (D41's key-up
+ * beacons); [onLink], [onPtt], [onDevice] and [onFault] run on main, through [post], and [onPtt] never gets
+ * PTT_PRIMING, which is no PTT face. [bindService] and
  * [unbindService] are the platform's calls for the plugin's one bind intent; [wrap] turns the client's listener
  * into the binder object the service receives (production: [ListenerStub]).
  */
@@ -90,6 +92,7 @@ internal class PlantClient(
     private val onPtt: (state: Int) -> Unit,
     private val onDevice: (name: String?, address: String?, connected: Boolean) -> Unit,
     private val onFault: (code: Int) -> Unit,
+    private val keying: (state: Int) -> Unit = {},
     private val wrap: (IVoiceListener) -> IVoiceListener = ::ListenerStub,
 ) {
     private val pins = pins.map { it.copyOf() }
@@ -161,6 +164,8 @@ internal class PlantClient(
         opus: ByteArray,
         last: Boolean,
     ) = call { it.play(session, opus, last) }
+
+    fun prepare() = call { it.prepare() }
 
     fun scanPtt(on: Boolean) = call { it.scanPtt(on) }
 
@@ -298,11 +303,14 @@ internal class PlantClient(
         ) = guarded("voice frame") { if (gen == bindGen && opus != null) this@PlantClient.onTx(opus, last) }
 
         // A transmission shows the service armed after all.
-        override fun onPtt(state: Int) =
+        override fun onPtt(state: Int) {
+            if (gen == bindGen) guarded("key-up") { keying(state) }
+            if (state == IVoiceListener.PTT_PRIMING) return
             event {
                 if (state == IVoiceListener.PTT_PERMIT || state == IVoiceListener.PTT_TALKING) armFailed = false
                 this@PlantClient.onPtt(state)
             }
+        }
 
         override fun onPttDevice(
             name: String?,
@@ -342,6 +350,7 @@ internal class PlantClient(
             onPtt: (Int) -> Unit,
             onDevice: (String?, String?, Boolean) -> Unit,
             onFault: (Int) -> Unit,
+            keying: (Int) -> Unit,
         ): PlantClient {
             val pm = atak.packageManager
             return PlantClient(
@@ -359,6 +368,7 @@ internal class PlantClient(
                 onPtt = onPtt,
                 onDevice = onDevice,
                 onFault = onFault,
+                keying = keying,
             )
         }
 

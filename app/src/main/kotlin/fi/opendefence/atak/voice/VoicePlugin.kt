@@ -273,6 +273,7 @@ class VoicePlugin(
                                 onPtt = ::pttChanged,
                                 onDevice = ::deviceReported,
                                 onFault = ::faulted,
+                                keying = ::keying,
                             )
                     if (prefs?.voiceOff == true) show(context.getString(R.string.status_voice_off)) else plant?.bind()
                     Log.i(TAG, "started")
@@ -487,6 +488,14 @@ class VoicePlugin(
         setPtt(state)
     }
 
+    // A binder thread, in order with our frames: the press's start and end, for the voice client's key-up beacons.
+    private fun keying(state: Int) {
+        when (state) {
+            IVoiceListener.PTT_PRIMING -> client?.keyUp()
+            IVoiceListener.PTT_IDLE, IVoiceListener.PTT_DENIED -> client?.unkey()
+        }
+    }
+
     // Main: the service's PTT state. A transmission clears the last fault: the microphone works again.
     private fun setPtt(state: Int) {
         pttState = state
@@ -620,6 +629,8 @@ class VoicePlugin(
                 powerSaving = { prefs?.powerSaving == true },
                 network = { watcher?.online != false },
                 awake = ::keepAwake,
+                beacons = BEACONS,
+                version = BuildConfig.VERSION_NAME,
             )
         // Runs on odvoice-core; the pane is main's. A state from a replaced client is dropped there.
         created.onState = { state ->
@@ -639,6 +650,7 @@ class VoicePlugin(
             }
         }
         created.onVoice = { session, opus, last -> guarded("voice frame") { plant?.play(session, opus, last) } }
+        created.onKeyUp = { guarded("key-up") { plant?.prepare() } }
         prefs?.netPath?.let(created::join) // the user's net, joined once the server allows it
         client = created
         server = next
@@ -745,6 +757,13 @@ class VoicePlugin(
         const val STOP_WAIT_MS = 3_000L
         const val DENIED_SHOWN_MS = 1_500L
         const val WAKE_LOCK_TAG = "OpenDefenceVoice:link"
+
+        /**
+         * D41's fleet switch: whether our presses send key-up beacons. Off until the owner turns it on after S4. A key-up
+         * has an empty payload and no terminator, which plugins from before D41 and the browser client drop unplayed:
+         * only the browser's talker line lights from the press.
+         */
+        const val BEACONS = false
     }
 }
 
