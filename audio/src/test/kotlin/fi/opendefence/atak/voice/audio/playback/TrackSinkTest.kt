@@ -40,6 +40,7 @@ class TrackSinkTest {
                 val granted = grant
                 if (on) clock.execute { sink.onFocus(granted) }
             },
+            drop = { events += "drop" },
             needsSco = { hfpOnly },
             sco = { on ->
                 events += if (on) "sco" else "unsco"
@@ -133,7 +134,7 @@ class TrackSinkTest {
         opens = false
         events.clear()
         sink.onCapture()
-        assertEquals(listOf("open", "unfocus"), events, "a failed reopen (open released the old track) gives focus back")
+        assertEquals(listOf("open", "drop"), events, "a failed reopen (open released the old track) gives focus back at once")
         assertEquals(TrackSink.State.IDLE, sink.state)
     }
 
@@ -142,7 +143,7 @@ class TrackSinkTest {
         sink.keyUp()
         hfpOnly = true // the headset's HFP came up meanwhile
         clock.runUntilIdle()
-        assertEquals(listOf("focus", "prepare", "close", "unfocus"), events)
+        assertEquals(listOf("focus", "prepare", "close", "drop"), events)
         assertEquals(TrackSink.State.IDLE, sink.state)
         events.clear()
         audio()
@@ -205,6 +206,82 @@ class TrackSinkTest {
         events.clear()
         audio()
         assertEquals(listOf("discard"), events, "the burst goes, as in any failure")
+    }
+
+    @Test
+    fun `a key-up's run no audio reaches ends after the train and gives focus back at once`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        idle() // the writer's silence: a run nobody spoke in keeps no warm window
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        repeat(3) {
+            clock.advance(PREPARE_GAP_MS.toLong()) // the key-ups prepare passes on
+            sink.keyUp()
+        }
+        clock.advance(TRACK_IDLE_MS + PREPARE_GAP_MS - 1)
+        assertEquals(TrackSink.State.ACTIVE, sink.state, "the train keeps it")
+        clock.advance(1)
+        assertEquals(listOf("focus", "prepare", "open", "close", "drop"), events)
+        assertEquals(TrackSink.State.IDLE, sink.state)
+    }
+
+    @Test
+    fun `audio that reaches a key-up's run makes it an ordinary burst, warm at its end`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        audio()
+        clock.advance(TRACK_IDLE_MS + PREPARE_GAP_MS)
+        assertEquals(TrackSink.State.ACTIVE, sink.state, "the burst plays on")
+        idle()
+        assertEquals(TrackSink.State.WARM, sink.state)
+        assertEquals(listOf("focus", "prepare", "open", "unfocus"), events, "the warm window, as after any burst")
+    }
+
+    @Test
+    fun `a transmit that ends under a key-up's run makes its track the warm track`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        events.clear()
+        sink.prewarm() // this phone's own press ended
+        assertEquals(TrackSink.State.WARM, sink.state)
+        assertEquals(listOf("unfocus"), events, "the press's cool-down, not a drop")
+        clock.advance(TRACK_IDLE_MS + PREPARE_GAP_MS)
+        assertEquals(listOf("unfocus"), events, "the run's own end is off")
+        audio()
+        assertEquals(TrackSink.State.ACTIVE, sink.state, "a reply plays on it at once")
+    }
+
+    @Test
+    fun `the first audio of a key-up's run rebuilds it over SCO once the route needs it`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        hfpOnly = true // the headset's HFP came up during the train
+        events.clear()
+        audio()
+        clock.runUntilIdle()
+        assertEquals(listOf("close", "unfocus", "focus", "sco"), events)
+        assertEquals(TrackSink.State.PENDING_SCO, sink.state)
+    }
+
+    @Test
+    fun `a route change ends a key-up's run, giving focus back at once`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        events.clear()
+        sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) // the fast track's route, under a call track
+        assertEquals(listOf("close", "drop"), events, "the audio begins on the new route, as a cold burst")
+        assertEquals(TrackSink.State.IDLE, sink.state)
+    }
+
+    @Test
+    fun `audio after a key-up's run ended begins afresh, as a cold burst`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        clock.advance(TRACK_IDLE_MS + PREPARE_GAP_MS) // a stall held the audio past the run's end
+        events.clear()
+        audio()
+        assertEquals(listOf("focus", "prepare"), events)
+        assertEquals(TrackSink.State.AWAITING_FOCUS, sink.state)
     }
 
     @Test

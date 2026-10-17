@@ -104,6 +104,45 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `a run that played nothing gives all back at once, unless transmit holds it or its cool-down goes on`() {
+        controller.enterRx() // a key-up's run
+        assertFalse(controller.dropRx(), "no cool-down: no warm track to open")
+        assertFalse(audio.holdsFocus, "nobody spoke: no cool-down")
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertEquals(1, givenBack)
+        controller.enterTx()
+        controller.enterRx()
+        assertFalse(controller.dropRx(), "transmit's end opens the warm track")
+        assertTrue(controller.tx && !controller.rx && audio.holdsFocus, "transmit keeps its focus")
+        controller.exitTx() // the cool-down begins
+        controller.enterRx() // a key-up's run inside it
+        assertTrue(controller.dropRx(), "the cool-down goes on, its warm track for the caller to open")
+        assertTrue(audio.holdsFocus, "the cool-down goes on")
+        scheduler.advance(WARM_WINDOW_MS)
+        assertFalse(audio.holdsFocus)
+        assertEquals(2, givenBack)
+    }
+
+    @Test
+    fun `a transmit that ends under a run that played nothing keeps its cool-down, in either order`() {
+        controller.enterTx()
+        controller.enterRx() // a key-up's run under the press
+        controller.exitTx()
+        assertTrue(controller.dropRx())
+        assertTrue(audio.holdsFocus, "the press's cool-down")
+        scheduler.advance(WARM_WINDOW_MS)
+        assertFalse(audio.holdsFocus)
+        controller.enterRx() // the run first, then a press inside it
+        controller.enterTx()
+        controller.exitTx()
+        assertTrue(controller.dropRx())
+        assertTrue(audio.holdsFocus)
+        scheduler.advance(WARM_WINDOW_MS)
+        assertFalse(audio.holdsFocus)
+        assertEquals(2, givenBack)
+    }
+
+    @Test
     fun `warm while either direction holds focus and the mode, through the cool-down, and never after a refusal`() {
         audio.grant = false
         controller.enterTx()

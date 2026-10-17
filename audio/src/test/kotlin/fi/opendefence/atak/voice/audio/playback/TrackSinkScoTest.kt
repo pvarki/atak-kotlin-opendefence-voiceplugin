@@ -34,6 +34,7 @@ class TrackSinkScoTest {
                 focus += if (on) "focus" else "unfocus"
                 if (on) clock.execute { sink.onFocus(true) }
             },
+            drop = { focus += "drop" },
             needsSco = { true },
             sco = { on -> clock.execute { if (on) acquire() else link.release(sink) } },
             prepare = {},

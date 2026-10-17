@@ -221,6 +221,7 @@ class VoiceService : Service() {
                         }
                     }
                 },
+                drop = { onAudio { if (controller.dropRx()) prewarm() } },
                 needsSco = needsSco,
                 sco = { on -> onAudio { playbackSco.request(on) } },
                 prepare = { track.prepare() },
@@ -286,10 +287,7 @@ class VoiceService : Service() {
                 keyUp = { plant.onPtt(PTT_PRIMING) },
                 ensureForeground = { plant.pressedUnarmed() },
                 screenOn = { getSystemService(PowerManager::class.java)?.isInteractive == true },
-                prewarm = {
-                    controller.routeForWarmTrack() // ahead of the open, as for a cold burst's track
-                    onPlay { sink.prewarm() }
-                },
+                prewarm = ::prewarm,
             )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
@@ -455,6 +453,12 @@ class VoiceService : Service() {
     }
 
     private fun onAudio(task: () -> Unit) = audio.execute { task() } // discarded once shut down
+
+    /** On the audio thread, in a cool-down: its warm track opens, ahead of a reply. */
+    private fun prewarm() {
+        controller.routeForWarmTrack() // ahead of the open, as for a cold burst's track
+        onPlay { sink.prewarm() }
+    }
 
     private fun onPlay(task: () -> Unit) {
         playHandler.post { task() } // false once the thread quit

@@ -79,7 +79,8 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  *
  * The parameters are the hardware: [schedule] runs a task on the playback thread after a delay and returns its
  * cancel; [focus] and [sco] hand requests to the audio thread, which owns the controller and the SCO link (focus
- * true is the controller's enterRx, false its exitRx, which leaves a running transmit alone); [needsSco] says the route
+ * true is the controller's enterRx, false its exitRx, which leaves a running transmit alone; [drop] is its dropRx, for a
+ * key-up's run that no audio reached); [needsSco] says the route
  * is HFP-only Bluetooth; [prepare] builds a track without SCO and leaves it stopped; [open] starts that one, or builds
  * and starts another, over SCO behind the silence it is given, hands it to the writer and returns its number (0 for
  * none), and [close] takes it back and releases it, a built one too; [queued] is the most audio the mix holds for any
@@ -102,6 +103,7 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
 internal class TrackSink(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
     private val focus: (on: Boolean) -> Unit,
+    private val drop: () -> Unit,
     private val needsSco: () -> Boolean,
     private val sco: (on: Boolean) -> Unit,
     private val prepare: () -> Unit,
@@ -129,24 +131,33 @@ internal class TrackSink(
     private var trackOverSco = false
     private var holdingSco = false
     private var focusAnswersDue = 0
-    private var cancelIdle: (() -> Unit)? = null // FAILED's end
+    private var cancelIdle: (() -> Unit)? = null // FAILED's end, or that of a key-up's run no audio reached
     private var cancelSco: (() -> Unit)? = null // the PENDING_SCO deadline, or the SCO_HOT hold
     private var keyed = false // a key-up began this run and no audio has reached it yet (in FAILED: it failed so)
 
     /**
      * A speaker keyed up (D41): a sink at rest starts as a cold burst does, so its track plays before their audio
-     * comes; with none it goes as any burst does, after [TRACK_IDLE_MS] of silence. SCO waits for the audio, so a
-     * press alone never puts the headset's microphone on the air: a route that needs SCO by the focus answer ends the
-     * run ([onFocus]). A capture that begins under the key-up's track before any audio reached it moves the track into
-     * its audio session, at TALKING or at the first audio, a permit tone included. A run that failed before any audio
-     * stays FAILED while key-ups come, so a train during a call costs one attempt, and its first audio begins afresh:
-     * nothing of a burst is lost to a failure it never saw.
+     * comes. A run no audio reaches ends [TRACK_IDLE_MS] after the train, as a failed one does, and however it ends it
+     * gives focus back at once ([drop]): nobody spoke, so no warm window holds other apps' media for a reply. A
+     * cool-down the controller still owes (a press of ours that ended under the run, or one it began in) gets a warm
+     * track afresh, as at a burst's end, and a transmit that ends under the run makes its track the warm track at once
+     * ([prewarm]). SCO waits for the audio, so a press alone never puts the headset's microphone on the air: a route
+     * that needs SCO by the focus answer ends the run ([onFocus]), and by the first audio rebuilds it ([demand]). A
+     * capture that begins under the key-up's track before any audio reached it moves the track into its audio session,
+     * at TALKING or at the first audio, a permit tone included. A run that failed before any audio stays FAILED while
+     * key-ups come, so a train during a call costs one attempt, and its first audio begins afresh: nothing of a burst is
+     * lost to a failure it never saw.
      */
     fun keyUp() {
         when {
             state == State.IDLE && !needsSco() -> {
                 begin()
                 keyed = true
+                endDryLater()
+            }
+
+            keyed && (state == State.AWAITING_FOCUS || state == State.ACTIVE) -> {
+                endDryLater()
             }
 
             state == State.FAILED && keyed -> {
@@ -164,7 +175,7 @@ internal class TrackSink(
             State.WARM -> if (needsSco() || !joined()) rebuild() else rewarm()
             State.SCO_HOT -> resume()
             State.FAILED -> if (dry) restart() else discardBurst()
-            State.ACTIVE -> if (dry && !joined()) reopenDry(audioWaits = true)
+            State.ACTIVE -> if (dry) dryAudio()
             State.AWAITING_FOCUS, State.PENDING_SCO -> Unit // the mix holds it until the track plays
         }
     }
@@ -236,7 +247,7 @@ internal class TrackSink(
      * reply within it starts at once.
      */
     fun onIdle(n: Int) {
-        if (state != State.ACTIVE || n != track || queued() > 0) return
+        if (state != State.ACTIVE || n != track || queued() > 0 || keyed) return // a key-up's run ends on its own timer
         if (!trackOverSco) {
             state = State.WARM
             focus(false)
@@ -253,9 +264,18 @@ internal class TrackSink(
      * A transmit burst ended, and its exitTx left focus and the mode to the controller's cool-down, whose give-back
      * ([onFocusReturned]) comes after this call: a track without SCO opens and plays silence (WARM) until then, unless
      * one is open, a burst is under way or failed, or the route needs SCO, whose link it would hold. On the speaker
-     * route the controller selected the speaker for it first (AudioControllerImpl.routeForWarmTrack).
+     * route the controller selected the speaker for it first (AudioControllerImpl.routeForWarmTrack). A key-up's run
+     * that no audio reached has a track playing silence already: it becomes the warm track.
      */
     fun prewarm() {
+        if (state == State.ACTIVE && keyed) {
+            cancelIdle?.invoke()
+            cancelIdle = null
+            keyed = false
+            state = State.WARM
+            focus(false)
+            return
+        }
         if (state != State.IDLE || needsSco()) return
         track = open(false, 0)
         if (track != 0) state = State.WARM
@@ -272,6 +292,18 @@ internal class TrackSink(
         if (state != State.WARM) return
         track = open(false, 0)
         if (track == 0) state = State.IDLE // a warm track holds no focus
+    }
+
+    /**
+     * The first audio reached a key-up's track: it starts over SCO if the route came to need it since, as on a warm
+     * track, and in a capture's session if one began under it.
+     */
+    private fun dryAudio() {
+        if (needsSco()) {
+            rebuild()
+        } else if (!joined()) {
+            reopenDry(audioWaits = true)
+        }
     }
 
     /**
@@ -335,7 +367,7 @@ internal class TrackSink(
         }
     }
 
-    /** Releases everything at once: unbind, death, shutdown. */
+    /** Releases everything at once: unbind, death, shutdown. A key-up's run that no audio reached gives focus back at once. */
     fun teardown() {
         cancelIdle?.invoke()
         cancelIdle = null
@@ -350,9 +382,29 @@ internal class TrackSink(
         trackOverSco = false
         // A focus answer still due finds the sink no longer waiting; the controller gets exitRx after enterRx. WARM
         // holds none: it gave focus back, or a burst's end opened it without asking.
-        if (state != State.IDLE && state != State.FAILED && state != State.WARM) focus(false)
+        if (state != State.IDLE && state != State.FAILED && state != State.WARM) {
+            if (keyed) drop() else focus(false)
+        }
         state = State.IDLE
         keyed = false
+    }
+
+    /**
+     * A key-up's run ends [TRACK_IDLE_MS] after the train unless audio reached it ([keyUp]). Audio held up longer, as a
+     * stall on LTE may, begins afresh as a cold burst; Timing logs each end (rx.dry), so S2's runs can size the wait.
+     */
+    private fun endDryLater() {
+        cancelIdle?.invoke()
+        cancelIdle =
+            schedule(
+                TRACK_IDLE_MS + PREPARE_GAP_MS, // past the gap between the key-ups prepare passes on, as FAILED's end
+                Runnable {
+                    if (keyed && (state == State.AWAITING_FOCUS || state == State.ACTIVE)) {
+                        Timing.event("rx.dry")
+                        teardown()
+                    }
+                },
+            )
     }
 
     private fun begin() {

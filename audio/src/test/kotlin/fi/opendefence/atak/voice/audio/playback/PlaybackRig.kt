@@ -108,6 +108,15 @@ internal class PlaybackRig(
                         }
                     }
                 },
+                drop = {
+                    events += "drop"
+                    clock.execute {
+                        if (controller.dropRx()) {
+                            controller.routeForWarmTrack()
+                            clock.execute { sink.prewarm() }
+                        }
+                    }
+                },
                 needsSco = { hfpOnly },
                 sco = { on ->
                     events += if (on) "sco" else "unsco"

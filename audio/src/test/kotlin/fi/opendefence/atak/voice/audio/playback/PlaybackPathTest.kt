@@ -13,6 +13,7 @@ import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.timings
 import fi.opendefence.atak.voice.audio.tx.FakeEncoder
@@ -81,6 +82,19 @@ class PlaybackPathTest {
         rig.burst(1)
         rig.run(100)
         assertEquals(2, rig.track.opens, "after the window a burst opens a new track")
+    }
+
+    @Test
+    fun `a key-up nobody follows gives focus and the track back after its train, with no warm window`() {
+        val rig = PlaybackRig()
+        rig.sink.keyUp()
+        rig.run(TRACK_IDLE_MS + PREPARE_GAP_MS - 10)
+        assertTrue(rig.audio.holdsFocus && rig.sink.playing, "the track plays ahead of the audio")
+        rig.run(20)
+        assertEquals(listOf("focus", "open", "close", "drop"), rig.events)
+        assertFalse(rig.audio.holdsFocus, "given back at once: nobody spoke")
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        assertEquals(TrackSink.State.IDLE, rig.sink.state)
     }
 
     @Test
@@ -267,6 +281,47 @@ class PlaybackPathTest {
         assertEquals(1, rig.audio.requests, "transmit's: the reply's enterRx only ended the cool-down")
         rig.run(WARM_WINDOW_MS)
         assertEquals("close", rig.events.last(), "the track went with the give-back")
+    }
+
+    @Test
+    fun `a press that ends under a key-up nobody follows keeps its cool-down, on the key-up's track`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(500)
+        rig.sink.keyUp() // another talker keys up and lets go
+        rig.run(300)
+        assertEquals(TrackSink.State.ACTIVE, rig.sink.state)
+        tx.controller.stop()
+        rig.run(TRACK_IDLE_MS + PREPARE_GAP_MS)
+        assertEquals(TrackSink.State.WARM, rig.sink.state, "the key-up's track is the warm track")
+        assertTrue(rig.audio.holdsFocus, "the press's cool-down")
+        assertFalse("drop" in rig.events)
+        rig.run(WARM_WINDOW_MS)
+        assertFalse(rig.audio.holdsFocus)
+        assertEquals(TrackSink.State.IDLE, rig.sink.state)
+    }
+
+    @Test
+    fun `a key-up's run that began in a cool-down leaves it a warm track at its end`() {
+        val rig = PlaybackRig()
+        val tx = TxOnPlayback(rig)
+        tx.controller.tones = false
+        tx.press()
+        rig.run(1_000)
+        tx.controller.stop()
+        rig.run(10)
+        assertEquals(TrackSink.State.WARM, rig.sink.state)
+        rig.sink.onRoute(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) // the warm track goes, the press's cool-down stays
+        rig.run(10)
+        rig.sink.keyUp() // a key-up nobody follows, inside the cool-down
+        rig.run(TRACK_IDLE_MS + PREPARE_GAP_MS + 20)
+        assertEquals(TrackSink.State.WARM, rig.sink.state, "the cool-down's warm track, opened afresh")
+        assertTrue(rig.audio.holdsFocus)
+        rig.run(WARM_WINDOW_MS)
+        assertFalse(rig.audio.holdsFocus)
+        assertEquals(TrackSink.State.IDLE, rig.sink.state)
     }
 
     @Test

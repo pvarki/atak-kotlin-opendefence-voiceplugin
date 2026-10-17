@@ -74,7 +74,8 @@ internal class SystemAudio(
  * everywhere.
  *
  * After an orderly end focus, the mode and the volume are kept for [coolDownMs] and then given back together,
- * so a quick reply finds everything warm and paused media never resumes into the voice-call route in between. The
+ * so a quick reply finds everything warm and paused media never resumes into the voice-call route in between; after a
+ * key-up's run that played nothing ([dropRx]) they go back at once, as nobody spoke. The
  * restore puts the volume back only while it is still the raised one: a volume the user changed is left alone.
  * Android keeps a volume per output and sets only the current one's, so the floor is raised per stream and output,
  * and each raise is put back while its output is current: at the give-back, or later, once its output is current again
@@ -121,6 +122,7 @@ internal class AudioControllerImpl(
     private var ownsSpeaker = false
     private var restore: ScheduledFuture<*>? = null
     private var cooling = false // both directions ended in order; focus is held until the restore
+    private var coolDownOwed = false // playback's end owes a cool-down: it began in one, or transmit ended under it
 
     override val warm: Boolean
         get() = rx || tx || cooling
@@ -128,6 +130,7 @@ internal class AudioControllerImpl(
     /** Incoming voice is about to play. True when focus is held afterwards; never engages SCO. */
     fun enterRx(): Boolean {
         if (rx) return true
+        coolDownOwed = cooling
         if (!tx) {
             if (!cooling && !focus("playback")) return false
             // A cold burst on the speaker plays without the mode: see the class comment.
@@ -149,7 +152,7 @@ internal class AudioControllerImpl(
     override fun exitTx() {
         if (!tx) return
         tx = false
-        if (!rx) release()
+        if (!rx) release() else coolDownOwed = true
     }
 
     /** Playback ended. Transmit, if it runs, keeps focus, the mode and SCO. */
@@ -159,6 +162,19 @@ internal class AudioControllerImpl(
         if (tx) return
         engageForPlayback() // in the burst's silence, for a reply press
         release()
+    }
+
+    /**
+     * Playback that played nothing ended: a key-up's run that no audio reached (D41). Nobody spoke, so nothing waits
+     * for a reply: focus, the mode and the volume go back at once, unless transmit runs, or a cool-down is owed (the run
+     * began in one, or a transmit ended under it), which then comes as after exitRx. True when that cool-down came with
+     * no transmit running: its warm track is the caller's to open, as a transmit's end opens one.
+     */
+    fun dropRx(): Boolean {
+        if (!rx) return false
+        val owed = tx || coolDownOwed
+        if (owed) exitRx() else giveBack()
+        return owed && !tx
     }
 
     /** Drops everything at once, the cool-down included: unbind, death, teardown. Safe in any state. */
