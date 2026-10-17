@@ -10,6 +10,7 @@ import android.media.AudioManager
  */
 class FakeAudio {
     var mode = AudioManager.MODE_NORMAL
+    val modes = mutableListOf<Int>() // every mode set, in order
     var otherAppMode = AudioManager.MODE_NORMAL
     var volume = MIN_VOLUME // AOSP's minimum index for STREAM_VOICE_CALL
     var stream = AudioManager.STREAM_VOICE_CALL // the stream voice plays on
@@ -34,7 +35,10 @@ class FakeAudio {
                 abandons++
                 holdsFocus = false
             },
-            setMode = { mode = it },
+            setMode = {
+                mode = it
+                modes += it
+            },
             speakerOn = { speaker },
             setSpeaker = {
                 speakerCalls += it

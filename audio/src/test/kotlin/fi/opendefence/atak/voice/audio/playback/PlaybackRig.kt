@@ -129,6 +129,7 @@ internal class PlaybackRig(
                 queued = playback::queued,
                 discard = playback::discard,
                 routedType = { null },
+                fast = { false },
                 retarget = {},
                 joined = { joined },
                 reply = { clock.execute { controller.prepareReply() } },

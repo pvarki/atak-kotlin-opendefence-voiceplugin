@@ -109,6 +109,7 @@ internal class TrackSink(
     private val queued: () -> Int,
     private val discard: () -> Unit,
     private val routedType: () -> Int?,
+    private val fast: () -> Boolean,
     private val retarget: () -> Unit,
     private val joined: () -> Boolean,
     private val reply: () -> Unit,
@@ -287,6 +288,7 @@ internal class TrackSink(
             state == State.WARM -> teardown()
             offBluetooth && holdingSco -> rebuild()
             internal && state == State.ACTIVE && !trackOverSco && routedType() != type -> rebuild()
+            state == State.ACTIVE && !trackOverSco && fast() != isFast(type) -> rebuild()
             state == State.ACTIVE && !trackOverSco -> retarget()
         }
     }
@@ -404,10 +406,11 @@ internal class TrackSink(
  * On the speaker and wired routes, USB included, it is the fast track (D42): game usage at low latency, the one usage
  * the platform grants low latency on an SM-A356B, where the call usage's request comes back refused. That moves the
  * track off the call path, so its level follows the media volume, not the call volume, and the call path's echo
- * canceller no longer has it: the mix mutes while transmitting there (half-duplex, AudioPlayback). On an SM-A356B's
- * speaker it played ~45 ms sooner in a conversation and ~35 ms later at a cold start (VOICE-250MS-PLAN). Over SCO, on
- * the earpiece and with no route it is the call track: voice-communication usage at the call volume. [fast] tells
- * which one is open.
+ * canceller no longer has it: the mix mutes while transmitting there (half-duplex, AudioPlayback). The call mode, whose
+ * every entry mutes the media strategy for 2 s, stays off those routes (D51, AudioControllerImpl). On an SM-A356B's
+ * speaker it played ~40 ms sooner in a conversation (VOICE-250MS-PLAN). Over SCO, on the earpiece and with no route
+ * it is the call track: voice-communication usage at the call volume. [fast] tells which one is open; [FAST_OUTPUT]
+ * false keeps the call track, and the call mode, on every route.
  *
  * It joins the live capture's
  * audio session ([captureSession]), so the echo canceller has the downlink to subtract from the microphone, and has
@@ -600,6 +603,12 @@ internal fun unplayedMs(
     head: Int,
 ): Long = ((written.toInt() - head).coerceAtLeast(0) * 1000L + SAMPLE_RATE_HZ - 1) / SAMPLE_RATE_HZ
 
+/**
+ * D51's switch: true plays the speaker, wired and USB routes on the fast track, with the call mode kept off them
+ * (AudioControllerImpl); false puts every route back on the call track and the call mode.
+ */
+internal const val FAST_OUTPUT = true
+
 /** The outputs the fast track plays on: the speaker and wired ones, USB included (D42). */
 private val FAST_ROUTES =
     setOf(
@@ -611,4 +620,4 @@ private val FAST_ROUTES =
     )
 
 /** Whether playback on an output of [type] (null: none) is the fast track (PcmTrack). */
-internal fun isFast(type: Int?): Boolean = type != null && type in FAST_ROUTES
+internal fun isFast(type: Int?): Boolean = FAST_OUTPUT && type != null && type in FAST_ROUTES

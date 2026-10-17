@@ -270,6 +270,87 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `on the fast routes nothing sets the call mode or selects the speaker, and focus and the floor still hold`() {
+        val fast =
+            AudioControllerImpl(
+                scheduler,
+                audio.system,
+                useSpeaker = { true },
+                onSuspend = {},
+                onFocusLost = {},
+                onGiveBack = { givenBack++ },
+                coolDownMs = { WARM_WINDOW_MS },
+                fastRoute = { true },
+            )
+        audio.stream = AudioManager.STREAM_MUSIC
+        assertTrue(fast.enterRx()) // a cold burst
+        fast.prepareReply() // its last audio heard
+        fast.exitRx()
+        fast.routeForWarmTrack()
+        assertTrue(fast.enterTx()) // a reply press in the cool-down
+        fast.exitTx()
+        scheduler.advance(WARM_WINDOW_MS - 1)
+        assertTrue(fast.enterTx()) // another, from the cool-down's end
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode, "the call mode never came")
+        assertEquals(emptyList(), audio.speakerCalls, "nor the speaker as the communication device")
+        assertTrue(audio.holdsFocus)
+        assertEquals(1, audio.requests, "one focus throughout")
+        assertEquals(2, audio.volume, "the floor, on the media stream")
+        fast.exitTx()
+        scheduler.advance(WARM_WINDOW_MS)
+        assertFalse(audio.holdsFocus)
+        assertEquals(1, givenBack)
+        assertEquals(1, audio.volume, "restored")
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+    }
+
+    @Test
+    fun `a call mode left from a route that was not fast is withdrawn once the route is fast, never entered there`() {
+        var fastNow = false
+        val c =
+            AudioControllerImpl(
+                scheduler,
+                audio.system,
+                useSpeaker = { false },
+                onSuspend = {},
+                onFocusLost = {},
+                onGiveBack = {},
+                coolDownMs = { WARM_WINDOW_MS },
+                fastRoute = { fastNow },
+            )
+        assertTrue(c.enterTx()) // on a headset over SCO: the call mode
+        c.exitTx()
+        fastNow = true // the headset went, in the cool-down: the speaker
+        assertTrue(c.enterTx())
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode, "withdrawn at the first press there")
+        c.exitTx()
+        scheduler.advance(WARM_WINDOW_MS - 1)
+        assertTrue(c.enterTx())
+        c.exitTx()
+        scheduler.advance(WARM_WINDOW_MS)
+        assertEquals(listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_NORMAL), audio.modes)
+    }
+
+    @Test
+    fun `a cold press on a fast route transmits without the call mode`() {
+        val fast =
+            AudioControllerImpl(
+                scheduler,
+                audio.system,
+                useSpeaker = { false },
+                onSuspend = {},
+                onFocusLost = {},
+                onGiveBack = {},
+                coolDownMs = { WARM_WINDOW_MS },
+                fastRoute = { true },
+            )
+        assertTrue(fast.enterTx())
+        assertTrue(fast.tx)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        assertTrue(audio.holdsFocus)
+    }
+
+    @Test
     fun `on the fast track the volume raised and restored is the media stream's`() {
         audio.stream = AudioManager.STREAM_MUSIC
         controller.enterRx()

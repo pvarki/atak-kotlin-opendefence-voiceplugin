@@ -29,6 +29,7 @@ class TrackSinkTest {
     private var tracks = 0
     private var routed: Int? = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
     private var joined = true
+    private var fastTrack = false
 
     private val sink: TrackSink =
         TrackSink(
@@ -56,6 +57,7 @@ class TrackSinkTest {
                 queued = 0
             },
             routedType = { routed },
+            fast = { fastTrack },
             retarget = { events += "retarget" },
             joined = { joined },
             reply = { events += "reply" },
@@ -556,6 +558,7 @@ class TrackSinkTest {
 
     @Test
     fun `a flip between speaker and earpiece rebuilds the track for the audio still held, other changes retarget it`() {
+        fastTrack = true // the speaker's track (D51)
         audio()
         clock.runUntilIdle()
         sink.onRoute(AudioDeviceInfo.TYPE_WIRED_HEADSET)
@@ -572,6 +575,15 @@ class TrackSinkTest {
         assertEquals(TrackSink.State.IDLE, sink.state, "nothing held: the next audio opens one")
         sink.onRoute(null) // nothing to do while idle
         assertEquals(TrackSink.State.IDLE, sink.state)
+    }
+
+    @Test
+    fun `a route that changes whether playback is fast rebuilds the playing track as the other kind`() {
+        fastTrack = true
+        audio()
+        clock.runUntilIdle()
+        sink.onRoute(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) // the speaker's fast track, now facing a headset
+        assertEquals(listOf("close", "unfocus", "focus", "prepare"), events.takeLast(4), "the mix still holds audio")
     }
 
     @Test

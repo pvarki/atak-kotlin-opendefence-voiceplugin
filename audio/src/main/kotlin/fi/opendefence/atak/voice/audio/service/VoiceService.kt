@@ -166,6 +166,8 @@ class VoiceService : Service() {
         // policy.start() runs below.
         policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime) { on -> plant.bluetooth(on) }
         val needsSco = policy::needsSco
+        // Playback is the fast track, and the call mode stays off (D51): the speaker, wired and USB without SCO.
+        val fastRoute = { scoLink.holdersCount() == 0 && isFast(router.preferredDevice()?.type) }
         controller =
             AudioControllerImpl.create(
                 context = this,
@@ -181,13 +183,8 @@ class VoiceService : Service() {
                 onGiveBack = { onPlay { sink.onFocusReturned() } },
                 coolDownMs = { if (needsSco()) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
                 // The fast track plays at the media volume (PcmTrack), the call track at the voice-call one.
-                voiceStream = {
-                    if (scoLink.holdersCount() == 0 && isFast(router.preferredDevice()?.type)) {
-                        AudioManager.STREAM_MUSIC
-                    } else {
-                        AudioManager.STREAM_VOICE_CALL
-                    }
-                },
+                voiceStream = { if (fastRoute()) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL },
+                fastRoute = fastRoute,
             )
         capture =
             AudioCapture(
@@ -233,8 +230,10 @@ class VoiceService : Service() {
                 queued = { playback.queued() },
                 discard = { playback.discard() },
                 routedType = { track.routedType() },
+                fast = { track.fast },
                 retarget = { track.retarget() },
-                joined = { track.joined() },
+                // A fast track plays nothing while transmitting (half-duplex): no canceller needs it in the capture's session.
+                joined = { track.fast || track.joined() },
                 reply = { onAudio { controller.prepareReply() } },
             )
         playback =

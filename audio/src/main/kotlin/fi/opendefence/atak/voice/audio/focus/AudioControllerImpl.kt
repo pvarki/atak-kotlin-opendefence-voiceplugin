@@ -62,8 +62,14 @@ internal class SystemAudio(
  * A cold burst on the speaker route (playback from idle, outside the cool-down) asks for focus only and plays at once
  * on its track's own route, so the mode's switch (about 200 ms on an SM-A356B) never delays its first words. It
  * engages once its last audio has been heard ([prepareReply]), or at its end (exitRx) when no terminator said so, so
- * a reply press finds the mode held, and at once when a press comes during it: transmit always runs in the mode.
+ * a reply press finds the mode held, and at once when a press comes during it: transmit runs in the mode there.
  * Every other route engages on entering: SCO needs the mode, and only the speaker was measured without it.
+ *
+ * On the fast routes ([fastRoute]: the speaker, wired and USB without SCO, where playback is the fast track) the
+ * controller never sets the call mode, for playback or for transmit, and selects no speaker (D51, VOICE-250MS-PLAN):
+ * each entry into the mode mutes the media strategy, the fast track's, for 2 s (AudioPolicyManager::setPhoneState),
+ * and the fast track needs nothing of the call path. Focus, the cool-down and the volume floor apply there as
+ * everywhere.
  *
  * After an orderly end focus, the mode and the volume are kept for [coolDownMs] and then given back together,
  * so a quick reply finds everything warm and paused media never resumes into the voice-call route in between. The
@@ -91,6 +97,7 @@ internal class AudioControllerImpl(
     private val onFocusLost: () -> Unit,
     private val onGiveBack: () -> Unit,
     private val coolDownMs: () -> Long,
+    private val fastRoute: () -> Boolean = { false },
 ) : AudioController {
     /** Playback runs: from a granted enterRx until its exitRx, a focus loss or returnToIdle. */
     internal var rx = false
@@ -158,7 +165,7 @@ internal class AudioControllerImpl(
      * back with the rest.
      */
     fun routeForWarmTrack() {
-        if (cooling) selectSpeaker()
+        if (cooling && !fastRoute()) selectSpeaker()
     }
 
     /** A cold burst played out: the mode comes now, in silence, for a reply press (see the class comment). */
@@ -211,16 +218,21 @@ internal class AudioControllerImpl(
 
     /** Engages with the speaker selected first on the speaker route: see the class comment. */
     private fun engageForPlayback() {
-        selectSpeaker()
+        if (!fastRoute()) selectSpeaker()
         engage()
     }
 
-    /** Focus is held from here on, so a pending give-back is cancelled. */
+    /** Focus is held from here on, so a pending give-back is cancelled; the call mode comes off the fast routes only. */
     private fun engage() {
         cancelRestore()
         cooling = false
-        modeSet = true
-        system.setMode(AudioManager.MODE_IN_COMMUNICATION)
+        if (!fastRoute()) {
+            modeSet = true
+            system.setMode(AudioManager.MODE_IN_COMMUNICATION)
+        } else if (modeSet) {
+            modeSet = false // a route that was not fast set it: leaving the mode mutes nothing
+            system.setMode(AudioManager.MODE_NORMAL)
+        }
         raiseVolume()
     }
 
@@ -276,6 +288,7 @@ internal class AudioControllerImpl(
             onGiveBack: () -> Unit,
             coolDownMs: () -> Long,
             voiceStream: () -> Int,
+            fastRoute: () -> Boolean,
         ): AudioControllerImpl {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             lateinit var controller: AudioControllerImpl
@@ -332,6 +345,7 @@ internal class AudioControllerImpl(
                     onFocusLost = onFocusLost,
                     onGiveBack = onGiveBack,
                     coolDownMs = coolDownMs,
+                    fastRoute = fastRoute,
                 )
             return controller
         }
