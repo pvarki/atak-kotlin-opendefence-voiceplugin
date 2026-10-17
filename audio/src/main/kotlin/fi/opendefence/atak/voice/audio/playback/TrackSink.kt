@@ -521,7 +521,9 @@ internal class PcmTrack(
      */
     fun open(overSco: Boolean): OutTrack? {
         val wantFast = !overSco && isFast(preferred()?.type)
-        val built = ready.takeUnless { overSco || readyFast != wantFast }
+        val session = captureSession()
+        // A call track built ahead outside a capture that began since would stay out of its echo canceller's reach.
+        val built = ready?.takeUnless { overSco || readyFast != wantFast || (!wantFast && session != 0 && it.audioSessionId != session) }
         if (built != null) ready = null
         close()
         val t = built?.apply { preferredDevice = preferred() } ?: build(overSco, wantFast) ?: return null

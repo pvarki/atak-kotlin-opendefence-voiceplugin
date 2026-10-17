@@ -97,6 +97,22 @@ class PcmTrackTest {
     }
 
     @Test
+    fun aCallTrackBuiltAheadOfACaptureIsNotTheOneThatStartsDuringIt() {
+        val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
+        try {
+            pcm.prepare() // a key-up's or a cold burst's track, before the press
+            val ahead = checkNotNull(pcm.ready)
+            captureSession = audio.generateAudioSessionId() // the press's record began meanwhile
+            assertNotNull(pcm.open(overSco = false))
+            assertNotEquals(ahead, pcm.track)
+            assertEquals(captureSession, checkNotNull(pcm.track).audioSessionId)
+            assertEquals("released", AudioTrack.STATE_UNINITIALIZED, ahead.state)
+        } finally {
+            pcm.close()
+        }
+    }
+
+    @Test
     fun theTrackBuiltAheadIsTheOneThatStartsAndCloseReleasesOneNeverStarted() {
         try {
             pcm.prepare()
