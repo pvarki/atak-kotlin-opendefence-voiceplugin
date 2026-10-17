@@ -759,11 +759,12 @@ class VoicePlugin(
         const val WAKE_LOCK_TAG = "OpenDefenceVoice:link"
 
         /**
-         * D41's fleet switch: whether our presses send key-up beacons. Off until the owner turns it on after S4. A key-up
-         * has an empty payload and no terminator, which plugins from before D41 and the browser client drop unplayed:
-         * only the browser's talker line lights from the press.
+         * D41's switch: whether our presses send key-ups. On by the owner's word (2026-10-17); a build constant, so
+         * turning it off takes a build too. A key-up has an empty payload and no terminator, which plugins from before
+         * D41 and the browser client drop unplayed; a browser client from before its key-up fix lights its talker line
+         * from the press.
          */
-        const val BEACONS = false
+        const val BEACONS = true
     }
 }
 
