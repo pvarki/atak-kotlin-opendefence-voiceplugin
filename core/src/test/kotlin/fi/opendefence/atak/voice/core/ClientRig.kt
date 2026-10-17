@@ -85,6 +85,9 @@ internal class ClientRig(
     private val silent = if (murmur) null else LoopbackServer.silent()
     val states = mutableListOf<VoiceState>()
     val voices = mutableListOf<Triple<Int, List<Byte>, Boolean>>()
+    var powerSaving = false
+    var online = true
+    val awakes = mutableListOf<Long>() // each keep-awake the client asked for, 0 to sleep
     val client =
         VoiceClient(
             {
@@ -95,6 +98,9 @@ internal class ClientRig(
             fake?.port ?: silent!!.port,
             scheduler,
             timing,
+            powerSaving = { powerSaving },
+            network = { online },
+            awake = { awakes += it },
         ).apply {
             onState = { states += it }
             onVoice = { session, opus, last -> voices += Triple(session, opus.toList(), last) }

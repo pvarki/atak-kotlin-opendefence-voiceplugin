@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.core
 
 import fi.opendefence.atak.voice.core.session.Event
+import fi.opendefence.atak.voice.core.session.MumbleSession
 import fi.opendefence.atak.voice.core.tls.Dial
 import fi.opendefence.atak.voice.core.wire.Mumble
 import fi.opendefence.atak.voice.core.wire.MumbleVoicePacket
@@ -36,6 +37,74 @@ class VoiceClientTest {
         rig.scheduler.advance(1)
         assertEquals(gen + 1, rig.client.generation, "no redial at $ms ms")
         assertEquals(Link.CONNECTING, rig.state.link)
+    }
+
+    @Test
+    fun `the CPU stays awake from a dial through the session, renewed at each Ping, and may sleep once closed`() {
+        rig.connect()
+        assertEquals(listOf(VoiceClient.DIAL_AWAKE_MS), rig.awakes, "for the dial")
+        rig.event(Event.Secured)
+        val handshake = MumbleSession.READ_TIMEOUT_MS + VoiceClient.AWAKE_SLACK_MS
+        assertEquals(handshake, rig.awakes.last(), "for the handshake's bound on the wait for ServerSync")
+        rig.scheduler.advance(MumbleSession.PING_MS)
+        val held = MumbleSession.PING_MS + VoiceClient.AWAKE_SLACK_MS
+        assertEquals(held, rig.awakes.last(), "a Ping renews, before the sync too")
+        rig.sync()
+        rig.scheduler.advance(MumbleSession.PING_MS)
+        assertEquals(listOf(VoiceClient.DIAL_AWAKE_MS, handshake, held, held, held), rig.awakes, "at the sync and each Ping")
+        rig.disconnect()
+        assertEquals(0L, rig.awakes.last(), "asleep once closed")
+    }
+
+    @Test
+    fun `backoffs that retry soon keep the CPU awake with a network, for AWAKE_ATTEMPTS tries`() {
+        rig.connect()
+        val delays = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 60_000L)
+        for ((i, ms) in delays.withIndex()) {
+            rig.event(Event.Ended(Refusal.LINK_LOST, null))
+            val expected = if (i < VoiceClient.AWAKE_ATTEMPTS) ms + VoiceClient.DIAL_AWAKE_MS else 0L
+            assertEquals(expected, rig.awakes.last(), "backoff ${i + 1}")
+            rig.scheduler.advance(ms)
+            assertEquals(VoiceClient.DIAL_AWAKE_MS, rig.awakes.last(), "its redial holds before the dial")
+        }
+    }
+
+    @Test
+    fun `no network, a LONG backoff and a refusal let the CPU sleep`() {
+        rig.connect()
+        rig.online = false
+        rig.event(Event.Ended(Refusal.LINK_LOST, null))
+        assertEquals(0L, rig.awakes.last(), "no network to redial over")
+        rig.online = true
+        rig.scheduler.advance(1_000)
+        rig.event(Event.Ended(Refusal.WRONG_USER_PW, null))
+        assertEquals(0L, rig.awakes.last(), "a LONG backoff sleeps")
+        rig.scheduler.advance(30_000)
+        rig.event(Event.Ended(Refusal.TLS, null))
+        assertEquals(0L, rig.awakes.last(), "refused: nothing to wake for")
+    }
+
+    @Test
+    fun `power saving pings every PING_SAVING_MS with the read timeout to match, both read at each dial`() {
+        rig.powerSaving = true
+        rig.connect()
+        assertEquals(MumbleSession.readTimeoutMs(MumbleSession.PING_SAVING_MS), rig.client.sessionReadTimeoutMs)
+        rig.event(Event.Secured)
+        rig.sync()
+        val saving = MumbleSession.PING_SAVING_MS + VoiceClient.AWAKE_SLACK_MS
+        assertEquals(saving, rig.awakes.last())
+        val before = rig.awakes.size
+        rig.scheduler.advance(MumbleSession.PING_SAVING_MS - 1)
+        assertEquals(before, rig.awakes.size, "no Ping before PING_SAVING_MS")
+        rig.scheduler.advance(1)
+        assertEquals(saving, rig.awakes.last())
+        assertEquals(before + 1, rig.awakes.size)
+        rig.powerSaving = false
+        rig.connect()
+        assertEquals(MumbleSession.READ_TIMEOUT_MS, rig.client.sessionReadTimeoutMs, "the redial read it again")
+        assertEquals(MumbleSession.READ_TIMEOUT_MS, MumbleSession.readTimeoutMs(MumbleSession.PING_MS))
+        assertTrue(MumbleSession.readTimeoutMs(MumbleSession.PING_SAVING_MS) > 2 * MumbleSession.PING_SAVING_MS)
+        assertTrue(30_000 - MumbleSession.PING_SAVING_MS >= 10_000, "10 s inside Murmur's 30 s timeout")
     }
 
     @Test

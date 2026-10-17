@@ -33,6 +33,16 @@ import java.util.concurrent.TimeUnit
  * inside Murmur's default bucket.
  *
  * [timing] turns on the M2 measurement lines ([logTiming]): each voice packet written and read. Debug builds only.
+ *
+ * The link keeps the CPU awake through [awake] (D28, VOICE-FIELD-PLAN), so the Ping and the timeouts run on time on
+ * a locked phone and Murmur, which drops a client silent for 30 s, keeps the session: for [DIAL_AWAKE_MS] from each
+ * dial, the key's load, the connect and the handshake's read bound; from the handshake for that bound, and from the
+ * sync for a Ping period, each with [AWAKE_SLACK_MS], renewed at each Ping; through the first [AWAKE_ATTEMPTS]
+ * backoffs of a tier that retries soon, and their dials, while [network] says a usable network exists, so a server
+ * back after a restart is found on time; and not at all through a LONG backoff, a refusal, a backoff with no network,
+ * or after [disconnect]. [powerSaving], read at each dial, pings every [MumbleSession.PING_SAVING_MS] instead of
+ * [MumbleSession.PING_MS]: a mobile radio then idles between Pings, at the cost of waking up for a pause's first
+ * words.
  */
 class VoiceClient(
     private val dial: () -> Dial,
@@ -41,6 +51,11 @@ class VoiceClient(
     private val port: Int,
     private val scheduler: ScheduledExecutorService,
     private val timing: Boolean = false,
+    private val powerSaving: () -> Boolean = { false },
+    /** Whether a usable default network exists, so a backoff's redial can succeed; any thread may answer. */
+    private val network: () -> Boolean = { true },
+    /** Keeps the CPU awake for this many ms from now, or lets it sleep at 0; on the core thread. */
+    private val awake: (ms: Long) -> Unit = {},
 ) {
     /** Every new snapshot, on the core thread. */
     @Volatile
@@ -71,6 +86,7 @@ class VoiceClient(
     private var attempt = 0
     private var timer: Future<*>? = null
     private var ping: Future<*>? = null
+    private var pingMs = MumbleSession.PING_MS // this session's period, chosen at its dial
     private var username = ""
     private var self = 0
     private var nets = Nets()
@@ -84,6 +100,9 @@ class VoiceClient(
     private var sequence = 0L
     private val talking = HashMap<Int, Future<*>>()
     private var state = VoiceState()
+
+    /** The live session's read timeout after its sync, for the tests. */
+    internal val sessionReadTimeoutMs: Int? get() = session?.readTimeoutMs
 
     /** The current generation, for tests that post events with [onEvent]. */
     internal val generation: Int get() = gen
@@ -175,6 +194,7 @@ class VoiceClient(
         endSession()
         gen++
         val g = gen
+        keep(DIAL_AWAKE_MS)
         val (factory, name) =
             try {
                 val d = dial()
@@ -186,7 +206,16 @@ class VoiceClient(
             }
         username = name
         link = Link.CONNECTING
-        session = MumbleSession(factory, host, port, deliver = { e -> onEvent(g, e) }, timing = timing).also { it.start() }
+        pingMs = if (powerSaving()) MumbleSession.PING_SAVING_MS else MumbleSession.PING_MS
+        session =
+            MumbleSession(
+                factory,
+                host,
+                port,
+                deliver = { e -> onEvent(g, e) },
+                readTimeoutMs = MumbleSession.readTimeoutMs(pingMs),
+                timing = timing,
+            ).also { it.start() }
         publishNow()
     }
 
@@ -204,6 +233,8 @@ class VoiceClient(
         refusal = r
         serverText = text
         val delay = r.retry.delayMs(attempt)
+        val held = delay?.takeIf { r.retry != Retry.LONG && attempt < AWAKE_ATTEMPTS && network() }
+        keep(if (held != null) held + DIAL_AWAKE_MS else 0)
         if (delay == null) {
             link = Link.REFUSED // STOP: the next connect() retries
         } else {
@@ -220,6 +251,7 @@ class VoiceClient(
         if (closed) return // a callback of that publish disconnected already
         closed = true
         endSession()
+        keep(0)
         gen++
         link = Link.CLOSED
         publish(VoiceState())
@@ -261,12 +293,18 @@ class VoiceClient(
                 .setOpus(true)
                 .build(),
         )
-        ping = every(MumbleSession.PING_MS) { send(MumbleMessageType.PING, Mumble.Ping.getDefaultInstance()) }
+        keep(MumbleSession.READ_TIMEOUT_MS + AWAKE_SLACK_MS) // the handshake's bound on the wait for ServerSync
+        ping =
+            every(pingMs) {
+                send(MumbleMessageType.PING, Mumble.Ping.getDefaultInstance())
+                keep(pingMs + AWAKE_SLACK_MS)
+            }
     }
 
     private fun synced(id: Int) {
         self = id
         link = Link.SYNCED
+        keep(pingMs + AWAKE_SLACK_MS)
         refusal = null
         serverText = null
         attempt = 0
@@ -445,6 +483,15 @@ class VoiceClient(
         callback { onState(s) }
     }
 
+    // [awake], guarded as a callback is, but also during the shutdown: the CPU must be let go.
+    private fun keep(ms: Long) {
+        try {
+            awake(ms)
+        } catch (e: Exception) {
+            log.warning("the keep-awake hook threw ${e.javaClass.simpleName}")
+        }
+    }
+
     private fun callback(block: () -> Unit) {
         if (silenced) return
         try {
@@ -507,6 +554,15 @@ class VoiceClient(
 
         /** The longest [disconnect] waits for the core thread. */
         const val DRAIN_MS = 1_000L
+
+        /** How late a Ping or a timeout may run before the CPU may sleep under it. */
+        const val AWAKE_SLACK_MS = 2_000L
+
+        /** The CPU kept awake for a dial: the connect's bound and the handshake's ([MumbleSession.READ_TIMEOUT_MS]). */
+        const val DIAL_AWAKE_MS = MumbleSession.CONNECT_TIMEOUT_MS + MumbleSession.READ_TIMEOUT_MS + AWAKE_SLACK_MS
+
+        /** The backoffs of a tier the CPU stays awake through (about a minute of NORMAL), so a refusal loop lets it sleep. */
+        const val AWAKE_ATTEMPTS = 6
 
         /** A speaker leaves the talker list this long after their last frame. */
         const val TALKER_TTL_MS = 600L

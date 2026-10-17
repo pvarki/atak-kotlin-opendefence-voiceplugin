@@ -4,6 +4,7 @@ package fi.opendefence.atak.voice.core.session
 
 import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
+import fi.opendefence.atak.voice.core.sync
 import fi.opendefence.atak.voice.core.wire.Mumble
 import fi.opendefence.atak.voice.core.wire.MumbleMessageType
 import kotlin.test.AfterTest
@@ -51,6 +52,17 @@ class MumbleSessionStaleLinkTest {
         val ms = (System.nanoTime() - started) / 1_000_000
         assertTrue(ms >= SHORT_MS - 50, "ended after $ms ms")
         rig.assertExits(session)
+    }
+
+    @Test
+    fun `the handshake keeps the default bound, and the sync sets the session's own`() {
+        SessionRig(readTimeoutMs = 45_000).use { long ->
+            val (session, peer) = long.secured()
+            assertEquals(MumbleSession.READ_TIMEOUT_MS, session.socketTimeoutMs, "until ServerSync")
+            peer.send(MumbleMessageType.SERVER_SYNC, sync(42))
+            assertIs<Event.Synced>(long.next())
+            assertEquals(45_000, session.socketTimeoutMs, "from the sync on")
+        }
     }
 
     @Test

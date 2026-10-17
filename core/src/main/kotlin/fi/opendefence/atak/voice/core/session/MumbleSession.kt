@@ -71,7 +71,7 @@ internal class MumbleSession(
     private val host: String,
     private val port: Int,
     private val deliver: (Event) -> Boolean,
-    private val readTimeoutMs: Int = READ_TIMEOUT_MS,
+    internal val readTimeoutMs: Int,
     private val timing: Boolean = false,
 ) {
     private val closed = AtomicBoolean(false)
@@ -110,6 +110,9 @@ internal class MumbleSession(
 
     /** True once the plain socket is closed; tests check it when [Event.Ended] arrives. */
     internal val socketClosed: Boolean get() = raw?.isClosed == true
+
+    /** The read timeout now on the socket, for the tests. */
+    internal val socketTimeoutMs: Int? get() = raw?.soTimeout
 
     // A rejected event means nobody listens any more: close, which also ends the read loop.
     private fun post(e: Event) {
@@ -150,7 +153,7 @@ internal class MumbleSession(
 
     private fun connect(socket: Socket): SSLSocket {
         socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-        socket.soTimeout = readTimeoutMs // also bounds the handshake
+        socket.soTimeout = minOf(readTimeoutMs, READ_TIMEOUT_MS) // bounds the handshake and the wait for ServerSync
         socket.tcpNoDelay = true // voice frames are small and latency-bound
         val tls = Tls.secure(factory, socket, host, port)
         out = tls.outputStream
@@ -203,6 +206,7 @@ internal class MumbleSession(
             log.warning("server max_bandwidth ${sync.maxBandwidth} is below $MIN_BANDWIDTH")
         }
         ourSession = sync.session
+        raw?.soTimeout = readTimeoutMs // from the sync on, the client's Pings pace the link
         post(Event.Synced(sync.session))
         return null
     }
@@ -243,11 +247,23 @@ internal class MumbleSession(
         /** Time allowed for the TCP connect. */
         const val CONNECT_TIMEOUT_MS = 10_000
 
-        /** Silence that ends the link; it also bounds the handshake. 2 x [PING_MS] < this <= 3 x [PING_MS]. */
+        /**
+         * Silence that ends the link at the default Ping, 2 x [PING_MS] < this <= 3 x [PING_MS]; it also bounds the
+         * handshake and the wait for ServerSync in every mode.
+         */
         const val READ_TIMEOUT_MS = 18_000
 
-        /** How often the client pings, from the core scheduler. */
+        /**
+         * How often the client pings, from the core scheduler: often enough to keep a mobile radio connected on
+         * networks whose idle timer is 10 s or more (VOICE-FIELD-PLAN D28).
+         */
         const val PING_MS = 8_000L
+
+        /** The Ping in power saving: 10 s inside Murmur's 30 s timeout, long enough for the radio to idle between. */
+        const val PING_SAVING_MS = 20_000L
+
+        /** The read timeout after the sync for a Ping every [pingMs]: as [READ_TIMEOUT_MS] is for [PING_MS]. */
+        fun readTimeoutMs(pingMs: Long): Int = (pingMs * READ_TIMEOUT_MS / PING_MS).toInt()
 
         /** The largest frame body read; a larger one ends the link before anything is allocated. */
         const val FRAME_CAP_BYTES = 256 * 1024
