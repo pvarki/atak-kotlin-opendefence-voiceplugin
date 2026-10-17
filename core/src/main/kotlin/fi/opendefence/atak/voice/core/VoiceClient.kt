@@ -380,8 +380,10 @@ class VoiceClient(
     private fun voice(packet: MumbleVoicePacket.Parsed) {
         if (link != Link.SYNCED) return
         val who = packet.session.toInt()
-        // A key-up. Murmur also relays shouts and whispers, which Whisper gates, not Speak (VOICE-250MS-PLAN V22): no
-        // key-up from them.
+        // A key-up, from the joined net or a listened one. Murmur also relays shouts and whispers, which Whisper gates,
+        // not Speak (VOICE-250MS-PLAN V22): those that reach this phone's own channel or this phone come as SHOUT or
+        // WHISPER, no key-up, but a shout at a net it listens to comes as LISTEN and keys up. The platform grants
+        // Whisper only with Speak, so only those who may speak in that net can.
         if (packet.opusPayload.isEmpty() && !packet.terminator) {
             val heard = packet.context == MumbleVoicePacket.CONTEXT_NORMAL || packet.context == MumbleVoicePacket.CONTEXT_LISTEN
             if (heard) callback { onKeyUp(who) }
