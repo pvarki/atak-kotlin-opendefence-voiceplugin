@@ -89,6 +89,8 @@
     <!-- Server. -->
     <string name="voice_section">Voice</string>
     <string name="voice_on">Voice on</string>
+    <string name="power_saving">Enable power-saving mode</string>
+    <string name="power_saving_hint">Adds delay but costs less battery.</string>
     <string name="voice_hint">Off: nothing is heard or sent, and the PTT device is let go, until you turn it on again. On: connects again.</string>
     <!-- TX/RX. -->
     <string name="tones_section">Tones</string>

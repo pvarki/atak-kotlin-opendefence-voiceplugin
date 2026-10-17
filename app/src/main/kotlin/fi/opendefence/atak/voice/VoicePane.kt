@@ -39,7 +39,7 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
  *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]); Server holds "Voice on" ([voiceSwitch]),
- *   which XVoice's Server tab had as Connect and Disconnect.
+ *   which XVoice's Server tab had as Connect and Disconnect, and "Enable power-saving mode" ([powerSaving]).
  *
  * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
  * on Main every time ([home]).
@@ -60,6 +60,7 @@ internal class VoicePane(
     scanPtt: () -> Boolean,
     tones: (on: Boolean) -> Unit,
     voiceSwitch: (on: Boolean) -> Unit,
+    powerSaving: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val pages: Map<Page, View> =
@@ -90,6 +91,7 @@ internal class VoicePane(
             Tab.SERVER to (view.findViewById<Button>(R.id.tab_server) to view.findViewById(R.id.section_server)),
         )
     private val voiceOnBox: CheckBox = view.findViewById(R.id.voice_on)
+    private val powerSavingBox: CheckBox = view.findViewById(R.id.power_saving)
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
@@ -138,6 +140,7 @@ internal class VoicePane(
         allowMic.onClick("allow microphone") { askPermission() }
         for ((tab, controls) in tabs) controls.first.onClick("tab") { showTab(tab) }
         voiceOnBox.onClick("voice on") { voiceSwitch(voiceOnBox.isChecked) }
+        powerSavingBox.onClick("power saving") { powerSaving(powerSavingBox.isChecked) }
         pttScan.onClick("ptt scan") {
             if (scanPtt()) {
                 scanning = true
@@ -223,7 +226,8 @@ internal class VoicePane(
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
      * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
      * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
-     * stored tone setting, and [voiceOn] false while the user keeps voice off.
+     * stored tone setting, [voiceOn] false while the user keeps voice off, and [powerSavingOn] the stored power
+     * saving.
      */
     fun render(
         voiceStatus: String,
@@ -237,6 +241,7 @@ internal class VoicePane(
         devices: List<PttDevice>,
         tonesOn: Boolean,
         voiceOn: Boolean,
+        powerSavingOn: Boolean,
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
@@ -284,6 +289,7 @@ internal class VoicePane(
         renderScan()
         pttTones.isChecked = tonesOn
         voiceOnBox.isChecked = voiceOn
+        powerSavingBox.isChecked = powerSavingOn
     }
 
     private fun renderScan() {

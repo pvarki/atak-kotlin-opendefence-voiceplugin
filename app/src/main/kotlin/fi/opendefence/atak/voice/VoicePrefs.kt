@@ -6,8 +6,8 @@ import androidx.core.content.edit
 
 /**
  * The plugin's only stored values (plan §11.7): the net the user joined, by full path, the selected PTT device's
- * address, whether the PTT tones play, and whether voice is off. ATAK's clear content removes the net and the device
- * ([clear]); the two settings are no data and stay. The listen toggles live in memory only. Thread safe:
+ * address, whether the PTT tones play, whether voice is off, and whether power saving is on. ATAK's clear content
+ * removes the net and the device ([clear]); the settings are no data and stay. The listen toggles live in memory only. Thread safe:
  * SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
  */
 internal class VoicePrefs(
@@ -31,6 +31,11 @@ internal class VoicePrefs(
         get() = sp.getBoolean(VOICE_OFF, false)
         set(value) = sp.edit { putBoolean(VOICE_OFF, value) }
 
+    /** Off unless the user turned it on: the voice link then pings less often (VoiceClient). */
+    var powerSaving: Boolean
+        get() = sp.getBoolean(POWER_SAVING, false)
+        set(value) = sp.edit { putBoolean(POWER_SAVING, value) }
+
     /** Removes the net and the device, synchronously: clear content may end with ATAK's process. */
     fun clear() =
         sp.edit(commit = true) {
@@ -45,5 +50,6 @@ internal class VoicePrefs(
         private const val PTT_ADDRESS = "ptt_address"
         private const val TONES = "ptt_tones"
         private const val VOICE_OFF = "voice_off"
+        private const val POWER_SAVING = "power_saving"
     }
 }

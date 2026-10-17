@@ -456,6 +456,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/voice_hint" />
+
+                    <CheckBox
+                        android:id="@+id/power_saving"
+                        style="@style/OdText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/power_saving" />
+
+                    <TextView
+                        style="@style/OdDim"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/power_saving_hint" />
                 </LinearLayout>
 
                 <LinearLayout

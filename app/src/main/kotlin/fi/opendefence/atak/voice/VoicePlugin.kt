@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -89,6 +90,10 @@ internal fun timePress(
  *
  * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
+ * The voice link keeps the CPU awake when it says so (D28, VOICE-FIELD-PLAN): a partial wake lock in ATAK's process,
+ * under ATAK's WAKE_LOCK and billed to ATAK, timed so it lapses on its own, and released at the stop. The user's
+ * "power-saving mode" makes the link ping less often ([VoicePrefs.powerSaving]); switching it redials at once.
+ *
  * Fields belong to ATAK's main thread, which runs the start and stop work, the toolbar and pane, and the posted
  * server, network, service and state updates, so disconnect() never runs on the core thread. [client] and
  * [plant] are also read from other threads, so they are volatile. Main sets [canTalk] in the start work, before the
@@ -127,6 +132,8 @@ class VoicePlugin(
     @Volatile private var prefs: VoicePrefs? = null // read by the clear-content listener, on ATAK's thread
 
     @Volatile private var client: VoiceClient? = null
+
+    @Volatile private var wakeLock: PowerManager.WakeLock? = null // the core thread acquires and releases it
     private var server: TakServer? = null // the one the client was built for
     private var attached = false // the service attached since onStart: the client may dial (plan §11.5 a)
     private lateinit var canTalk: CanTalkMirror
@@ -233,6 +240,13 @@ class VoicePlugin(
                     val map = checkNotNull(MapView.getMapView()) { "no ATAK map view" }.also { mapView = it }
                     // ATAK's own context: Android checks the caller's package against ATAK's UID.
                     val atak = map.context
+                    // The application's context: from Android 16 a wake lock made from an Activity's holds only while
+                    // the Activity's display exists (DeX, an external display).
+                    wakeLock =
+                        atak.applicationContext
+                            .getSystemService(PowerManager::class.java)
+                            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+                            ?.apply { setReferenceCounted(false) }
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
                     if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
                         samsungKey = SamsungKey { ptt(IVoicePlant.INPUT_KEY, it) }
@@ -290,6 +304,7 @@ class VoicePlugin(
         guarded("stop toolbar") { ui?.removeToolbarItem(toolbarItem) }
         // 2. The client publishes CLOSED and runs no callback once this returns.
         guarded("stop client") { client?.disconnect() }
+        guarded("stop wake lock") { wakeLock?.takeIf { it.isHeld }?.release() }
         // 3. The core thread, before the service hears the last can-talk: a can-talk that the core still had queued
         // (a re-attach's re-send) must not land after the false below.
         guarded("stop core") { scheduler?.let(::drain) }
@@ -297,6 +312,7 @@ class VoicePlugin(
         plant?.let(::letGo)
         // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
         watcher = null
+        wakeLock = null
         samsungKey = null
         mapView = null
         pane = null
@@ -536,6 +552,23 @@ class VoicePlugin(
     }
 
     // The PTT tones on or off: stored, then sent; every attach gets the stored setting again.
+    // The new Ping applies from the next dial, so the link redials now; a long backoff keeps its timer.
+    private fun setPowerSaving(on: Boolean) {
+        prefs?.powerSaving = on
+        client?.connect()
+        render()
+    }
+
+    // On odvoice-core, when the voice client asks (D28): ms from now, or 0 to let the CPU sleep.
+    private fun keepAwake(ms: Long) =
+        guarded("wake lock") {
+            val lock = wakeLock ?: return@guarded
+            when {
+                ms > 0 -> lock.acquire(ms)
+                lock.isHeld -> lock.release()
+            }
+        }
+
     private fun setTones(on: Boolean) {
         prefs?.tones = on
         plant?.setTones(on)
@@ -577,7 +610,17 @@ class VoicePlugin(
             return
         }
         Log.i(TAG, "voice client for a new TAK server")
-        val created = VoiceClient(dial = { AtakIdentity.load(next) }, next.host, VoiceClient.PORT, core, timing = BuildConfig.DEBUG)
+        val created =
+            VoiceClient(
+                dial = { AtakIdentity.load(next) },
+                next.host,
+                VoiceClient.PORT,
+                core,
+                timing = BuildConfig.DEBUG,
+                powerSaving = { prefs?.powerSaving == true },
+                network = { watcher?.online != false },
+                awake = ::keepAwake,
+            )
         // Runs on odvoice-core; the pane is main's. A state from a replaced client is dropped there.
         created.onState = { state ->
             guarded("voice state") {
@@ -633,6 +676,7 @@ class VoicePlugin(
             pttDevices.rows(selected),
             prefs?.tones == true,
             prefs?.voiceOff != true,
+            prefs?.powerSaving == true,
         )
     }
 
@@ -681,6 +725,7 @@ class VoicePlugin(
                         scanPtt = ::scanPtt,
                         tones = ::setTones,
                         voiceSwitch = ::voiceSwitch,
+                        powerSaving = ::setPowerSaving,
                     )
                 paneView = view
                 render()
@@ -699,6 +744,7 @@ class VoicePlugin(
         // it gets here.
         const val STOP_WAIT_MS = 3_000L
         const val DENIED_SHOWN_MS = 1_500L
+        const val WAKE_LOCK_TAG = "OpenDefenceVoice:link"
     }
 }
 

@@ -30,9 +30,16 @@ class NetworkAvailabilityWatcher(
 ) {
     private val connectivity: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
-    private var registered = false
+
+    @Volatile private var registered = false
+
     private var primed = false // the first callback since start() has arrived
-    private var current: Network? = null
+
+    @Volatile private var current: Network? = null
+
+    /** False only while the watcher knows of no default network; true when nothing is watched. Any thread. */
+    val online: Boolean
+        get() = !registered || current != null
 
     private val fire = guardedTask("network change") { onChange() }
 
