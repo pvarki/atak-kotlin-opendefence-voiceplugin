@@ -37,6 +37,7 @@ class GatedStubTest {
         mapOf(
             "attach" to (IVoicePlant.Stub.TRANSACTION_attach to { p: Parcel -> p.writeStrongBinder(null) }),
             "setCanTalk" to (IVoicePlant.Stub.TRANSACTION_setCanTalk to { p: Parcel -> p.writeBoolean(true) }),
+            "setTones" to (IVoicePlant.Stub.TRANSACTION_setTones to { p: Parcel -> p.writeBoolean(true) }),
             "pttDown" to (IVoicePlant.Stub.TRANSACTION_pttDown to { p: Parcel -> p.writeString(IVoicePlant.INPUT_SCREEN) }),
             "pttUp" to (IVoicePlant.Stub.TRANSACTION_pttUp to { p: Parcel -> p.writeString(IVoicePlant.INPUT_SCREEN) }),
             "play" to (
@@ -46,6 +47,7 @@ class GatedStubTest {
                     p.writeBoolean(false)
                 }
             ),
+            "prepare" to (IVoicePlant.Stub.TRANSACTION_prepare to { _: Parcel -> }),
             "scanPtt" to (IVoicePlant.Stub.TRANSACTION_scanPtt to { p: Parcel -> p.writeBoolean(true) }),
             "selectPtt" to (IVoicePlant.Stub.TRANSACTION_selectPtt to { p: Parcel -> p.writeString(null) }),
         )
@@ -98,6 +100,10 @@ class GatedStubTest {
                 reached += "play"
             }
 
+            override fun prepare() {
+                reached += "prepare"
+            }
+
             override fun scanPtt(on: Boolean) {
                 reached += "scanPtt"
             }
@@ -142,7 +148,7 @@ class GatedStubTest {
     @Test
     fun theTableCoversEveryCall() {
         val codes = calls.values.map { it.first }.sorted()
-        assertEquals((IBinder.FIRST_CALL_TRANSACTION until IBinder.FIRST_CALL_TRANSACTION + 7).toList(), codes)
+        assertEquals((IBinder.FIRST_CALL_TRANSACTION until IBinder.FIRST_CALL_TRANSACTION + 9).toList(), codes)
     }
 
     @Test
@@ -155,10 +161,12 @@ class GatedStubTest {
     }
 
     @Test
-    fun aRefusedOneWayPlayIsDroppedWithoutAnException() {
+    fun aRefusedOneWayPlayOrPrepareIsDroppedWithoutAnException() {
         val gate = gate(signed = atak)
         assertNotNull(gate.attach(atak))
-        assertTrue(transact(stub(gate), "play", IBinder.FLAG_ONEWAY)) // no SecurityException for the platform to log
+        val binder = stub(gate)
+        assertTrue(transact(binder, "play", IBinder.FLAG_ONEWAY)) // no SecurityException for the platform to log
+        assertTrue(transact(binder, "prepare", IBinder.FLAG_ONEWAY))
         assertEquals(emptyList<String>(), reached)
     }
 

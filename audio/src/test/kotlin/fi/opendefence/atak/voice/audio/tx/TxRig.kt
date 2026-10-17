@@ -138,6 +138,7 @@ internal class TxRig(
     var encoderTail = emptyList<ByteArray>()
     val emitted = mutableListOf<Pair<ByteArray, Boolean>>()
     val ptt = mutableListOf<Int>()
+    var keyUps = 0
     var onEnsureForeground: () -> Unit = {}
     var onPttAlso: (Int) -> Unit = {}
     var ensureForegroundCalls = 0
@@ -173,6 +174,7 @@ internal class TxRig(
                 ptt += it
                 onPttAlso(it)
             },
+            keyUp = { keyUps++ },
             ensureForeground = {
                 ensureForegroundCalls++
                 onEnsureForeground()

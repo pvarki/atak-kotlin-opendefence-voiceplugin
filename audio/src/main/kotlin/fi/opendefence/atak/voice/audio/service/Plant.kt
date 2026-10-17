@@ -14,6 +14,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
@@ -31,13 +32,15 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * The binder's side of root B (plan §2.4, §11.3, §11.5 a and f), apart from the platform: VoiceService gives it
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
- * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [scanPtt] and [selectPtt] check
- * their arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block. `pttDown`/`pttUp`
- * take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input of the APK's own, and `play`
- * drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `selectPtt` takes only an address
- * in the platform's form. Refusals log a rate-limited WARNING that never echoes the caller's string. Every call but
- * `attach` and `play` runs only while the attach the gate admitted it under is still in force when its turn comes:
- * a call that passed the gate just before a death or unbind does nothing after the teardown.
+ * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt] and
+ * [selectPtt] check their arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block.
+ * `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input of the APK's own,
+ * and `play` drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `prepare` passes on
+ * ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers together: CallerGate admits ATAK's UID, which
+ * every ATAK plugin shares. `selectPtt` takes only an address in the platform's form. Refusals log a rate-limited
+ * WARNING that never echoes the caller's string. Every call but `attach`, `play` and `prepare` runs only while the
+ * attach the gate admitted it under is still in force when its turn comes: a call that passed the gate just before a
+ * death or unbind does nothing after the teardown.
  *
  * PTT devices (plan §11.2, P12): [scan] turns the scanner on or off, and found devices go to the plugin
  * ([pttFound]). [openPtt] opens a reader for exactly the selected address, under a new reader id; a new selection
@@ -89,13 +92,16 @@ internal class Plant(
     private val releaseAudio: () -> Unit,
     private val scan: (on: Boolean) -> Unit,
     private val openPtt: (address: String, reader: Int) -> PttReader,
-    now: () -> Long,
+    private val now: () -> Long,
+    private val keyUp: () -> Unit,
 ) {
     private val inputWarning = WarnLimiter(now)
     private val addressWarning = WarnLimiter(now)
     private val playWarning = WarnLimiter(now)
     private val listenerWarning = WarnLimiter(now)
     private val random = SecureRandom()
+
+    @Volatile private var lastPrepare = -PREPARE_GAP_MS.toLong() // binder threads; a race lets one more through
 
     // The audio thread's own.
     private var listener: IVoiceListener? = null
@@ -173,6 +179,14 @@ internal class Plant(
             return
         }
         playback(session, opus, last)
+    }
+
+    /** One-way from the plugin: a speaker keyed up. The sink is one, so one key-up per [PREPARE_GAP_MS], whoever calls. */
+    fun prepare() {
+        val t = now()
+        if (t - lastPrepare < PREPARE_GAP_MS) return
+        lastPrepare = t
+        keyUp()
     }
 
     fun scanPtt(on: Boolean) = postAttached { scan(on) }

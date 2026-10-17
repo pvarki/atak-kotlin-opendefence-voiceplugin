@@ -26,6 +26,9 @@ interface IVoicePlant {
     void pttUp(String inputId);
     // Incoming voice of one speaker session; dropped over MAX_OPUS_BYTES or while the playback queue is full.
     oneway void play(int session, in byte[] opus, boolean last);
+    // A speaker keyed up and their audio is on its way: playback gets ready, at most once per PREPARE_GAP_MS.
+    oneway void prepare();
+    const int PREPARE_GAP_MS = 500;
     // How long a scan runs before it stops on its own, in milliseconds.
     const int PTT_SCAN_MS = 10000;
     // A scan reports at most this many devices, then stops: anyone in range can advertise a family's service or name.

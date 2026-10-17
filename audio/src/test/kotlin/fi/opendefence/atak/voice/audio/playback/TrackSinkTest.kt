@@ -6,6 +6,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -94,6 +95,131 @@ class TrackSinkTest {
         idle()
         assertEquals(TrackSink.State.WARM, sink.state)
         events.clear()
+    }
+
+    @Test
+    fun `a key-up readies a sink at rest once, and leaves SCO to the audio`() {
+        sink.keyUp()
+        sink.keyUp()
+        assertEquals(listOf("focus", "prepare"), events)
+        clock.runUntilIdle()
+        assertEquals(listOf("focus", "prepare", "open"), events, "the track plays before any audio")
+        audio()
+        assertEquals(3, events.size, "the audio plays on it")
+        sink.teardown()
+        events.clear()
+        hfpOnly = true
+        sink.keyUp()
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun `a capture reopens a key-up's track no audio reached yet in its session, never one that plays`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        joined = false // a press started a capture in another session
+        events.clear()
+        sink.onCapture()
+        assertEquals(listOf("open"), events, "reopened in the capture's session")
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        audio()
+        events.clear()
+        sink.onCapture()
+        assertEquals(emptyList(), events, "a track that plays keeps its audio")
+        sink.teardown()
+        sink.keyUp()
+        clock.runUntilIdle()
+        opens = false
+        events.clear()
+        sink.onCapture()
+        assertEquals(listOf("open", "unfocus"), events, "a failed reopen (open released the old track) gives focus back")
+        assertEquals(TrackSink.State.IDLE, sink.state)
+    }
+
+    @Test
+    fun `a route that needs SCO by the focus answer ends a key-up's run, never asking for SCO`() {
+        sink.keyUp()
+        hfpOnly = true // the headset's HFP came up meanwhile
+        clock.runUntilIdle()
+        assertEquals(listOf("focus", "prepare", "close", "unfocus"), events)
+        assertEquals(TrackSink.State.IDLE, sink.state)
+        events.clear()
+        audio()
+        assertEquals(listOf("focus"), events, "the audio asks for SCO itself")
+    }
+
+    @Test
+    fun `a key-up's run that failed stays failed while key-ups come, and its first audio begins afresh`() {
+        grant = false // a call holds focus
+        sink.keyUp()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.FAILED, sink.state)
+        repeat(3) {
+            clock.advance(PREPARE_GAP_MS + 200L) // the key-ups prepare passes on, a network hold late
+            sink.keyUp()
+        }
+        assertEquals(TrackSink.State.FAILED, sink.state, "the train keeps it failed")
+        assertEquals(1, events.count { it == "focus" }, "one attempt for the whole train")
+        grant = true
+        audio()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.ACTIVE, sink.state, "the burst plays: it never failed")
+        assertEquals(2, events.count { it == "focus" })
+    }
+
+    @Test
+    fun `a key-up's failure ends after the train, and a key-up then begins anew`() {
+        grant = false
+        sink.keyUp()
+        clock.runUntilIdle()
+        clock.advance(TRACK_IDLE_MS + PREPARE_GAP_MS)
+        assertEquals(TrackSink.State.IDLE, sink.state)
+        grant = true
+        sink.keyUp()
+        clock.runUntilIdle()
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+    }
+
+    @Test
+    fun `a failed reopen at the first audio starts it afresh, so a permit tone is never stranded`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        joined = false
+        opens = false
+        events.clear()
+        audio() // the permit tone
+        assertEquals(listOf("open", "unfocus", "focus", "prepare"), events)
+        assertEquals(TrackSink.State.AWAITING_FOCUS, sink.state)
+    }
+
+    @Test
+    fun `a key-up's failure that ended leaves no mark on the next run`() {
+        grant = false
+        sink.keyUp()
+        clock.runUntilIdle()
+        clock.advance(TRACK_IDLE_MS + PREPARE_GAP_MS) // the failure ended
+        grant = true
+        sink.prewarm() // a transmit burst's end opens a warm track
+        sink.onFocusLost() // a call takes focus: an ordinary failure
+        events.clear()
+        audio()
+        assertEquals(listOf("discard"), events, "the burst goes, as in any failure")
+    }
+
+    @Test
+    fun `the first audio reopens a key-up's track in a capture's session that began under it`() {
+        sink.keyUp()
+        clock.runUntilIdle()
+        joined = false // a press started a capture; its permit tone, or the talker's first audio, comes first
+        events.clear()
+        audio()
+        assertEquals(listOf("open"), events, "reopened in the capture's session")
+        assertEquals(TrackSink.State.ACTIVE, sink.state)
+        events.clear()
+        sink.onCapture() // TALKING
+        audio()
+        assertEquals(emptyList(), events, "a track that plays keeps its audio")
     }
 
     @Test

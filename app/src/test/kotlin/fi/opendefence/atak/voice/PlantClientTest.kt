@@ -672,6 +672,8 @@ private class FakePlant : IVoicePlant {
         last: Boolean,
     ) = record("play $session ${opus?.size} $last")
 
+    override fun prepare() = record("prepare")
+
     override fun scanPtt(on: Boolean) = record("scan $on")
 
     override fun selectPtt(address: String?) = record("select $address")

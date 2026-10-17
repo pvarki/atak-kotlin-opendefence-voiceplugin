@@ -287,6 +287,7 @@ class TxControllerStateMachineTest {
         assertEquals(listOf(PTT_DENIED), rig.ptt)
         assertEquals(listOf(TptTone.DENY), rig.tones.map { it.tone })
         assertEquals(0, rig.audio.enters, "no focus is asked for a refused press")
+        assertEquals(0, rig.keyUps)
         assertTrue(rig.captures.isEmpty(), "capture never starts")
         assertEquals(TxController.State.DENYING, tx.state)
         rig.toneDone()
@@ -310,10 +311,20 @@ class TxControllerStateMachineTest {
     }
 
     @Test
+    fun `a press that got focus keys up at once, ahead of SCO and its first frame`() {
+        rig.scoNeeded = true
+        assertTrue(tx.start())
+        assertEquals(TxController.State.ACQUIRING_SCO, tx.state)
+        assertEquals(1, rig.keyUps)
+        assertTrue(rig.emitted.isEmpty())
+    }
+
+    @Test
     fun `a press whose audio focus is refused is denied`() {
         rig.audio.grantFocus = false
         assertFalse(tx.start())
         assertEquals(listOf(PTT_DENIED), rig.ptt)
+        assertEquals(0, rig.keyUps, "no key-up")
         assertTrue(rig.captures.isEmpty())
         rig.toneDone()
         rig.assertIdleAndReleased()

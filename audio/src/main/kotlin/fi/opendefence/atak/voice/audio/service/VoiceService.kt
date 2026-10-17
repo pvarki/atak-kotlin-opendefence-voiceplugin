@@ -41,6 +41,7 @@ import fi.opendefence.atak.voice.audio.ipc.GatedStub
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_BLUETOOTH_OFF
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PRIMING
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 import fi.opendefence.atak.voice.audio.playback.AudioPlayback
@@ -282,6 +283,7 @@ class VoiceService : Service() {
                     if (state == PTT_TALKING) onPlay { sink.onCapture() }
                     plant.onPtt(state)
                 },
+                keyUp = { plant.onPtt(PTT_PRIMING) },
                 ensureForeground = { plant.pressedUnarmed() },
                 screenOn = { getSystemService(PowerManager::class.java)?.isInteractive == true },
                 prewarm = {
@@ -321,6 +323,7 @@ class VoiceService : Service() {
                     ).apply { open() }
                 },
                 now = SystemClock::elapsedRealtime,
+                keyUp = { onPlay { sink.keyUp() } },
             )
         binder = PlantBinder(gate, plant)
         onAudio {
@@ -503,6 +506,8 @@ class VoiceService : Service() {
             opus: ByteArray?,
             last: Boolean,
         ) = plant.play(session, opus, last)
+
+        override fun prepare() = plant.prepare()
 
         override fun scanPtt(on: Boolean) = plant.scanPtt(on)
 

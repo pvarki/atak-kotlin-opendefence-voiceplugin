@@ -591,6 +591,7 @@ class PlaybackPathTest {
                     if (it == PTT_IDLE) onIdle()
                     if (it == PTT_TALKING) rig.clock.execute { rig.sink.onCapture() }
                 },
+                keyUp = {},
                 ensureForeground = {},
                 screenOn = { true },
                 prewarm = {

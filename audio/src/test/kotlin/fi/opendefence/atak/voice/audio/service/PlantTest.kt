@@ -17,6 +17,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
@@ -97,6 +98,7 @@ class PlantTest {
     private val deaths = mutableListOf<() -> Unit>()
     private var unlinks = 0
     private val played = mutableListOf<Triple<Int, Int, Boolean>>()
+    private var prepared = 0
     private val scans = mutableListOf<Boolean>()
     private val opened = mutableListOf<String>()
     private val closed = mutableListOf<String>()
@@ -144,6 +146,7 @@ class PlantTest {
                 }
             },
             now = { scheduler.now },
+            keyUp = { prepared++ },
         )
 
     init {
@@ -412,6 +415,19 @@ class PlantTest {
         plant.play(2, ByteArray(0), true) // the terminator
         assertEquals(listOf(Triple(2, MAX_OPUS_BYTES, false), Triple(2, 0, true)), played)
         assertEquals(1, warnings("voice packet over"))
+    }
+
+    @Test
+    fun `prepare passes one key-up per PREPARE_GAP_MS from every caller together, attached or not`() {
+        plant.prepare()
+        plant.prepare()
+        assertEquals(1, prepared)
+        scheduler.advance(PREPARE_GAP_MS - 1L)
+        plant.prepare()
+        assertEquals(1, prepared)
+        scheduler.advance(1)
+        plant.prepare()
+        assertEquals(2, prepared)
     }
 
     @Test

@@ -9,6 +9,8 @@ oneway interface IVoiceListener {
     const int PTT_TALKING = 2;
     const int PTT_DENIED = 3;
     const int PTT_TIMEOUT_WARNING = 4;
+    // A press was taken and holds focus, its audio on its way: the voice client's key-up beacons. Not a PTT face.
+    const int PTT_PRIMING = 5;
     // Faults.
     const int FAULT_MIC_PERMISSION = 1;
     const int FAULT_CAPTURE = 2;

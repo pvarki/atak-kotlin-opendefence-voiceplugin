@@ -11,6 +11,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 
 /**
  * Silence written after the last audible frame that ends playback's turn: without SCO focus goes back and the track
@@ -130,15 +131,41 @@ internal class TrackSink(
     private var focusAnswersDue = 0
     private var cancelIdle: (() -> Unit)? = null // FAILED's end
     private var cancelSco: (() -> Unit)? = null // the PENDING_SCO deadline, or the SCO_HOT hold
+    private var keyed = false // a key-up began this run and no audio has reached it yet (in FAILED: it failed so)
+
+    /**
+     * A speaker keyed up (D41): a sink at rest starts as a cold burst does, so its track plays before their audio
+     * comes; with none it goes as any burst does, after [TRACK_IDLE_MS] of silence. SCO waits for the audio, so a
+     * press alone never puts the headset's microphone on the air: a route that needs SCO by the focus answer ends the
+     * run ([onFocus]). A capture that begins under the key-up's track before any audio reached it moves the track into
+     * its audio session, at TALKING or at the first audio, a permit tone included. A run that failed before any audio
+     * stays FAILED while key-ups come, so a train during a call costs one attempt, and its first audio begins afresh:
+     * nothing of a burst is lost to a failure it never saw.
+     */
+    fun keyUp() {
+        when {
+            state == State.IDLE && !needsSco() -> {
+                begin()
+                keyed = true
+            }
+
+            state == State.FAILED && keyed -> {
+                discardBurst() // nothing to discard: re-arms FAILED's end
+            }
+        }
+    }
 
     /** The mix holds new audio. */
     fun demand() {
+        val dry = keyed
+        keyed = false
         when (state) {
             State.IDLE -> begin()
             State.WARM -> if (needsSco() || !joined()) rebuild() else rewarm()
             State.SCO_HOT -> resume()
-            State.FAILED -> discardBurst()
-            State.AWAITING_FOCUS, State.PENDING_SCO, State.ACTIVE -> Unit // the mix holds it until the track plays
+            State.FAILED -> if (dry) restart() else discardBurst()
+            State.ACTIVE -> if (dry && !joined()) reopenDry(audioWaits = true)
+            State.AWAITING_FOCUS, State.PENDING_SCO -> Unit // the mix holds it until the track plays
         }
     }
 
@@ -156,6 +183,7 @@ internal class TrackSink(
         }
         if (state == State.ACTIVE) return // a window burst, on the warm track already
         if (needsSco()) {
+            if (keyed) return teardown() // the route needs SCO since the key-up: SCO waits for the audio
             state = State.PENDING_SCO
             holdingSco = true
             armSco(SCO_PENDING_MAX_MS) {
@@ -235,12 +263,26 @@ internal class TrackSink(
 
     /**
      * A capture runs (transmit is TALKING): a warm track outside its audio session reopens in it, in silence, so the
-     * echo canceller sees every burst that plays during it, its first frames included.
+     * echo canceller sees every burst that plays during it, its first frames included; so does a key-up's track that
+     * no audio has reached yet, built before the capture began.
      */
     fun onCapture() {
-        if (state != State.WARM || joined()) return
+        if (joined()) return
+        if (state == State.ACTIVE && keyed) return reopenDry()
+        if (state != State.WARM) return
         track = open(false, 0)
-        if (track == 0) state = State.IDLE
+        if (track == 0) state = State.IDLE // a warm track holds no focus
+    }
+
+    /**
+     * A key-up's track, built before a capture began, reopens in its session: nothing it played can be cut. If that
+     * fails, focus goes back, and audio that waits starts afresh, as a rebuild does.
+     */
+    private fun reopenDry(audioWaits: Boolean = false) {
+        track = open(false, 0)
+        if (track != 0) return
+        teardown()
+        if (audioWaits) begin()
     }
 
     /**
@@ -310,6 +352,7 @@ internal class TrackSink(
         // holds none: it gave focus back, or a burst's end opened it without asking.
         if (state != State.IDLE && state != State.FAILED && state != State.WARM) focus(false)
         state = State.IDLE
+        keyed = false
     }
 
     private fun begin() {
@@ -372,16 +415,37 @@ internal class TrackSink(
     }
 
     private fun fail() {
+        val dry = keyed
         teardown()
         state = State.FAILED
+        keyed = dry
         discardBurst()
+    }
+
+    /** A run that failed before any audio: its first audio begins afresh. */
+    private fun restart() {
+        cancelIdle?.invoke()
+        cancelIdle = null
+        state = State.IDLE
+        begin()
     }
 
     /** FAILED: the audio goes until [TRACK_IDLE_MS] pass without more, which ends the burst. */
     private fun discardBurst() {
         discard()
         cancelIdle?.invoke()
-        cancelIdle = schedule(TRACK_IDLE_MS, Runnable { if (state == State.FAILED) state = State.IDLE })
+        // A key-up's failure outlasts the gap between the key-ups prepare passes on, network jitter included.
+        val end = if (keyed) TRACK_IDLE_MS + PREPARE_GAP_MS else TRACK_IDLE_MS
+        cancelIdle =
+            schedule(
+                end,
+                Runnable {
+                    if (state == State.FAILED) {
+                        state = State.IDLE
+                        keyed = false
+                    }
+                },
+            )
     }
 
     private fun armSco(

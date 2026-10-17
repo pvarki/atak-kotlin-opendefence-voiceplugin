@@ -117,6 +117,9 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  * ([TONE_TAIL_SCO_MS] while the burst holds SCO or the link is up) after it, is discarded: the frame task that opens
  * the gate is queued behind every frame read before it.
  *
+ * A press that got focus calls [keyUp] at once, ahead of SCO, priming and any tone: the plugin's key-up beacons
+ * (D41) tell listeners its audio is on its way. A press denied before focus calls nothing.
+ *
  * Audio focus: [AudioController.enterTx] at the press and exitTx once the burst and its deny tone have ended. SCO:
  * held from the press, released [SCO_COOLDOWN_MS] after the burst unless another press comes, and at once by
  * abort(false) or by a press on a route that does not need it. So transmit holds SCO during a burst only when that
@@ -154,6 +157,7 @@ internal class TxController(
     private val newEncoder: () -> OpusEncoder,
     private val emit: (opus: ByteArray, last: Boolean) -> Unit,
     private val onPtt: (state: Int) -> Unit,
+    private val keyUp: () -> Unit,
     private val ensureForeground: () -> Unit,
     private val screenOn: () -> Boolean,
     private val prewarm: () -> Unit,
@@ -244,6 +248,7 @@ internal class TxController(
             return false
         }
         txEntered = true
+        keyUp()
         if (!needsSco()) {
             releaseSco() // a hold left by an earlier burst's cool-down: this burst does not use the link
             coldSco = false
