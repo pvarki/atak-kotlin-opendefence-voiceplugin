@@ -137,4 +137,22 @@ class CaptureLoopTest {
     fun `a stopped loop reads nothing`() {
         assertFalse(loop.pump(read = { error("no read expected") }, reopen = { error("no reopen expected") }))
     }
+
+    @Test
+    fun `a record starts only while the loop runs, and the end waits for a start under way`() {
+        assertFalse(loop.startWhileRunning { error("no start before the loop runs") })
+        loop.running.set(true)
+        var ended = false
+        val stop = Thread { loop.end().also { ended = true } }
+        val started =
+            loop.startWhileRunning {
+                stop.start()
+                stop.join(100)
+                assertFalse(ended, "the stop waits for the start")
+            }
+        stop.join()
+        assertTrue(started)
+        assertFalse(loop.running.get())
+        assertFalse(loop.startWhileRunning { error("a reopen's record started after the stop") })
+    }
 }

@@ -89,6 +89,18 @@ internal class CaptureLoop(
         if (running.compareAndSet(true, false)) onFault(code)
     }
 
+    /** Any thread: ends the loop, after a start that [startWhileRunning] has under way. */
+    @Synchronized fun end() {
+        running.set(false)
+    }
+
+    /** Runs [start] while the loop runs, atomically with [end], so no start follows the end. False when it did not. */
+    @Synchronized fun startWhileRunning(start: () -> Unit): Boolean {
+        if (!running.get()) return false
+        start()
+        return true
+    }
+
     /**
      * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for. A failed read, or a
      * requested restart, calls [reopen] in place, at most [MAX_INPLACE_RESTARTS] times; [reopen] reports its own
@@ -140,7 +152,9 @@ internal class CaptureLoop(
  * VOICE_COMMUNICATION brings the platform's voice processing (echo cancelling, noise suppression, gain); nothing is
  * layered on top. The platform can invalidate a running record when the input route changes (SCO up or down, a
  * wired attach), so a routing listener and a stall check reopen the record in place, at most
- * [MAX_INPLACE_RESTARTS] times. The restart runs on the capture thread, so no read ever sees the record swapped.
+ * [MAX_INPLACE_RESTARTS] times. The restart runs on the capture thread, so no read ever sees the record swapped, and
+ * its start is atomic with [stop]'s end of the run ([CaptureLoop.startWhileRunning]): a reopen that a stop overtook
+ * never starts its record.
  */
 internal class AudioCapture(
     private val context: Context,
@@ -282,7 +296,7 @@ internal class AudioCapture(
     fun stop() {
         val r = run ?: return
         run = null
-        r.loop.running.set(false)
+        r.loop.end()
         teardown(r)
     }
 
@@ -358,17 +372,18 @@ internal class AudioCapture(
     ): Boolean {
         // Registered before the start: the start's own configuration change reports a capture silenced at once.
         record.registerAudioRecordingCallback(context.mainExecutor, r.recording)
-        if (r.record !== record) {
-            // A stop() took the reopen's fresh record since the swap: its teardown may have run before the register.
-            unregisterRecording(r, record)
-            return false
-        }
         val starting = System.nanoTime()
-        try {
-            record.startRecording()
-        } catch (e: IllegalStateException) {
-            Log.e(TAG, "AudioRecord did not start", e)
-            r.loop.fault(FAULT_CAPTURE)
+        val started =
+            try {
+                r.loop.startWhileRunning { record.startRecording() }
+            } catch (e: IllegalStateException) {
+                Log.e(TAG, "AudioRecord did not start", e)
+                r.loop.fault(FAULT_CAPTURE)
+                return false
+            }
+        if (!started) {
+            // A stop() ended the run since the reopen's swap: its teardown may have run before the register.
+            unregisterRecording(r, record)
             return false
         }
         Timing.event("tx.rec.start b=%d dur=%d", r.loop.burst.toLong(), System.nanoTime() - starting)
