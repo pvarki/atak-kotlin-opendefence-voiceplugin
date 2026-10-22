@@ -7,11 +7,13 @@ import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER
@@ -63,6 +65,7 @@ import fi.opendefence.atak.voice.audio.tx.TxController
 import fi.opendefence.atak.voice.audio.vox.Vox
 import fi.opendefence.atak.voice.audio.vox.VoxDetector
 import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
+import fi.opendefence.atak.voice.audio.vox.VoxState
 import java.io.File
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadFactory
@@ -147,6 +150,8 @@ class VoiceService : Service() {
     private lateinit var binder: IBinder
 
     @Volatile private var capturing = false // from a capture's start to its stop; read on the writer's thread
+
+    private var voxState = VoxState.OFF // odvoice-audio's
 
     override fun onCreate() {
         super.onCreate()
@@ -345,7 +350,10 @@ class VoiceService : Service() {
                 },
                 releaseHold = capture::releaseHold,
                 holdMode = controller::holdMode,
-                report = { plant.vox(it.code) },
+                report = { state ->
+                    plant.vox(state.code)
+                    showVox(state)
+                },
                 lockedConnect = { voxLockedConnects.hit()?.let { auditMark.write("vox_locked_connect", it) } },
             )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
@@ -384,6 +392,7 @@ class VoiceService : Service() {
                 keyUp = { onPlay { sink.keyUp() } },
             )
         binder = PlantBinder(gate, plant)
+        voxPauseHook = { onAudio { vox.pauseByUser() } }
         onAudio {
             policy.start()
             router.start()
@@ -432,6 +441,7 @@ class VoiceService : Service() {
         }
 
     override fun onDestroy() {
+        voxPauseHook = null
         onAudio {
             plant.unbound(gate.generation)
             vox.shutdown() // ahead of the link's teardown, which is then no pause
@@ -476,7 +486,7 @@ class VoiceService : Service() {
             val types =
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                     (if (bluetooth) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
-            startForeground(NOTIFICATION_ID, notification(), types)
+            startForeground(NOTIFICATION_ID, notification(voxState), types)
             true
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.w(TAG, "the microphone foreground service may not start now: ${e.javaClass.simpleName}")
@@ -486,13 +496,35 @@ class VoiceService : Service() {
             false
         }
 
-    private fun notification(): Notification =
-        Notification
-            .Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(R.string.voice_notification_title))
-            .setOngoing(true)
-            .build()
+    /** ARMED says VOX listens, with the one action, Pause; a pause has none, as only a press or the switch lifts it. */
+    private fun notification(vox: VoxState): Notification {
+        val title =
+            when (vox) {
+                VoxState.ARMED -> R.string.vox_notification_on
+                VoxState.PAUSED_HEADSET, VoxState.PAUSED_MIC, VoxState.PAUSED_USER -> R.string.vox_notification_paused
+                else -> R.string.voice_notification_title
+            }
+        val builder =
+            Notification
+                .Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle(getString(title))
+                .setOngoing(true)
+        if (vox == VoxState.ARMED) {
+            val pause = Intent(ACTION_VOX_PAUSE).setClass(this, VoxPauseReceiver::class.java)
+            val pending = PendingIntent.getBroadcast(this, 0, pause, PendingIntent.FLAG_IMMUTABLE)
+            val icon = Icon.createWithResource(this, android.R.drawable.ic_media_pause)
+            builder.addAction(Notification.Action.Builder(icon, getString(R.string.vox_pause), pending).build())
+        }
+        return builder.build()
+    }
+
+    /** On odvoice-audio: the foreground notification follows VOX, and only in the foreground, so none outlives it. */
+    private fun showVox(state: VoxState) {
+        voxState = state
+        if (!tx.foreground) return
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(state))
+    }
 
     /** The listener's death reaches [onDeath] on a binder thread; null when it is dead already. */
     private fun linkToDeath(

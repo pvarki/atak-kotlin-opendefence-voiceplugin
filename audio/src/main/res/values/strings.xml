@@ -2,5 +2,8 @@
 <resources>
     <string name="voice_channel_name">Voice</string>
     <string name="voice_notification_title">Voice push-to-talk is ready</string>
+    <string name="vox_notification_on">Voice activation on</string>
+    <string name="vox_notification_paused">Voice activation paused</string>
+    <string name="vox_pause">Pause</string>
     <string name="permissions_denied">Voice needs the microphone to talk, and Bluetooth for a headset. Allow them in Android\'s settings, or ask again from the voice pane.</string>
 </resources>

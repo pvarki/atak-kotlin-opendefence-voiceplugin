@@ -9,6 +9,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_ARMED
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
@@ -112,6 +113,48 @@ class VoiceServiceTest {
         plant.attach(listener)
         assertEquals(FAULT_MIC_PERMISSION, listener.faults.poll(WAIT_MS, TimeUnit.MILLISECONDS))
         plant.setCanTalk(false) // the service still answers
+    }
+
+    /** True once VOX reports ARMED: a qualifying headset, connected while the phone was unlocked. */
+    private fun voxArmed(): Boolean {
+        val end = SystemClock.elapsedRealtime() + WAIT_MS
+        while (SystemClock.elapsedRealtime() < end) {
+            if (listener.vox.poll(end - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS) == VOX_ARMED) return true
+        }
+        return false
+    }
+
+    /** True once nothing records, polling every 10 ms for at most [ms]. */
+    private fun recordClosedWithin(ms: Long): Boolean {
+        val end = SystemClock.elapsedRealtime() + ms
+        while (rig.recording) {
+            if (SystemClock.elapsedRealtime() >= end) return false
+            SystemClock.sleep(10)
+        }
+        return true
+    }
+
+    @Test
+    fun voxRecordClosesWithin100msOfEachDisarm() {
+        assumeTrue(rig.pinned)
+        rig.grantMic()
+        val plant = plant()
+        rig.arm(plant.attach(listener))
+        val disarms =
+            listOf<Pair<String, () -> Unit>>(
+                "setVox(false)" to { plant.setVox(false) },
+                "setCanTalk(false)" to { plant.setCanTalk(false) },
+                "the notification's Pause" to { checkNotNull(voxPauseHook).invoke() },
+                "the unbind" to { rig.close() },
+            )
+        for ((name, disarm) in disarms) {
+            plant.setVox(false) // lifts the Pause's pause
+            plant.setCanTalk(true)
+            plant.setVox(true)
+            assumeTrue("needs a qualifying headset, connected while unlocked (README)", voxArmed())
+            disarm()
+            assertTrue("the armed record outlived $name by 100 ms", recordClosedWithin(100))
+        }
     }
 
     @Test

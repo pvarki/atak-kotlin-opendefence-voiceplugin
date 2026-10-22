@@ -39,5 +39,10 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The notification's Pause for VOX: only the service's own explicit PendingIntent reaches it. -->
+        <receiver
+            android:name="fi.opendefence.atak.voice.audio.service.VoxPauseReceiver"
+            android:exported="false" />
     </application>
 </manifest>
