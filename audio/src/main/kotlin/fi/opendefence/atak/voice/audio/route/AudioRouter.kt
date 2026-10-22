@@ -26,7 +26,8 @@ import java.util.concurrent.Executor
  * returning their stop; [preferredDevice] is safe from any thread, everything else runs on the audio thread.
  *
  * A device change goes to [onRoute] at once, except while [txActive]: swapping the route under a live capture
- * glitches the stream, so the change waits for [flushPendingRouteChange] when transmit returns to idle.
+ * glitches the stream, so the change waits for [flushPendingRouteChange] when transmit returns to idle. [onDevices]
+ * hears every change at once, transmit or not: VOX's headset check.
  * A route going quiet (ACTION_AUDIO_BECOMING_NOISY: headphones unplugged, a headset gone) re-routes at once,
  * transmit or not, so voice never keeps playing to a device that is no longer there.
  */
@@ -35,6 +36,7 @@ internal class AudioRouter(
     private val txActive: () -> Boolean,
     private val onRoute: (AudioDeviceInfo?) -> Unit,
     private val watch: (AudioRouter) -> () -> Unit,
+    private val onDevices: () -> Unit = {},
 ) {
     private var pendingChange = false
     private var unwatch: (() -> Unit)? = null
@@ -55,6 +57,7 @@ internal class AudioRouter(
     /** An output device was added or removed. */
     fun onDevicesChanged() {
         if (unwatch == null) return
+        onDevices()
         if (txActive()) {
             pendingChange = true
             Log.i(TAG, "route change waits for transmit to end")
@@ -70,11 +73,11 @@ internal class AudioRouter(
         onRoute(preferredDevice())
     }
 
-    /** Transmit is idle again: apply a change that waited. */
+    /** Transmit is idle again: apply a change that waited. [onDevices] heard it when it came, and hears nothing again. */
     fun flushPendingRouteChange() {
         if (!pendingChange) return
         pendingChange = false
-        onDevicesChanged()
+        if (unwatch != null) onRoute(preferredDevice())
     }
 
     companion object {
@@ -113,12 +116,14 @@ internal class AudioRouter(
             audio: Executor,
             txActive: () -> Boolean,
             onRoute: (AudioDeviceInfo?) -> Unit,
+            onDevices: () -> Unit,
         ): AudioRouter {
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             return AudioRouter(
                 outputs = { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { Device(it.type, it) } },
                 txActive = txActive,
                 onRoute = onRoute,
+                onDevices = onDevices,
                 watch = { router ->
                     val devices =
                         object : AudioDeviceCallback() {

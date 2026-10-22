@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.service
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -40,6 +41,7 @@ import fi.opendefence.atak.voice.audio.ipc.ARM_TOKEN
 import fi.opendefence.atak.voice.audio.ipc.GatedStub
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_BLUETOOTH_OFF
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PRIMING
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
@@ -51,11 +53,16 @@ import fi.opendefence.atak.voice.audio.playback.TrackSink
 import fi.opendefence.atak.voice.audio.playback.isFast
 import fi.opendefence.atak.voice.audio.route.AudioRouter
 import fi.opendefence.atak.voice.audio.route.BtAudioPolicy
+import fi.opendefence.atak.voice.audio.route.Port
+import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
+import fi.opendefence.atak.voice.audio.vox.Vox
+import fi.opendefence.atak.voice.audio.vox.VoxDetector
+import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
 import java.io.File
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadFactory
@@ -64,6 +71,20 @@ import java.util.concurrent.ThreadPoolExecutor
 private const val CHANNEL_ID = "odvoice"
 private const val NOTIFICATION_ID = 1
 private const val AUDIT_MARK_FILE = "audit-mark"
+private const val VOX_PAUSE_FILE = "vox-pause"
+
+/**
+ * VOX's lock (D2, plan P17), from KeyguardManager's two reads: a headset is trusted only once listed at an evaluation
+ * this calls unlocked, so the lock that counts is the one that guards ATAK. Unlocked needs both reads, and a missing
+ * one (null: no KeyguardManager) is locked. [keyguardLocked] is the lock screen, one for the whole device: with ATAK in
+ * a work profile that has its own challenge, unlocking the personal side lowers it while ATAK stays locked, and a
+ * headset connected then would be trusted. [deviceLocked] is the lock of the user this process runs as, ATAK's, its own
+ * challenge included; alone, it reads a lock screen that Smart Lock keeps unlocked, or one with no PIN, as unlocked.
+ */
+internal fun voxLocked(
+    keyguardLocked: Boolean?,
+    deviceLocked: Boolean?,
+): Boolean = keyguardLocked != false || deviceLocked != false
 
 /**
  * Composition root B (plan §2.2, §11.2): the voice service in the plugin APK's own process. Exported, so that
@@ -117,6 +138,8 @@ class VoiceService : Service() {
     private lateinit var playout: Playout
     private lateinit var playbackSco: PlaybackSco
     private lateinit var tx: TxController
+    private lateinit var vox: Vox
+    private val detector = VoxDetector()
     private lateinit var dispatcher: PttDispatcher
     private lateinit var scanner: BlePttScanner
     private lateinit var gate: CallerGate
@@ -165,6 +188,7 @@ class VoiceService : Service() {
                     controller.onOutput(device?.type)
                     onPlay { sink.onRoute(device?.type) }
                 },
+                onDevices = { vox.devicesChanged() },
             )
         // The adapter's state, from the policy's receiver, for the PTT scanner and reader: Plant exists before
         // policy.start() runs below.
@@ -197,11 +221,22 @@ class VoiceService : Service() {
                 onFrame = { burst, pcm -> onAudio { tx.onPcm(burst, pcm) } },
                 onFault = { code ->
                     onAudio {
-                        plant.fault(code)
-                        tx.abort(withTone = true)
+                        if (!vox.onFault()) {
+                            plant.fault(code)
+                            tx.abort(withTone = true)
+                        } else if (code == FAULT_MIC_PERMISSION) {
+                            plant.fault(code) // VOX's idle record: no burst to end
+                        }
                     }
                 },
-                onSilenced = { burst, silenced -> onAudio { tx.onCaptureSilenced(burst, silenced) } },
+                onSilenced = { burst, silenced ->
+                    onAudio {
+                        vox.onSilenced(silenced) // VOX pauses first, so the abort's capture(null) closes its record
+                        tx.onCaptureSilenced(burst, silenced)
+                    }
+                },
+                onIdleFrame = detector::onFrame,
+                onRoute = { input, hold -> onAudio { vox.onRoute(input, hold) } },
             )
         track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })
         playbackSco = PlaybackSco(scoLink) { up -> onPlay { if (up) sink.onScoUp() else sink.onScoDown() } }
@@ -267,8 +302,8 @@ class VoiceService : Service() {
                 audio = controller,
                 needsSco = needsSco,
                 capture = { burst ->
-                    capturing = burst != null // ahead of the record's start, so the mix is quiet by its first frame
-                    if (burst == null) capture.stop() else capture.start(burst)
+                    capturing = burst != null // ahead of the record's start; a burst's only, never VOX's armed record
+                    vox.capture(burst)
                 },
                 tone = { tone, id ->
                     // On odvoice-out once the write with the tone's last sample returned, or odvoice-play when the
@@ -289,6 +324,30 @@ class VoiceService : Service() {
                 screenOn = { getSystemService(PowerManager::class.java)?.isInteractive == true },
                 prewarm = ::prewarm,
             )
+        vox =
+            Vox(
+                audio = audio,
+                scoLink = scoLink,
+                mark = VoxPauseMark(File(noBackupFilesDir, VOX_PAUSE_FILE)),
+                devices = ::voxDevices,
+                armed = { tx.foreground },
+                canTalk = { tx.canTalk },
+                transmitting = { tx.state != TxController.State.IDLE },
+                locked = {
+                    val keyguard = getSystemService(KeyguardManager::class.java)
+                    voxLocked(keyguard?.isKeyguardLocked, keyguard?.isDeviceLocked)
+                },
+                arm = capture::arm,
+                start = capture::start,
+                stop = {
+                    capture.stop()
+                    detector.summary()
+                },
+                releaseHold = capture::releaseHold,
+                holdMode = controller::holdMode,
+                report = {},
+                lockedConnect = { voxLockedConnects.hit()?.let { auditMark.write("vox_locked_connect", it) } },
+            )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
         val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
@@ -297,6 +356,7 @@ class VoiceService : Service() {
             Plant(
                 audio = audio,
                 tx = tx,
+                vox = vox,
                 dispatcher = dispatcher,
                 playback = { session, opus, last -> playback.play(session, opus, last) },
                 gate = gate,
@@ -374,6 +434,7 @@ class VoiceService : Service() {
     override fun onDestroy() {
         onAudio {
             plant.unbound(gate.generation)
+            vox.shutdown() // ahead of the link's teardown, which is then no pause
             scanner.stop()
             capture.stop()
             router.stop()
@@ -454,6 +515,22 @@ class VoiceService : Service() {
 
     private fun onAudio(task: () -> Unit) = audio.execute { task() } // discarded once shut down
 
+    /**
+     * On odvoice-audio, VOX's headset check reads the inputs, the router's output and the class of the SCO device
+     * ScoLink would pin. No communication device: another app's pending selection can hold that call up for seconds.
+     */
+    private fun voxDevices(): RouteSnapshot {
+        val am = checkNotNull(getSystemService(AudioManager::class.java))
+        val port = { d: AudioDeviceInfo -> Port(d.type, d.id, d.address) }
+        val sco = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        return RouteSnapshot(
+            inputs = am.getDevices(AudioManager.GET_DEVICES_INPUTS).map(port),
+            output = router.preferredDevice()?.let(port),
+            scoClass = sco?.let { policy.classOf(it.address) },
+            routed = null,
+        )
+    }
+
     /** On the audio thread, in a cool-down: its warm track opens, ahead of a reply. */
     private fun prewarm() {
         controller.routeForWarmTrack() // ahead of the open, as for a cold burst's track
@@ -472,6 +549,7 @@ class VoiceService : Service() {
         lateinit var auditMark: AuditMark
         lateinit var rejections: RejectionLog
         lateinit var foreignStarts: AuditLimiter
+        lateinit var voxLockedConnects: AuditLimiter
 
         /** Main thread, from onCreate: the process's first service instance builds the limits, later ones keep them. */
         fun initAudit(context: Context) {
@@ -480,6 +558,7 @@ class VoiceService : Service() {
             auditMark = AuditMark(File(context.noBackupFilesDir, AUDIT_MARK_FILE), now)
             rejections = RejectionLog(now, auditMark.primedAt, auditMark::write)
             foreignStarts = AuditLimiter(now, auditMark.primedAt)
+            voxLockedConnects = AuditLimiter(now, auditMark.primedAt)
         }
     }
 

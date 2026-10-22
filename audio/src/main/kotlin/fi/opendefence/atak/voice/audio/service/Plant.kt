@@ -11,6 +11,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
@@ -18,6 +19,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
+import fi.opendefence.atak.voice.audio.vox.Vox
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executor
@@ -75,10 +77,15 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * so a newer start still keeps the service started for its own turn. A press while not in the foreground
  * ([pressedUnarmed], from TxController) reports FAULT_NOT_FOREGROUND, or FAULT_MIC_PERMISSION without the grant; the
  * plugin arms again when ATAK is next in front.
+ *
+ * VOX ([vox]) hears every change of can-talk and of the arm, each token-matched start (ATAK in front: an unlocked
+ * moment for its lock rule) and each attach, whose listener hears its state. A manual press, screen, key or BLE, lifts
+ * a VOX pause once the dispatcher has the press, whatever comes of it; nothing else here lifts one.
  */
 internal class Plant(
     private val audio: Executor,
     private val tx: TxController,
+    private val vox: Vox,
     private val dispatcher: PttDispatcher,
     private val playback: (session: Int, opus: ByteArray, last: Boolean) -> Unit,
     private val gate: CallerGate,
@@ -149,18 +156,26 @@ internal class Plant(
         if (expected == null || token == null || !MessageDigest.isEqual(expected, token)) {
             foreignStart()
             stopSelf(startId)
-        } else if (!tx.foreground) {
-            arm(startId)
+            return@post
         }
+        if (!tx.foreground) arm(startId)
+        vox.evaluate()
     }
 
-    fun setCanTalk(on: Boolean) = postAttached { tx.canTalk = on }
+    fun setCanTalk(on: Boolean) =
+        postAttached {
+            tx.canTalk = on
+            vox.evaluate()
+        }
 
     fun setTones(on: Boolean) = postAttached { tx.tones = on }
 
     fun pttDown(inputId: String?) {
         val id = binderInput(inputId) ?: return
-        postAttached { dispatcher.down(id) }
+        postAttached {
+            dispatcher.down(id) // first: the press builds its own record, never riding an open VOX starts
+            vox.pressed()
+        }
     }
 
     fun pttUp(inputId: String?) {
@@ -207,7 +222,12 @@ internal class Plant(
     ) = post {
         if (reader == 0 || reader != readerId) return@post
         gattDown = down
-        if (down) dispatcher.down(INPUT_GATT) else dispatcher.up(INPUT_GATT)
+        if (down) {
+            dispatcher.down(INPUT_GATT)
+            vox.pressed()
+        } else {
+            dispatcher.up(INPUT_GATT)
+        }
     }
 
     /** Any thread: the link of the reader [reader] went up or down, while it is the open one; a loss releases a BLE hold. */
@@ -246,8 +266,11 @@ internal class Plant(
         last: Boolean,
     ) = call { it.onTx(opus, last) }
 
-    /** Audio thread: a PTT state for the plugin (TxController's onPtt). */
-    fun onPtt(state: Int) = call { it.onPtt(state) }
+    /** Audio thread: a PTT state for the plugin (TxController's onPtt). At IDLE, VOX acts on what waited for transmit. */
+    fun onPtt(state: Int) {
+        if (state == PTT_IDLE) post { vox.evaluate() }
+        call { it.onPtt(state) }
+    }
 
     /** Audio thread: a fault for the plugin. */
     fun fault(code: Int) = call { it.onFault(code) }
@@ -279,6 +302,7 @@ internal class Plant(
         }
         unlink = link
         tx.canTalk = false // until the plugin's core says otherwise, after every (re)attach
+        vox.attached()
     }
 
     // The plugin arms only with the grant: without it the platform ends this start (N19), as for a foreign one. A
@@ -308,6 +332,7 @@ internal class Plant(
         endAttach()
         tx.canTalk = false
         tx.foreground = false
+        vox.evaluate()
         releaseAudio()
         stopForeground()
         if (lastStart != 0) stopSelf(lastStart) // a start newer than the last one handled keeps the service started

@@ -12,6 +12,7 @@ class AudioRouterTest {
     private var watching = 0
     private var tx = false
     private val changes = mutableListOf<Unit>()
+    private var devices = 0
 
     private val router =
         AudioRouter(
@@ -23,6 +24,7 @@ class AudioRouterTest {
                 val stop: () -> Unit = { watching-- }
                 stop
             },
+            onDevices = { devices++ },
         )
 
     @Test
@@ -49,15 +51,17 @@ class AudioRouterTest {
     }
 
     @Test
-    fun `a hot-attach during transmit waits until transmit ends`() {
+    fun `a hot-attach during transmit waits until transmit ends, and the headset check hears it at once`() {
         router.start()
         tx = true
         router.onDevicesChanged()
         router.onDevicesChanged()
         assertTrue(changes.isEmpty())
+        assertEquals(2, devices)
         tx = false
         router.flushPendingRouteChange()
         assertEquals(1, changes.size)
+        assertEquals(2, devices, "the headset check heard the change once, when it came")
         router.flushPendingRouteChange()
         assertEquals(1, changes.size)
     }

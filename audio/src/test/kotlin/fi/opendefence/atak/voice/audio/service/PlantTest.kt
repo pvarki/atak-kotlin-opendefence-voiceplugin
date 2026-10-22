@@ -18,12 +18,22 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
+import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TX_CAP_MS
 import fi.opendefence.atak.voice.audio.tx.TxController
 import fi.opendefence.atak.voice.audio.tx.TxRig
+import fi.opendefence.atak.voice.audio.vox.Vox
+import fi.opendefence.atak.voice.audio.vox.VoxPause
+import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_IN
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_OUT
+import fi.opendefence.atak.voice.audio.vox.VoxState
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -105,10 +115,38 @@ class PlantTest {
     private val adapterStates = mutableListOf<Pair<String, Boolean>>()
     private val gate = CallerGate({ uid, _ -> uid == ATAK_UID }, listOf(ByteArray(PIN_BYTES)), RejectionLog { scheduler.now })
     private val dispatcher = PttDispatcher(scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+    private val voxDir = createTempDirectory("vox").toFile()
+    private val voxMark = VoxPauseMark(File(voxDir, "vox-pause")).also { it.erase() }
+    private var headset = false
+    private var voxArms = 0
+    private val voxReports = mutableListOf<VoxState>()
+    private var voxEvaluations = 0
+    private val vox =
+        Vox(
+            audio = scheduler,
+            scoLink = rig.link,
+            mark = voxMark,
+            devices = {
+                voxEvaluations++
+                RouteSnapshot(if (headset) listOf(WIRED_IN) else listOf(), WIRED_OUT.takeIf { headset }, null, null)
+            },
+            armed = { tx.foreground },
+            canTalk = { tx.canTalk },
+            transmitting = { tx.state != TxController.State.IDLE },
+            locked = { false },
+            arm = { ++voxArms },
+            start = {},
+            stop = {},
+            releaseHold = {},
+            holdMode = {},
+            report = { voxReports += it },
+            lockedConnect = {},
+        )
     private val plant =
         Plant(
             audio = scheduler,
             tx = tx,
+            vox = vox,
             dispatcher = dispatcher,
             playback = { session, opus, last -> played += Triple(session, opus.size, last) },
             gate = gate,
@@ -157,6 +195,19 @@ class PlantTest {
 
     @BeforeTest
     fun clearLog() = Log.lines.clear()
+
+    @AfterTest
+    fun removeVoxMark() {
+        voxDir.deleteRecursively()
+    }
+
+    /** VOX armed on a wired headset and then paused by a silenced record: what only a manual press lifts. */
+    private fun pauseVox() {
+        vox.setSwitch(true) // the binder's setVox comes with its AIDL
+        vox.onRoute(WIRED_IN, voxArms)
+        vox.onSilenced(true)
+        assertEquals(VoxPause.MIC, voxMark.read())
+    }
 
     /** What GatedStub does for an attach (the gate commits, then the call carries its generation), then ATAK's arm. */
     private fun attach(l: IVoiceListener = FakeListener()): IVoiceListener {
@@ -211,6 +262,49 @@ class PlantTest {
         assertTrue(tx.foreground)
         assertEquals(1, deaths.size)
         assertEquals(emptyList(), l.faults)
+    }
+
+    @Test
+    fun `transmit's end lets VOX act on what waited for it`() {
+        rig.onPttAlso = { plant.onPtt(it) } // as VoiceService wires TxController's onPtt
+        attach()
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        val atRelease = voxEvaluations
+        plant.pttUp(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertEquals(atRelease + 1, voxEvaluations, "one evaluation, once transmit is idle")
+    }
+
+    @Test
+    fun `a manual press lifts a VOX pause, screen or BLE, and a re-attach or can-talk never does`() {
+        headset = true
+        attach()
+        plant.setCanTalk(true)
+        scheduler.runUntilIdle()
+        pauseVox()
+        attach()
+        plant.setCanTalk(true)
+        scheduler.runUntilIdle()
+        assertEquals(VoxPause.MIC, voxMark.read())
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertNull(voxMark.read())
+        plant.pttUp(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        pauseVox()
+        plant.gatt(select(PTT_A), down = true)
+        scheduler.runUntilIdle()
+        assertNull(voxMark.read())
+    }
+
+    @Test
+    fun `each attach's listener hears VOX's state`() {
+        attach()
+        attach()
+        assertEquals(listOf(VoxState.OFF, VoxState.OFF), voxReports)
     }
 
     @Test
