@@ -2,6 +2,7 @@
 // Derived from TAK-XVoice app/src/test/java/com/atakmap/android/xv/audio/TxControllerStateMachineTest.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
 package fi.opendefence.atak.voice.audio.tx
 
+import fi.opendefence.atak.voice.audio.capture.IDLE_TAG
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
@@ -38,6 +39,19 @@ class TxControllerStateMachineTest {
         )
 
     // ---- Burst tagging and the permit tone ----
+
+    @Test
+    fun `idle frames are never encoded, while priming or on the air`() {
+        assertTrue(tx.start())
+        rig.feed(level = 30_000, burst = IDLE_TAG) // VOX's detector reads, loud
+        assertEquals(TxController.State.PRIMING, tx.state, "an idle frame never completes the priming")
+        tx.stop()
+        rig.scheduler.advance(REFRACTORY_COLD_MS)
+        rig.talk()
+        val before = rig.delivered.size
+        repeat(5) { rig.feed(level = 30_000, burst = IDLE_TAG) }
+        assertEquals(before, rig.delivered.size, "nothing VOX's detector reads reaches an encoder")
+    }
 
     @Test
     fun `frames from an older burst are dropped after stop`() {

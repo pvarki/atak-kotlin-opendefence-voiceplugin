@@ -24,7 +24,9 @@ import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
+import fi.opendefence.atak.voice.audio.route.Port
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val THREAD = "odvoice-capture"
 
@@ -46,15 +48,22 @@ private const val RESTART_SETTLE_MS = 50L
 
 private const val NO_DEVICE = -1
 
+/** The tag of frames read while no burst runs: VOX's detector gets them, and nothing else (J2). Bursts count from 1. */
+internal const val IDLE_TAG = -1
+
 /**
  * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on
  * the capture thread; [burst] and [running] are written by the audio thread, [running] also by [fault], and
- * [reportSilenced] is called on the main thread.
+ * [reportSilenced] is called on the main thread. Frames under [IDLE_TAG] go to [onIdleFrame] alone, and only while no
+ * [hold] is in force. Hold generations come from [generations], which the capture's loops share, so a route report of
+ * an earlier loop never carries a later loop's generation.
  */
 internal class CaptureLoop(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
     private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
+    private val onIdleFrame: (pcm: ShortArray) -> Unit = {},
+    private val generations: AtomicInteger = AtomicInteger(),
 ) {
     @Volatile var burst = 0
 
@@ -84,6 +93,31 @@ internal class CaptureLoop(
         burst = b
         if (running.get() && silenced) onSilenced(b, true)
     }
+
+    /** Idle frames are withheld while held: from every idle entry, route change and reopen until the owner's check. */
+    @Volatile var held = false
+        private set
+
+    private val holdLock = Any() // never the start's lock: the main thread takes this one
+    private var holdGeneration = 0 // guarded by holdLock
+
+    /** Any thread: withholds idle frames until [releaseHold] with the generation returned, or a later one. */
+    fun hold(): Int =
+        synchronized(holdLock) {
+            held = true
+            holdGeneration = generations.incrementAndGet()
+            holdGeneration
+        }
+
+    /** Any thread: the hold of [generation] ends, unless a later hold began since. */
+    fun releaseHold(generation: Int) =
+        synchronized(holdLock) {
+            if (generation == holdGeneration) held = false
+        }
+
+    /** The generation of the last hold, as a route report carries it. */
+    val holdGenerationNow: Int
+        get() = synchronized(holdLock) { holdGeneration }
 
     /** Frames delivered since the capture started, for the stall check. */
     @Volatile var frames = 0L
@@ -143,7 +177,12 @@ internal class CaptureLoop(
             if (n > 0 && !restartRequested) {
                 frames++
                 if (++healthy == HEALTHY_FRAMES) restarts = 0
-                if (!silenced) onFrame(burst, frame) // a silenced record reads zeros, which no burst gets
+                val b = burst
+                if (silenced) continue // a silenced record reads zeros, which nothing gets
+                when {
+                    b != IDLE_TAG -> onFrame(b, frame)
+                    !held -> onIdleFrame(frame)
+                }
                 continue
             }
             restartRequested = false
@@ -179,15 +218,18 @@ internal class AudioCapture(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
     private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
+    private val onIdleFrame: (pcm: ShortArray) -> Unit = {},
+    private val onRoute: (input: Port?, hold: Int) -> Unit = { _, _ -> },
 ) {
     private val main = Handler(Looper.getMainLooper())
+    private val generations = AtomicInteger() // every run's holds, in one count
 
     /**
      * One capture from start to stop, with its own loop, record and watchers. A stopped run's thread can still be
      * finishing a read, and it never touches the next run's record.
      */
     private inner class Run {
-        val loop = CaptureLoop(onFrame, onFault, onSilenced)
+        val loop = CaptureLoop(onFrame, onFault, onSilenced, onIdleFrame, generations)
 
         @Volatile var record: AudioRecord? = null
 
@@ -207,7 +249,12 @@ internal class AudioCapture(
                     routedId = id
                     if (id != NO_DEVICE) routeResolved = true
                     // The route settling after start is no change; an unresolved route waits for the next one.
-                    if (firstSettle || id == NO_DEVICE) return
+                    if (firstSettle) {
+                        reportRoute()
+                        return
+                    }
+                    loop.hold() // idle frames wait for the owner's check of the next input
+                    if (id == NO_DEVICE) return
                     Log.w(TAG, "capture input route changed: reopening the record")
                     restart()
                 }
@@ -248,6 +295,15 @@ internal class AudioCapture(
             stallStrikes = 0
             main.removeCallbacks(stallCheck)
             main.postDelayed(stallCheck, STALL_CHECK_MS)
+            if (routeResolved) reportRoute()
+        }
+
+        /** Main thread: the record's routed input, with the hold the owner may lift once it checked it. */
+        fun reportRoute() {
+            val r = record ?: return
+            // The generation first: a reopen in between then leaves its newer hold in force, never paired with this input.
+            val hold = loop.holdGenerationNow
+            onRoute(r.routedDevice?.let { Port(it.type, it.id, it.address) }, hold)
         }
 
         /** Any thread: stopping the record unblocks the read, and the loop reopens it. */
@@ -263,7 +319,7 @@ internal class AudioCapture(
         fun read(frame: ShortArray): Int {
             val r = record ?: return -1
             val n = r.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
-            if (Timing.on) {
+            if (Timing.on && loop.burst != IDLE_TAG) {
                 // The record's latest (position, time) pair places this frame, which starts at position f x FRAME_SAMPLES.
                 val stamp = AudioTimestamp()
                 try {
@@ -283,12 +339,18 @@ internal class AudioCapture(
     val sessionId: Int
         get() = run?.record?.audioSessionId ?: 0
 
-    /** Starts capture tagged with [burst]. While already running, it retags the record ([CaptureLoop.retag]). */
+    /**
+     * Starts capture tagged with [burst]. A burst's running record is retagged ([CaptureLoop.retag]); an idle one, VOX's,
+     * is stopped first, so a burst never runs on a record that listened before its press.
+     */
     fun start(burst: Int) {
         run?.loop?.let {
             if (it.running.get()) {
-                it.retag(burst)
-                return
+                if (it.burst != IDLE_TAG) {
+                    it.retag(burst)
+                    return
+                }
+                stop() // J2's chokepoint, whatever the caller: no pre-press audio, no net audio still playing
             }
         }
         val r = Run()
@@ -305,6 +367,38 @@ internal class AudioCapture(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             if (r.loop.pump(r::read) { reopen(r) }) teardown(r)
         }, THREAD).start()
+    }
+
+    /**
+     * VOX (VOICE-ROADMAP §1.3): keeps a record open under [IDLE_TAG], its frames for the detector alone and withheld
+     * until the owner checked the input the record reports ([onRoute]) and lifted the hold this returns
+     * ([releaseHold]). A running record is retagged and reported again; otherwise one opens on the capture thread, so
+     * the audio thread never waits for its build.
+     */
+    fun arm(): Int {
+        run?.let { live ->
+            if (live.loop.running.get()) {
+                val generation = live.loop.hold()
+                live.loop.retag(IDLE_TAG)
+                main.post { live.reportRoute() }
+                return generation
+            }
+        }
+        val r = Run()
+        r.loop.burst = IDLE_TAG
+        val generation = r.loop.hold()
+        r.loop.running.set(true)
+        run = r
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            if (openFresh(r) && r.loop.pump(r::read) { reopen(r) }) teardown(r)
+        }, THREAD).start()
+        return generation
+    }
+
+    /** The hold of [generation] ends, unless a later one began since: the owner checked the reported input. */
+    fun releaseHold(generation: Int) {
+        run?.loop?.releaseHold(generation)
     }
 
     /** Releasing the record unblocks the read, and the capture thread ends. */
@@ -416,7 +510,15 @@ internal class AudioCapture(
     /** On the capture thread: releases the dead record and opens a fresh one. A stop() can land at any step. */
     private fun reopen(r: Run): Boolean {
         teardown(r)
+        r.loop.hold() // the fresh record's input is checked again before idle frames flow
         SystemClock.sleep(RESTART_SETTLE_MS)
+        if (!openFresh(r)) return false
+        Log.i(TAG, "capture reopened in place")
+        return true
+    }
+
+    /** On the capture thread: opens and starts a record for [r], unless a stop() lands at any step. */
+    private fun openFresh(r: Run): Boolean {
         if (!r.loop.running.get()) return false
         val fresh = open(r) ?: return false
         r.record = fresh
@@ -425,7 +527,6 @@ internal class AudioCapture(
             teardown(r)
             return false
         }
-        Log.i(TAG, "capture reopened in place")
         return true
     }
 
