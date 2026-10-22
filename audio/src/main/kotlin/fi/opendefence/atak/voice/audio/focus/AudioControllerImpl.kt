@@ -98,6 +98,10 @@ internal class SystemAudio(
  * [onGiveBack] runs each time focus and the mode are given back, after the cool-down or at once: playback's warm
  * track, which plays silence through the cool-down, goes with them. [coolDownMs] is [WARM_WINDOW_MS], or SCO's
  * shorter hold where the route needs SCO, as no track plays during that one to keep the mode.
+ *
+ * VOX's armed record on SCO keeps the mode between bursts ([holdMode]; never on the fast routes, D51): apart from focus
+ * and not [warm], so no give-back withdraws it, nor does a fast route's engage. Only its release, once no direction
+ * runs or cools down, and [returnToIdle] do.
  */
 internal class AudioControllerImpl(
     private val scheduler: ScheduledExecutorService,
@@ -118,6 +122,7 @@ internal class AudioControllerImpl(
         private set
 
     private var modeSet = false
+    private var modeHeld = false // VOX's armed record on SCO keeps the mode (holdMode)
     private val raises = ArrayList<Raise>(2) // floors raised and not yet put back, at most one per stream and output
     private var ownsSpeaker = false
     private var restore: ScheduledFuture<*>? = null
@@ -177,9 +182,22 @@ internal class AudioControllerImpl(
         return owed && !tx
     }
 
-    /** Drops everything at once, the cool-down included: unbind, death, teardown. Safe in any state. */
+    /** Drops everything at once, the cool-down and a held mode included: unbind, death, teardown. Safe in any state. */
     fun returnToIdle() {
-        if (warm) giveBack() else restoreVolumes(system.output()) // a route change the stopped router held back
+        modeHeld = false
+        if (warm) giveBack() else restoreNow() // a held mode, and a raise a route change the stopped router held back
+    }
+
+    /** VOX's armed record on SCO takes ([on]) or leaves the call mode: see the class comment. */
+    fun holdMode(on: Boolean) {
+        modeHeld = on
+        if (on && !modeSet) {
+            modeSet = true
+            system.setMode(AudioManager.MODE_IN_COMMUNICATION)
+        } else if (!on && modeSet && !warm) {
+            modeSet = false
+            system.setMode(AudioManager.MODE_NORMAL)
+        }
     }
 
     /**
@@ -252,7 +270,7 @@ internal class AudioControllerImpl(
         if (!fastRoute()) {
             modeSet = true
             system.setMode(AudioManager.MODE_IN_COMMUNICATION)
-        } else if (modeSet) {
+        } else if (modeSet && !modeHeld) {
             modeSet = false // a route that was not fast set it: leaving the mode mutes nothing
             system.setMode(AudioManager.MODE_NORMAL)
         }
@@ -289,9 +307,11 @@ internal class AudioControllerImpl(
 
     private fun restoreNow() {
         cancelRestore()
-        // Withdraws this process's request only: another app's communication mode stays its own.
-        if (modeSet) system.setMode(AudioManager.MODE_NORMAL)
-        modeSet = false
+        // Withdraws this process's request only: another app's communication mode stays its own. A held mode stays.
+        if (modeSet && !modeHeld) {
+            modeSet = false
+            system.setMode(AudioManager.MODE_NORMAL)
+        }
         // Only our own speaker selection: SCO may have taken the communication device since.
         if (ownsSpeaker && system.speakerOn()) system.setSpeaker(false)
         ownsSpeaker = false

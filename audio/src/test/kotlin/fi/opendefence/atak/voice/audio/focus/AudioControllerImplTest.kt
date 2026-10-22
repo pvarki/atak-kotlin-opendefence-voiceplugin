@@ -372,6 +372,52 @@ class AudioControllerImplTest {
     }
 
     @Test
+    fun `a mode held for VOX is no focus, and outlasts the cool-down's give-back and a focus loss until returnToIdle`() {
+        controller.holdMode(true)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
+        assertFalse(controller.warm)
+        assertEquals(0, audio.requests, "no focus asked for")
+        assertTrue(controller.enterTx()) // a press on the armed record
+        controller.exitTx()
+        scheduler.advance(WARM_WINDOW_MS)
+        assertFalse(audio.holdsFocus)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "kept for the armed record")
+        assertTrue(controller.enterRx())
+        controller.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertFalse(audio.holdsFocus)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "a focus loss leaves it to VOX's own pause")
+        controller.returnToIdle()
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+    }
+
+    @Test
+    fun `a released hold leaves the mode to a burst under way, and a fast route's engage never takes a held one`() {
+        var fastNow = false
+        val c =
+            AudioControllerImpl(
+                scheduler,
+                audio.system,
+                useSpeaker = { false },
+                onSuspend = {},
+                onFocusLost = {},
+                onGiveBack = {},
+                coolDownMs = { WARM_WINDOW_MS },
+                fastRoute = { fastNow },
+            )
+        c.holdMode(true)
+        fastNow = true // the headset went before VOX heard of it: a press on a fast route
+        assertTrue(c.enterTx())
+        c.holdMode(false) // VOX disarms mid-burst
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode, "transmit runs on")
+        c.exitTx()
+        scheduler.advance(WARM_WINDOW_MS)
+        assertEquals(listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_NORMAL), audio.modes, "withdrawn at the give-back")
+        c.holdMode(true)
+        c.holdMode(false)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode, "at once while nothing runs")
+    }
+
+    @Test
     fun `a cold press on a fast route transmits without the call mode`() {
         val fast =
             AudioControllerImpl(
