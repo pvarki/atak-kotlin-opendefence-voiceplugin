@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Derived from TAK-XVoice app/src/main/res/layout/xv_main.xml, xv_channel_picker.xml, xv_channel_members.xml and
      xv_settings.xml at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
-     The voice pane: four pages, of which VoicePane shows one. VoicePane fills every text as plain text. The main
-     page has no ScrollView, so a PTT hold that drifts never turns into a scroll. The pane sits in ATAK's pane
-     container, not in a window of this APK's theme, so no theme background lies under its own. -->
+     The voice pane: four pages, of which VoicePane shows one. VoicePane fills every text as plain text. On the main
+     page only the lines below the PTT card scroll, so a PTT hold that drifts never turns into a scroll. The pane
+     sits in ATAK's pane container, not in a window of this APK's theme, so no theme background lies under its own. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -11,7 +11,7 @@
     android:background="@color/od_bg"
     tools:ignore="Overdraw">
 
-    <!-- Main: title bar, connection line, the PTT card, faults, what we listen to. -->
+    <!-- Main: title bar, connection line, the PTT card, faults, VOX's line, what we listen to. -->
     <LinearLayout
         android:id="@+id/page_main"
         android:layout_width="match_parent"
@@ -165,43 +165,70 @@
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/fault_row"
+        <!-- The lines below the card, 4dp apart so two fit an SM-A356B's half-height pane at font scale 1.0; the rest
+             scroll, and at larger fonts or on a smaller phone's pane fewer fit. -->
+        <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:visibility="gone">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fadingEdgeLength="24dp"
+            android:requiresFadingEdge="vertical">
 
-            <TextView
-                android:id="@+id/fault_text"
-                style="@style/OdDim"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="@color/od_warn" />
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/allow_microphone"
-                style="@style/OdButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/allow_microphone"
-                android:visibility="gone" />
-        </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/fault_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:visibility="gone">
 
-        <TextView
-            android:id="@+id/listening"
-            style="@style/OdDim"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/fault_text"
+                        style="@style/OdDim"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textColor="@color/od_warn" />
+
+                    <Button
+                        android:id="@+id/allow_microphone"
+                        style="@style/OdButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/allow_microphone"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- VOX's line, plain text and never a control, as a low PTT press may land on it. -->
+                <TextView
+                    android:id="@+id/vox_status"
+                    style="@style/OdDim"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/listening"
+                    style="@style/OdDim"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </ScrollView>
     </LinearLayout>
 
     <!-- Nets: every net with its join and listen toggle. -->
@@ -482,7 +509,7 @@
                         style="@style/OdSection"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/tones_section" />
+                        android:text="@string/transmit_section" />
 
                     <CheckBox
                         android:id="@+id/ptt_tones"
@@ -496,6 +523,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/ptt_tones_hint" />
+
+                    <CheckBox
+                        android:id="@+id/vox"
+                        style="@style/OdText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/vox" />
+
+                    <TextView
+                        style="@style/OdDim"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/vox_hint" />
                 </LinearLayout>
             </FrameLayout>
         </ScrollView>

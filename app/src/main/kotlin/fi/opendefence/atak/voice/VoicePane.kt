@@ -29,25 +29,29 @@ import fi.opendefence.atak.voice.core.identity.Username
  * - Main: the connection line and its status dot ([dotOf]); the PTT card: the joined net (a tap opens Nets), one
  *   line for a join refused or on its way ([joinOf]) or else who talks in the joined net ([talkersOf]), the member
  *   count (a tap opens Members) and the PTT, whose face says whether a press can go out and what the burst is doing
- *   ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is denied); below the card the
- *   service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION, and the nets we listen to, each with who
- *   talks there. Nothing above the PTT changes height, so the PTT never moves.
+ *   ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is denied); below the card, in the
+ *   page's only scroll, the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION, VOX's line
+ *   ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing above the PTT changes height, so
+ *   the PTT never moves.
  * - Nets: a heading per container, then each net with a join where Enter allows it and a listen toggle where it is
  *   listenable ([netTree]); a join returns to Main. [listen] reports a toggle; root A keeps the toggles in memory.
  * - Members: who is in the joined net, by callsign.
  * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
- *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]); Server holds "Voice on" ([voiceSwitch]),
- *   which XVoice's Server tab had as Connect and Disconnect, and "Enable power-saving mode" ([powerSaving]).
+ *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]) and VOX's switch ([vox]), off until the
+ *   user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21); Server holds "Voice on"
+ *   ([voiceSwitch]), which XVoice's Server tab had as Connect and Disconnect, and "Enable power-saving mode"
+ *   ([powerSaving]).
  *
  * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
  * on Main every time ([home]).
  *
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
- * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: Main does
- * not scroll, and on the press the PTT asks every ancestor, ATAK's pane container too, not to take the gesture over.
+ * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: the PTT sits
+ * outside Main's only scroll, and on the press it asks every ancestor, ATAK's pane container too, not to take the
+ * gesture over.
  * A pane that closes or hides during a press releases it ([release]), and so does leaving Main.
  */
 internal class VoicePane(
@@ -61,6 +65,7 @@ internal class VoicePane(
     tones: (on: Boolean) -> Unit,
     voiceSwitch: (on: Boolean) -> Unit,
     powerSaving: (on: Boolean) -> Unit,
+    vox: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val pages: Map<Page, View> =
@@ -98,6 +103,8 @@ internal class VoicePane(
     private val scanStatus: TextView = view.findViewById(R.id.scan_status)
     private val pttScan: Button = view.findViewById(R.id.ptt_scan)
     private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
+    private val voxBox: CheckBox = view.findViewById(R.id.vox)
+    private val voxStatus: TextView = view.findViewById(R.id.vox_status)
     private var shownRows: List<NetRow>? = null
     private var shownMembers: Pair<String?, List<Pair<String, Boolean>>>? = null
     private var shownDevices: Pair<String?, List<PttDevice>>? = null
@@ -151,6 +158,7 @@ internal class VoicePane(
         }
         pttForget.onClick("ptt forget") { pickPtt(null) }
         pttTones.onClick("ptt tones") { tones(pttTones.isChecked) }
+        voxBox.onClick("vox") { vox(voxBox.isChecked) }
         pttButton.setOnTouchListener(
             object : View.OnTouchListener {
                 override fun onTouch(
@@ -226,8 +234,8 @@ internal class VoicePane(
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
      * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
      * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
-     * stored tone setting, [voiceOn] false while the user keeps voice off, and [powerSavingOn] the stored power
-     * saving.
+     * stored tone setting, [voiceOn] false while the user keeps voice off, [powerSavingOn] the stored power
+     * saving, and [vox] VOX's switch and state.
      */
     fun render(
         voiceStatus: String,
@@ -242,6 +250,7 @@ internal class VoicePane(
         tonesOn: Boolean,
         voiceOn: Boolean,
         powerSavingOn: Boolean,
+        vox: VoxUi,
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
@@ -275,6 +284,10 @@ internal class VoicePane(
             }
         listening.setText(if (heard.isEmpty()) "" else context.getString(R.string.listening, heard.joinToString(", ")))
         listening.isVisible = heard.isNotEmpty()
+        val voxLine = voxLineOf(voiceOn, plant, vox)
+        val voxText = voxLine?.let { context.getString(voxTextOf(it)) }.orEmpty()
+        voxStatus.setText(voxText)
+        voxStatus.isVisible = voxText.isNotEmpty()
         renderNets(netTree(voice, listens))
         renderMembers(voice?.currentPath, inNet.map { it to (it in talk.here) })
         renderDevices(selected, devices)
@@ -290,7 +303,19 @@ internal class VoicePane(
         pttTones.isChecked = tonesOn
         voiceOnBox.isChecked = voiceOn
         powerSavingBox.isChecked = powerSavingOn
+        voxBox.isChecked = voxChecked(vox)
     }
+
+    private fun voxTextOf(line: VoxLine): Int =
+        when (line) {
+            VoxLine.NO_HEADSET -> R.string.vox_no_headset
+            VoxLine.ARMED -> R.string.vox_armed
+            VoxLine.PAUSED_HEADSET -> R.string.vox_paused_headset
+            VoxLine.PAUSED_MIC -> R.string.vox_paused_mic
+            VoxLine.PAUSED_USER -> R.string.vox_paused_user
+            VoxLine.WAITING_NET -> R.string.vox_waiting_net
+            VoxLine.NOT_ARMED -> R.string.vox_not_armed
+        }
 
     private fun renderScan() {
         val status = scanStatusOf(lastFault, scanning, scanned, found, voiceShownOn)

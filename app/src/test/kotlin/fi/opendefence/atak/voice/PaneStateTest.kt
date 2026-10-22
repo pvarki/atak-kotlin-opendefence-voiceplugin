@@ -8,11 +8,21 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_ARMED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_NOT_ARMED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_NO_HEADSET
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_OFF
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_OPEN
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_HEADSET
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_MIC
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_USER
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_WAITING_NET
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Net
 import fi.opendefence.atak.voice.core.VoiceState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** What the pane shows for a state. */
@@ -134,6 +144,38 @@ class PaneStateTest {
         assertEquals(listOf("Alpha---a1", "Ghost---g1"), talk.here)
         assertEquals(mapOf("Teams/Cyan" to listOf("Cyan---c1")), talk.listened)
         assertEquals(Talkers(emptyList(), emptyMap()), talkersOf(synced))
+    }
+
+    @Test
+    fun `VOX's line follows the service, whatever is stored, and shows nothing while voice is off`() {
+        val attached = PlantLink.ATTACHED
+        val on = { state: Int -> VoxUi(on = true, state = state) }
+        assertEquals(null, voxLineOf(voiceOn = false, attached, on(VOX_ARMED)))
+        assertEquals(null, voxLineOf(voiceOn = true, PlantLink.UNBOUND, on(VOX_ARMED)))
+        assertEquals(null, voxLineOf(voiceOn = true, attached, VoxUi(on = false, state = VOX_OFF)))
+        val stray = voxLineOf(voiceOn = true, attached, VoxUi(on = false, state = VOX_ARMED))
+        assertEquals(VoxLine.ARMED, stray, "VOX that runs shows, whatever the stored switch says")
+        val lines =
+            mapOf(
+                VOX_NO_HEADSET to VoxLine.NO_HEADSET,
+                VOX_ARMED to VoxLine.ARMED,
+                VOX_PAUSED_HEADSET to VoxLine.PAUSED_HEADSET,
+                VOX_PAUSED_MIC to VoxLine.PAUSED_MIC,
+                VOX_PAUSED_USER to VoxLine.PAUSED_USER,
+                VOX_WAITING_NET to VoxLine.WAITING_NET,
+                VOX_NOT_ARMED to VoxLine.NOT_ARMED,
+                VOX_OFF to null, // the replay has not landed yet
+                VOX_OPEN to VoxLine.ARMED, // M6c's: shown as on until it has a line of its own
+            )
+        for ((state, line) in lines) assertEquals(line, voxLineOf(voiceOn = true, attached, on(state)), "state $state")
+    }
+
+    @Test
+    fun `the VOX box is checked while VOX is wanted or runs, so a tap can always turn it off`() {
+        assertTrue(voxChecked(VoxUi(on = true, state = VOX_OFF)))
+        assertTrue(voxChecked(VoxUi(on = false, state = VOX_ARMED)), "another caller's VOX")
+        assertTrue(voxChecked(VoxUi(on = false, state = VOX_PAUSED_MIC)))
+        assertFalse(voxChecked(VoxUi(on = false, state = VOX_OFF)))
     }
 
     @Test

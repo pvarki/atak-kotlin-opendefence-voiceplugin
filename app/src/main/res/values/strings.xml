@@ -93,7 +93,17 @@
     <string name="power_saving_hint">Adds delay but costs less battery.</string>
     <string name="voice_hint">Off: nothing is heard or sent, and the PTT device is let go, until you turn it on again. On: connects again.</string>
     <!-- TX/RX. -->
-    <string name="tones_section">Tones</string>
+    <string name="transmit_section">Transmit</string>
     <string name="ptt_tones">PTT tones</string>
     <string name="ptt_tones_hint">Permit, deny and time-limit tones on every press. Off by default: then talk once the PTT shows TRANSMITTING.</string>
+    <string name="vox">Voice activation (VOX)</string>
+    <string name="vox_hint">VOX listens on a supported headset with a microphone: wired, USB-C or Bluetooth, connected while the phone is unlocked. It sends nothing yet. While it is on, the microphone stays open and uses more battery. With Bluetooth, the phone stays in call mode: alarms and notifications sound only in the headset.</string>
+    <!-- VOX on Main. -->
+    <string name="vox_no_headset">Voice activation waits for a supported headset</string>
+    <string name="vox_armed">Voice activation on</string>
+    <string name="vox_paused_headset">Voice activation paused: the headset dropped its call</string>
+    <string name="vox_paused_mic">Voice activation paused: the microphone was taken</string>
+    <string name="vox_paused_user">Voice activation paused</string>
+    <string name="vox_waiting_net">Voice activation waits for the net</string>
+    <string name="vox_not_armed">Voice activation: open ATAK to re-arm</string>
 </resources>

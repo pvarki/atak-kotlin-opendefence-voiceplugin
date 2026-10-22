@@ -132,6 +132,45 @@ internal fun scanStatusOf(
         else -> null
     }
 
+/** VOX for the pane: the stored switch [on] and the service's [state]. */
+internal data class VoxUi(
+    val on: Boolean,
+    val state: Int,
+)
+
+/** VOX's line below the PTT card: what VOX does now. */
+internal enum class VoxLine { NO_HEADSET, ARMED, PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, WAITING_NET, NOT_ARMED }
+
+/**
+ * VOX's line for [voiceOn], the service's [plant] link and [vox]: none while voice is off, the service is not attached
+ * or VOX is off. The service's word, whatever is stored: VOX that runs always shows, however it was turned on, and a
+ * state this pane has no line for yet shows as on.
+ */
+internal fun voxLineOf(
+    voiceOn: Boolean,
+    plant: PlantLink,
+    vox: VoxUi,
+): VoxLine? =
+    when {
+        !voiceOn || plant != PlantLink.ATTACHED -> null
+        vox.state != IVoiceListener.VOX_OFF -> VOX_LINES[vox.state] ?: VoxLine.ARMED
+        else -> null
+    }
+
+/** The Settings box: checked while VOX is wanted, or while the service says it runs, so a tap then turns it off. */
+internal fun voxChecked(vox: VoxUi): Boolean = vox.on || vox.state != IVoiceListener.VOX_OFF
+
+private val VOX_LINES =
+    mapOf(
+        IVoiceListener.VOX_NO_HEADSET to VoxLine.NO_HEADSET,
+        IVoiceListener.VOX_ARMED to VoxLine.ARMED,
+        IVoiceListener.VOX_PAUSED_HEADSET to VoxLine.PAUSED_HEADSET,
+        IVoiceListener.VOX_PAUSED_MIC to VoxLine.PAUSED_MIC,
+        IVoiceListener.VOX_PAUSED_USER to VoxLine.PAUSED_USER,
+        IVoiceListener.VOX_WAITING_NET to VoxLine.WAITING_NET,
+        IVoiceListener.VOX_NOT_ARMED to VoxLine.NOT_ARMED,
+    )
+
 /** A join the user asked for and is not in yet (plan §11.6). */
 internal enum class Join { JOINING, NO_ACCESS }
 

@@ -566,7 +566,6 @@ class VoicePlugin(
         }
     }
 
-    // The PTT tones on or off: stored, then sent; every attach gets the stored setting again.
     // The new Ping applies from the next dial, so the link redials now; a long backoff keeps its timer.
     private fun setPowerSaving(on: Boolean) {
         prefs?.powerSaving = on
@@ -584,9 +583,19 @@ class VoicePlugin(
             }
         }
 
+    // The PTT tones on or off: stored, then sent; every attach gets the stored setting again.
     private fun setTones(on: Boolean) {
         prefs?.tones = on
         plant?.setTones(on)
+        render()
+    }
+
+    // VOX's switch: stored, then sent. Off lifts a pause; on never does, as only a press may. A Bluetooth headset
+    // qualifies only with BLUETOOTH_CONNECT, without which its class reads as unknown: turning VOX on asks for it.
+    private fun setVox(on: Boolean) {
+        prefs?.vox = on
+        plant?.setVox(voxWanted())
+        if (on && !granted(Manifest.permission.BLUETOOTH_CONNECT)) askPermission()
         render()
     }
 
@@ -709,6 +718,7 @@ class VoicePlugin(
             prefs?.tones == true,
             prefs?.voiceOff != true,
             prefs?.powerSaving == true,
+            VoxUi(voxWanted(), voxState),
         )
     }
 
@@ -758,6 +768,7 @@ class VoicePlugin(
                         tones = ::setTones,
                         voiceSwitch = ::voiceSwitch,
                         powerSaving = ::setPowerSaving,
+                        vox = ::setVox,
                     )
                 paneView = view
                 render()
