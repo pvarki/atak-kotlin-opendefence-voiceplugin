@@ -15,6 +15,7 @@ class ScoLinkTest {
     private val link = sco.link.also { it.addStateListener { s -> states += s } }
     private val playback = Any()
     private val transmit = Any()
+    private val vox = Any()
 
     private fun connect() {
         link.acquire(playback)
@@ -166,6 +167,35 @@ class ScoLinkTest {
         assertEquals(ScoLink.State.SUSPENDED, link.state)
         assertEquals(listOf("pin", "pin", "unpin"), sco.calls)
         assertEquals(0, scheduler.queued, "no window left behind")
+    }
+
+    @Test
+    fun `a selection dropped under holders that all refuse a re-pin suspends the link, with no pin`() {
+        link.acquire(vox, refusesRepin = true)
+        sco.comeUp()
+        sco.routed = false
+        link.onCommunicationDevice(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+        assertEquals(ScoLink.State.SUSPENDED, link.state)
+        assertEquals(listOf("pin", "unpin"), sco.calls, "selected once, for the acquire")
+        assertEquals(1, link.holdersCount(), "the holder stays, to acquire again or release")
+    }
+
+    @Test
+    fun `beside any other holder a dropped selection is selected again, as without one that refuses`() {
+        link.acquire(vox, refusesRepin = true)
+        sco.comeUp()
+        link.acquire(transmit)
+        sco.routed = false
+        link.onCommunicationDevice(null)
+        sco.comeUp()
+        assertEquals(ScoLink.State.CONNECTED, link.state)
+        assertEquals(listOf("pin", "pin"), sco.calls)
+        link.release(transmit)
+        scheduler.advance(REPIN_WINDOW_MS)
+        sco.routed = false
+        link.onCommunicationDevice(null) // the refusing holder is left alone
+        assertEquals(ScoLink.State.SUSPENDED, link.state)
+        assertEquals(listOf("pin", "pin", "unpin"), sco.calls)
     }
 
     @Test

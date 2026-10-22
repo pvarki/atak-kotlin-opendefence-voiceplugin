@@ -57,7 +57,7 @@ internal class ScoLink(
     var state = State.DISCONNECTED
         private set
 
-    private val holders = LinkedHashSet<Any>()
+    private val holders = LinkedHashMap<Any, Boolean>() // each holder, and whether it refuses a re-pin
     private val listeners = ArrayList<(State) -> Unit>()
     private var ownsPin = false
     private var readiness: ScheduledFuture<*>? = null
@@ -71,8 +71,16 @@ internal class ScoLink(
 
     fun holdersCount(): Int = holders.size
 
-    fun acquire(holder: Any) {
-        if (!holders.add(holder)) return
+    /**
+     * [holder] takes the link. One that [refusesRepin] takes a dropped selection for the platform ending the route:
+     * while only such holders remain, the drop suspends the link instead of selecting the SCO device again (VOX, whose
+     * hold alone must never keep a call route up that the platform took down).
+     */
+    fun acquire(
+        holder: Any,
+        refusesRepin: Boolean = false,
+    ) {
+        if (holders.putIfAbsent(holder, refusesRepin) != null) return
         when (state) {
             State.DISCONNECTED, State.SUSPENDED -> connect()
 
@@ -85,7 +93,7 @@ internal class ScoLink(
     }
 
     fun release(holder: Any) {
-        if (!holders.remove(holder)) return
+        if (holders.remove(holder) == null) return
         if (holders.isEmpty()) disconnect(State.DISCONNECTED)
     }
 
@@ -100,11 +108,12 @@ internal class ScoLink(
      * The platform's communication device is now of [type] (null: none). Leaving Bluetooth SCO while CONNECTED is
      * first taken for the platform dropping an idle selection, and the SCO device is selected again. When that fails,
      * is not routed within [SCO_ACQUIRE_MS], or the selection goes again within [REPIN_WINDOW_MS], the platform
-     * stopped SCO audio although the device stays (at range, by the headset, a call): suspended.
+     * stopped SCO audio although the device stays (at range, by the headset, a call): suspended. So is a drop under
+     * holders that all refuse a re-pin.
      */
     fun onCommunicationDevice(type: Int?) {
         if (state != State.CONNECTED || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return
-        if (repinned != null) {
+        if (repinned != null || holders.values.all { it }) {
             handleSystemSuspend()
             return
         }
