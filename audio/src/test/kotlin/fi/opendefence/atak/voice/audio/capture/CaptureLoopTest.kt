@@ -143,9 +143,32 @@ class CaptureLoopTest {
         assertTrue(silencing.isEmpty(), "not silenced is where a capture starts")
         loop.reportSilenced(true)
         loop.reportSilenced(true)
-        loop.burst = 4 // a re-tag repeats nothing: only the platform's callback, on the main thread, reports
+        loop.burst = 4 // a burst written directly repeats nothing; retag() does (below)
         loop.reportSilenced(false)
         assertEquals(listOf(3 to true, 4 to false), silencing)
+    }
+
+    @Test
+    fun `a silenced loop hands on no frame, and a retag reports the silencing again for its burst`() {
+        loop.running.set(true)
+        loop.burst = 5
+        loop.reportSilenced(true)
+        loop.retag(6) // a press takes a record the platform silenced before it began
+        var reads = 0
+        loop.pump(
+            read = {
+                if (++reads == 3) loop.running.set(false)
+                FRAME_SAMPLES
+            },
+            reopen = { error("no restart expected") },
+        )
+        assertTrue(frames.isEmpty(), "zeros never reach a burst")
+        assertEquals(2L, loop.frames, "they still count for the stall check")
+        assertEquals(listOf(5 to true, 6 to true), silencing)
+        loop.running.set(true)
+        loop.reportSilenced(false)
+        loop.retag(7)
+        assertEquals(listOf(5 to true, 6 to true, 6 to false), silencing, "nothing to report again once lifted")
     }
 
     @Test

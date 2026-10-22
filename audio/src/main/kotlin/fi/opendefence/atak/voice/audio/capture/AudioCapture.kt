@@ -76,6 +76,15 @@ internal class CaptureLoop(
         onSilenced(burst, s)
     }
 
+    /**
+     * Later frames carry [b]. A silencing in force is reported again for it, as the platform reports none: a press
+     * that takes a record silenced before it began ends as one silenced while it runs.
+     */
+    fun retag(b: Int) {
+        burst = b
+        if (running.get() && silenced) onSilenced(b, true)
+    }
+
     /** Frames delivered since the capture started, for the stall check. */
     @Volatile var frames = 0L
         private set
@@ -134,7 +143,7 @@ internal class CaptureLoop(
             if (n > 0 && !restartRequested) {
                 frames++
                 if (++healthy == HEALTHY_FRAMES) restarts = 0
-                onFrame(burst, frame)
+                if (!silenced) onFrame(burst, frame) // a silenced record reads zeros, which no burst gets
                 continue
             }
             restartRequested = false
@@ -274,14 +283,11 @@ internal class AudioCapture(
     val sessionId: Int
         get() = run?.record?.audioSessionId ?: 0
 
-    /**
-     * Starts capture tagged with [burst]. While already running, later frames carry the new burst, and a silencing
-     * already reported is not reported again for it: transmit stops capture at the end of every burst.
-     */
+    /** Starts capture tagged with [burst]. While already running, it retags the record ([CaptureLoop.retag]). */
     fun start(burst: Int) {
         run?.loop?.let {
             if (it.running.get()) {
-                it.burst = burst
+                it.retag(burst)
                 return
             }
         }
