@@ -33,14 +33,15 @@ internal const val CLASSIFY_CACHE_MS = 250L
  * again. Verdicts are cached for [CLASSIFY_CACHE_MS]. [needsSco] is safe from any thread.
  *
  * [headsetAddresses] are the HEADSET profile's connected devices (empty without the profile or
- * BLUETOOTH_CONNECT), [hasScoOutput] says the platform has a Bluetooth SCO output, and [watch] starts the platform
- * callbacks and returns their stop.
+ * BLUETOOTH_CONNECT), [hasScoOutput] says the platform has a Bluetooth SCO output, [watch] starts the platform
+ * callbacks and returns their stop, and [deviceClass] reads a device's Bluetooth class.
  */
 internal class BtAudioPolicy(
     private val now: () -> Long,
     private val headsetAddresses: () -> List<String>,
     private val hasScoOutput: () -> Boolean,
     private val watch: (BtAudioPolicy) -> () -> Unit,
+    private val deviceClass: (address: String) -> Int? = { null },
 ) {
     private val aclDisconnected: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -79,6 +80,9 @@ internal class BtAudioPolicy(
             generation++
             cached = null
         }
+
+    /** The Bluetooth class [address] reports (BluetoothClass.Device), or null: no grant, no adapter, no device. Any thread. */
+    fun classOf(address: String): Int? = deviceClass(address)
 
     /** An ACL link to [address] came up or went down. */
     fun onAcl(
@@ -124,6 +128,7 @@ internal class BtAudioPolicy(
                 now = now,
                 headsetAddresses = { connectedAddresses(headset.get()) },
                 hasScoOutput = { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } },
+                deviceClass = { address -> classOf(adapter, address) },
                 watch = { policy ->
                     val proxy = AtomicReference<BluetoothProfile?>() // the one proxy, connected or not
                     val stopped = AtomicBoolean(false)
@@ -204,6 +209,19 @@ internal class BtAudioPolicy(
         }
     }
 }
+
+/** Without the BLUETOOTH_CONNECT grant reading the class throws SecurityException, and a bad address throws too. */
+private fun classOf(
+    adapter: BluetoothAdapter?,
+    address: String,
+): Int? =
+    try {
+        adapter?.getRemoteDevice(address)?.bluetoothClass?.deviceClass
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 
 /** Without the BLUETOOTH_CONNECT grant the profile call throws SecurityException: no device, then. */
 private fun connectedAddresses(headset: BluetoothHeadset?): List<String> =
