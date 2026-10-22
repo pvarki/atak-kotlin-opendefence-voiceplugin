@@ -28,8 +28,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val THREAD = "odvoice-capture"
 
-/** In-place restarts per capture: a route change cascade fits; past that the input path is wedged. */
+/** In-place restarts in a row: a route change cascade fits; past that the input path is wedged. */
 internal const val MAX_INPLACE_RESTARTS = 3
+
+/**
+ * Frames read in a row (5 s) that renew the restart budget: a record armed for VOX lives for hours, through route
+ * changes spread over them, while a burst's record seldom reads this long.
+ */
+internal const val HEALTHY_FRAMES = 250
 
 /** Two checks without a frame, about 1.5 s, restart a record whose read stalled without a routing callback. */
 private const val STALL_CHECK_MS = 750L
@@ -103,9 +109,9 @@ internal class CaptureLoop(
 
     /**
      * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for. A failed read, or a
-     * requested restart, calls [reopen] in place, at most [MAX_INPLACE_RESTARTS] times; [reopen] reports its own
-     * failure, and the loop reports its own through [fault]. Returns true when the loop gave up on its own, with
-     * [running] cleared.
+     * requested restart, calls [reopen] in place, at most [MAX_INPLACE_RESTARTS] times without [HEALTHY_FRAMES]
+     * frames in between; [reopen] reports its own failure, and the loop reports its own through [fault]. Returns
+     * true when the loop gave up on its own, with [running] cleared.
      */
     fun pump(
         read: (ShortArray) -> Int,
@@ -114,6 +120,7 @@ internal class CaptureLoop(
         frames = 0
         restartRequested = false
         var restarts = 0
+        var healthy = 0
         while (running.get()) {
             val frame = ShortArray(FRAME_SAMPLES) // a short read leaves the rest silent
             val n =
@@ -126,10 +133,12 @@ internal class CaptureLoop(
             if (!running.get()) break
             if (n > 0 && !restartRequested) {
                 frames++
+                if (++healthy == HEALTHY_FRAMES) restarts = 0
                 onFrame(burst, frame)
                 continue
             }
             restartRequested = false
+            healthy = 0
             if (restarts++ == MAX_INPLACE_RESTARTS) {
                 Log.e(TAG, "capture input keeps failing after $MAX_INPLACE_RESTARTS restarts")
                 fault(FAULT_CAPTURE)
@@ -152,7 +161,7 @@ internal class CaptureLoop(
  * VOICE_COMMUNICATION brings the platform's voice processing (echo cancelling, noise suppression, gain); nothing is
  * layered on top. The platform can invalidate a running record when the input route changes (SCO up or down, a
  * wired attach), so a routing listener and a stall check reopen the record in place, at most
- * [MAX_INPLACE_RESTARTS] times. The restart runs on the capture thread, so no read ever sees the record swapped, and
+ * [MAX_INPLACE_RESTARTS] times in a row. The restart runs on the capture thread, so no read ever sees the record swapped, and
  * its start is atomic with [stop]'s end of the run ([CaptureLoop.startWhileRunning]): a reopen that a stop overtook
  * never starts its record.
  */

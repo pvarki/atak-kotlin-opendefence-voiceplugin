@@ -113,6 +113,29 @@ class CaptureLoopTest {
     }
 
     @Test
+    fun `a healthy stretch between route changes renews the restart budget`() {
+        loop.running.set(true)
+        val changes = MAX_INPLACE_RESTARTS + 2 // more than one budget, each after a healthy stretch: an armed hour
+        var reads = 0
+        var reopens = 0
+        val gaveUp =
+            loop.pump(
+                read = {
+                    if (++reads % (HEALTHY_FRAMES + 1) == 0) loop.requestRestart()
+                    if (reopens == changes) loop.running.set(false)
+                    FRAME_SAMPLES
+                },
+                reopen = {
+                    reopens++
+                    true
+                },
+            )
+        assertFalse(gaveUp)
+        assertEquals(changes, reopens)
+        assertTrue(faults.isEmpty())
+    }
+
+    @Test
     fun `each change of the platform's silencing is reported once, for the burst frames carry`() {
         loop.running.set(true)
         loop.burst = 3
