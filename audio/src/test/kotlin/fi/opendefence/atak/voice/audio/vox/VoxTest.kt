@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.vox
 
+import android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
 import android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+import android.media.AudioManager
+import android.util.Log
 import fi.opendefence.atak.voice.audio.route.Port
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.CAR_AUDIO
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.EARBUDS_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.MIC
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.OTHER_EARBUDS_IN
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.OTHER_EARBUDS_OUT
+import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.SPEAKER
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.USB_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_IN
 import fi.opendefence.atak.voice.audio.vox.VoxState.ARMED
 import fi.opendefence.atak.voice.audio.vox.VoxState.NOT_ARMED
 import fi.opendefence.atak.voice.audio.vox.VoxState.NO_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.OFF
+import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_MIC
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_USER
 import fi.opendefence.atak.voice.audio.vox.VoxState.WAITING_NET
@@ -183,6 +192,216 @@ class VoxTest {
     }
 
     @Test
+    fun `earbuds get the call mode, then SCO, then the record, and SCO leaving pauses VOX with its release posted`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, rig.audio.mode, "the mode ahead of the link")
+        assertTrue(rig.calls.isEmpty(), "no record before SCO is up")
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        assertEquals(listOf("arm", "release 1"), rig.calls)
+        assertEquals(ARMED, rig.reports.last())
+        rig.sco.routed = false
+        rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE) // the platform dropped the selection: no re-pin
+        assertEquals(listOf("pin", "unpin"), rig.sco.calls)
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertEquals("stop", rig.calls.last())
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        assertEquals(1, rig.sco.link.holdersCount(), "the release is posted")
+        rig.scheduler.runUntilIdle()
+        assertEquals(0, rig.sco.link.holdersCount())
+    }
+
+    @Test
+    fun `a disarm stops the record before the call mode goes, by the switch or by a pause`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.vox.setSwitch(false)
+        assertEquals(listOf("mode on", "stop", "mode off"), rig.order)
+        rig.order.clear()
+        rig.scheduler.runUntilIdle() // the link's release, posted
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.vox.onSilenced(true)
+        assertEquals(PAUSED_MIC, rig.reports.last())
+        assertEquals(listOf("mode on", "stop", "mode off"), rig.order)
+    }
+
+    @Test
+    fun `each headset's class is logged once, one VOX passes over too`() {
+        Log.lines.clear()
+        rig.connectEarbuds(bluetoothClass = CAR_AUDIO) // Other from the first check: no verdict change
+        rig.vox.setSwitch(true)
+        rig.connectEarbuds(bluetoothClass = CAR_AUDIO) // the same devices again
+        assertEquals(
+            listOf("I/ODVoice: VOX headset check: output type 7, Bluetooth class 1056: Other"),
+            Log.lines.filter { "headset check" in it },
+        )
+        assertEquals(NO_HEADSET, rig.reports.last())
+    }
+
+    @Test
+    fun `SCO that never comes up for VOX pauses it, and a removed headset is no pause`() {
+        rig.connectEarbuds()
+        rig.sco.pinWorks = false
+        rig.vox.setSwitch(true) // the selection fails at once
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        rig.sco.pinWorks = true
+        rig.vox.pressed()
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        assertEquals(ARMED, rig.reports.last())
+        rig.inputs = listOf(MIC)
+        rig.output = SPEAKER
+        rig.scoClass = null
+        rig.sco.link.onScoDeviceRemoved() // ahead of the router's device change
+        assertEquals(NO_HEADSET, rig.reports.last())
+        assertNull(rig.mark.read())
+        rig.scheduler.runUntilIdle()
+        assertEquals(0, rig.sco.link.holdersCount())
+    }
+
+    @Test
+    fun `earbuds that connect during a burst on another route get no call mode and no SCO until transmit is idle`() {
+        rig.armWired()
+        rig.transmitting = true
+        rig.vox.capture(4)
+        rig.connectEarbuds()
+        rig.vox.capture(null) // a deny tone may still play
+        rig.vox.evaluate()
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode, "the burst keeps its route")
+        assertTrue(rig.sco.calls.isEmpty())
+        rig.transmitting = false
+        rig.vox.evaluate() // the one PTT_IDLE posts
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, rig.audio.mode)
+        assertEquals(listOf("pin"), rig.sco.calls)
+    }
+
+    @Test
+    fun `a press during a burst on SCO defers VOX's hold, and the platform taking SCO then pauses VOX`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.vox.pauseByUser()
+        rig.scheduler.runUntilIdle() // VOX's hold goes
+        rig.sco.link.acquire(Any()) // the press's burst holds SCO
+        rig.sco.comeUp()
+        rig.transmitting = true
+        rig.vox.capture(5)
+        rig.vox.pressed() // after the dispatcher: lifts the pause mid-burst, and VOX waits for transmit
+        assertEquals(1, rig.sco.link.holdersCount(), "the burst's hold alone")
+        rig.sco.link.handleSystemSuspend() // a call takes the link
+        rig.vox.capture(null)
+        rig.transmitting = false
+        rig.vox.evaluate()
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertEquals(listOf("pin", "unpin", "pin", "unpin"), rig.sco.calls, "no pin after the platform took the link")
+    }
+
+    @Test
+    fun `a locked swap to another headset under VOX's SCO hold pauses VOX, and the locked connect is still audited`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.locked = true
+        rig.inputs = listOf(MIC, OTHER_EARBUDS_IN)
+        rig.output = OTHER_EARBUDS_OUT
+        rig.sco.link.onScoDeviceRemoved() // ScoLink hears of it ahead of the router
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        rig.vox.devicesChanged()
+        assertEquals(1, rig.lockedConnects, "the pause does not hide the locked connect")
+    }
+
+    @Test
+    fun `a headset rejected after a burst stays rejected through the evaluation the burst's end posts`() {
+        rig.armWired()
+        rig.vox.capture(4)
+        rig.vox.devicesChanged() // a device change mid-burst
+        rig.vox.capture(null)
+        rig.routed(MIC) // the burst's record, taken back, routed off the headset
+        rig.scheduler.runUntilIdle()
+        rig.vox.evaluate()
+        assertEquals(listOf("stop", "start 4", "arm", "stop"), rig.calls.takeLast(4), "no open until the devices change")
+        assertEquals(NO_HEADSET, rig.reports.last())
+    }
+
+    @Test
+    fun `a cold press that lifts a pause waits for transmit, and a call taking SCO meanwhile pauses VOX`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.vox.pauseByUser()
+        rig.scheduler.runUntilIdle() // VOX's hold goes, and SCO with it
+        val burst = Any()
+        rig.transmitting = true
+        rig.sco.link.acquire(burst) // the press's own SCO, still coming up
+        rig.vox.pressed()
+        rig.sco.comeUp()
+        rig.vox.capture(5)
+        rig.sco.link.handleSystemSuspend() // a call takes the link mid-burst
+        rig.sco.link.release(burst)
+        rig.vox.capture(null)
+        rig.transmitting = false
+        rig.vox.evaluate() // PTT_IDLE's
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertEquals(listOf("pin", "unpin", "pin", "unpin"), rig.sco.calls, "no pin after the platform took the link")
+    }
+
+    @Test
+    fun `a headset that goes while VOX waits for transmit is no pause`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.vox.pauseByUser()
+        rig.scheduler.runUntilIdle()
+        rig.sco.link.acquire(Any()) // the press's burst holds SCO
+        rig.sco.comeUp()
+        rig.transmitting = true
+        rig.vox.capture(5)
+        rig.vox.pressed() // VOX waits for transmit
+        rig.inputs = listOf(MIC)
+        rig.output = SPEAKER
+        rig.scoClass = null
+        rig.sco.pinWorks = false
+        rig.sco.routed = false
+        rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE) // the earbuds died: nothing to select again
+        assertNull(rig.mark.read(), "no pause kept")
+        rig.vox.devicesChanged()
+        assertEquals(NO_HEADSET, rig.reports.last())
+    }
+
+    @Test
+    fun `SCO that a deny tone or playback holds during transmit gets no call mode and no hold from VOX`() {
+        rig.armWired()
+        rig.transmitting = true
+        rig.vox.capture(4)
+        rig.connectEarbuds()
+        rig.vox.capture(null) // the deny tone still plays, over SCO now
+        rig.sco.link.acquire(Any())
+        rig.sco.comeUp()
+        rig.vox.pressed() // a press the deny ignores
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        assertEquals(1, rig.sco.link.holdersCount(), "VOX holds nothing until transmit is idle")
+    }
+
+    @Test
+    fun `a car kit never gets a virtual call`() {
+        rig.connectEarbuds(VoxRig.CAR_AUDIO)
+        rig.vox.setSwitch(true)
+        assertTrue(rig.sco.calls.isEmpty())
+        assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
+        assertEquals(listOf(OFF, NO_HEADSET), rig.reports)
+    }
+
+    @Test
     fun `each switch call reports the state again, so a report the binder lost is not lost for good`() {
         rig.vox.setSwitch(false)
         rig.vox.setSwitch(false)
@@ -228,5 +447,17 @@ class VoxTest {
         rig.plugWired()
         assertEquals(listOf(NO_HEADSET, ARMED, NO_HEADSET), rig.reports)
         assertEquals(listOf("arm", "release 1", "stop"), rig.calls, "reconnected while locked: untrusted")
+    }
+
+    @Test
+    fun `the service's end is no pause`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.vox.shutdown()
+        rig.sco.link.forceStop()
+        assertNull(rig.mark.read())
+        assertEquals(ARMED, rig.reports.last())
     }
 }

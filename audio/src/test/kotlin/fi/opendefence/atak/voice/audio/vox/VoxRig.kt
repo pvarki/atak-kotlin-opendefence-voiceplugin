@@ -1,21 +1,43 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.vox
 
+import android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
 import android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC
 import android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
 import android.media.AudioDeviceInfo.TYPE_USB_HEADSET
 import android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+import fi.opendefence.atak.voice.audio.ManualScheduler
+import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
+import fi.opendefence.atak.voice.audio.focus.FakeAudio
 import fi.opendefence.atak.voice.audio.route.Port
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
+import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
+import fi.opendefence.atak.voice.audio.route.ScoRig
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
 /**
- * A real Vox on a manual clock, with the devices, the arm, can-talk and the keyguard as plain fields, a recording
- * capture ([calls]: "arm", "start b", "stop", "release g"), and its pause mark in a temp directory, which [restart]
- * reads again as a new process would.
+ * A real Vox on a manual clock, over a real ScoLink (ScoRig) and a controller on FakeAudio, with the devices, the arm,
+ * can-talk and the keyguard as plain fields, a recording capture ([calls]: "arm", "start b", "stop", "release g"), the
+ * record's stops and the call mode's changes in the order they come ([order]: "stop", "mode on", "mode off"), and its
+ * pause mark in a temp directory, which [restart] reads again as a new process would.
  */
-internal class VoxRig {
+internal class VoxRig(
+    private val bluetooth: Boolean = true, // VOX_BLUETOOTH's production value aside: HeadsetRouteTest pins that
+) {
+    val scheduler = ManualScheduler()
+    val sco = ScoRig(scheduler)
+    val audio = FakeAudio()
+    val controller =
+        AudioControllerImpl(
+            scheduler,
+            audio.system,
+            useSpeaker = { false },
+            onSuspend = {},
+            onFocusLost = {},
+            onGiveBack = {},
+            coolDownMs = { SCO_COOLDOWN_MS },
+        )
     private val dir = createTempDirectory("vox").toFile()
     val mark = VoxPauseMark(File(dir, "vox-pause")).also { it.erase() } // as the plugin's first switch-off leaves it
 
@@ -24,9 +46,11 @@ internal class VoxRig {
     var scoClass: Int? = null
     var armed = true
     var canTalk = true
+    var transmitting = false
     var locked = false
 
     val calls = mutableListOf<String>()
+    val order = mutableListOf<String>()
     var generation = 0 // the last hold's
         private set
     val reports = mutableListOf<VoxState>()
@@ -38,24 +62,36 @@ internal class VoxRig {
 
     private fun newVox() =
         Vox(
+            audio = scheduler,
+            scoLink = sco.link,
             mark = mark,
             devices = { RouteSnapshot(inputs, output, scoClass, null) },
             armed = { armed },
             canTalk = { canTalk },
+            transmitting = { transmitting },
             locked = { locked },
             arm = {
                 calls += "arm"
                 ++generation
             },
             start = { calls += "start $it" },
-            stop = { calls += "stop" },
+            stop = {
+                calls += "stop"
+                order += "stop"
+            },
             releaseHold = { calls += "release $it" },
+            holdMode = { on ->
+                order += if (on) "mode on" else "mode off"
+                controller.holdMode(on)
+            },
             report = { reports += it },
             lockedConnect = { lockedConnects++ },
+            bluetooth = bluetooth,
         )
 
     /** The service starts again, a new process too: a new Vox over the same mark. */
     fun restart() {
+        vox.shutdown()
         vox = newVox()
     }
 
@@ -63,6 +99,8 @@ internal class VoxRig {
 
     /** A USB headset joins the wired one, and the router plays on it. */
     fun plugUsb() = devices(listOf(MIC, WIRED_IN, USB_IN), USB_OUT, null)
+
+    fun connectEarbuds(bluetoothClass: Int = HEADPHONES) = devices(listOf(MIC, EARBUDS_IN), EARBUDS_OUT, bluetoothClass)
 
     fun unplug() = devices(listOf(MIC), SPEAKER, null)
 
@@ -96,5 +134,11 @@ internal class VoxRig {
         val WIRED_OUT = Port(TYPE_WIRED_HEADSET, 11, "")
         val USB_IN = Port(TYPE_USB_HEADSET, 20, "card=1;device=0")
         val USB_OUT = Port(TYPE_USB_HEADSET, 21, "card=1;device=0")
+        val EARBUDS_IN = Port(TYPE_BLUETOOTH_SCO, 30, "AA:BB:CC:00:00:01")
+        val EARBUDS_OUT = Port(TYPE_BLUETOOTH_SCO, 31, "AA:BB:CC:00:00:01")
+        val OTHER_EARBUDS_IN = Port(TYPE_BLUETOOTH_SCO, 40, "AA:BB:CC:00:00:05")
+        val OTHER_EARBUDS_OUT = Port(TYPE_BLUETOOTH_SCO, 41, "AA:BB:CC:00:00:05")
+        const val HEADPHONES = 0x0418
+        const val CAR_AUDIO = 0x0420
     }
 }

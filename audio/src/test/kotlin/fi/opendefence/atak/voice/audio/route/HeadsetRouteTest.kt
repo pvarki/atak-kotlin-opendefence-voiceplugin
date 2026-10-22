@@ -71,10 +71,11 @@ class HeadsetRouteTest {
     }
 
     @Test
-    fun `with Bluetooth VOX off, as in production until D4, every Bluetooth headset is OTHER`() {
+    fun `with Bluetooth VOX off every Bluetooth headset is OTHER, and production has it on`() {
         assertEquals(HeadsetVerdict.Other, verdict(earbuds, listOf(mic, earbuds), scoClass = headphones, bluetooth = false))
         assertEquals(HeadsetVerdict.Wired(wired), verdict(wired, listOf(mic, wired), bluetooth = false), "wired is unaffected")
-        assertEquals(HeadsetVerdict.Other, HeadsetRoute.classify(RouteSnapshot(listOf(mic, earbuds), earbuds, headphones, null)))
+        val production = HeadsetRoute.classify(RouteSnapshot(listOf(mic, earbuds), earbuds, headphones, null))
+        assertEquals(HeadsetVerdict.Bluetooth(earbuds), production)
     }
 
     @Test

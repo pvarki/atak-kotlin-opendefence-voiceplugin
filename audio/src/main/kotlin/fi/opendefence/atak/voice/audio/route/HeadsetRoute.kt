@@ -23,13 +23,15 @@ internal class RouteSnapshot(
 )
 
 /**
- * Q4's switch (VOICE-ROADMAP M6a), off: every Bluetooth device is OTHER. VOX on Bluetooth holds a call for as long as
- * it is armed, which moves alarms and notification sounds to the earbuds, takes notifications' vibration and gives
- * other apps' recordings silence, and car kits and speakerphones can report an allowed class. It waits for the owner's
- * D4 decision on those costs and for the car-kit check (RM:381); a measurement build may turn it on, never a release.
- * While it is off, the plugin's VOX texts name wired and USB-C headsets.
+ * D4's Bluetooth switch (VOICE-ROADMAP M6a), on since the owner's decision of 2026-10-23: Bluetooth headsets of the
+ * allowed classes arm VOX. VOX on Bluetooth holds a call for as long as it is armed, which moves alarms and
+ * notification sounds to the headset, takes notifications' vibration and gives other apps' recordings silence; of
+ * these, the plugin's Settings hint names only the first (and more battery, for every headset): the owner kept it short
+ * and accepted the others without it (D4, 2026-10-24). A car kit or speakerphone that reports an allowed class would
+ * arm VOX too: the car-kit check (M6a's device checks) is still open, and runs before a release (D4). Off, every
+ * Bluetooth device is OTHER.
  */
-internal const val VOX_BLUETOOTH = false
+internal const val VOX_BLUETOOTH = true
 
 /** Where VOX may listen: a qualifying headset's own microphone, wired or Bluetooth, or nowhere (OTHER). */
 internal sealed interface HeadsetVerdict {
