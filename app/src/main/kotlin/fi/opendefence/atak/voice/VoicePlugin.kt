@@ -119,6 +119,7 @@ class VoicePlugin(
     private var audio = PlantLink.UNBOUND
     private var pttState = IVoiceListener.PTT_IDLE
     private var fault = 0 // the service's last fault since the last attach or transmission; 0 for none
+    private var voxState = IVoiceListener.VOX_OFF // the service's last word on VOX since the last attach
     private val pttDevices = PttDevices()
 
     // Built in onStart, torn down in onStop.
@@ -274,6 +275,7 @@ class VoicePlugin(
                                 onDevice = ::deviceReported,
                                 onFault = ::faulted,
                                 keying = ::keying,
+                                onVox = ::voxChanged,
                             )
                     if (prefs?.voiceOff == true) show(context.getString(R.string.status_voice_off)) else plant?.bind()
                     Log.i(TAG, "started")
@@ -332,6 +334,7 @@ class VoicePlugin(
         listens = emptySet()
         pttState = IVoiceListener.PTT_IDLE
         fault = 0
+        voxState = IVoiceListener.VOX_OFF
         pttDevices.clear(null)
         Log.i(TAG, "stopped")
     }
@@ -425,20 +428,22 @@ class VoicePlugin(
         main.post(readHost)
     }
 
-    // The service's state, on main. Each (re)attach clears the old PTT state and fault, re-sends can-talk from the
-    // core and the selected PTT device from here; the first one lets the voice client dial. A refusal or an untrusted
+    // The service's state, on main. Each (re)attach clears the old PTT state, fault and VOX state, re-sends can-talk
+    // from the core, and the selected PTT device and the settings from here; the first one lets the voice client dial. A refusal or an untrusted
     // signer holds until the plugin reloads: with no audio there is no voice session either (plan §11.5 a), so the
     // client goes and none dials again.
     private fun plantLinked(link: PlantLink) {
         audio = link
         pttState = IVoiceListener.PTT_IDLE
         fault = 0
+        voxState = IVoiceListener.VOX_OFF
         pttDevices.unlink() // every attach starts without a device; the selection goes again below
         when (link) {
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
                 prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
                 plant?.setTones(prefs?.tones == true)
+                plant?.setVox(voxWanted()) // a replayed true never lifts a pause; the service keeps it
                 if (mapView?.hasWindowFocus() == true) arm()
                 if (!attached) {
                     attached = true
@@ -461,6 +466,7 @@ class VoicePlugin(
     // from here on, and so is a missing microphone grant once the user has granted it.
     private fun arm() {
         plant?.arm()
+        plant?.setVox(voxWanted()) // the stored wish again: a dropped switch-off or report converges at every focus
         val stale =
             fault == IVoiceListener.FAULT_NOT_FOREGROUND ||
                 (fault == IVoiceListener.FAULT_MIC_PERMISSION && granted(Manifest.permission.RECORD_AUDIO))
@@ -587,6 +593,20 @@ class VoicePlugin(
     private fun faulted(code: Int) {
         fault = code
         render()
+    }
+
+    private fun voxWanted() = prefs?.vox == true
+
+    private fun voxChanged(state: Int) {
+        voxState = state
+        correctVox()
+        render()
+    }
+
+    // VOX runs while the user's stored wish is off: another caller under ATAK's UID turned it on, or a switch-off was
+    // lost. The off goes again; it lifts no pause the user wants, as VOX is then off.
+    private fun correctVox() {
+        if (prefs?.voxStray(voxState) == true) plant?.setVox(false)
     }
 
     // The on-screen PTT and the Samsung key (plan §11.5 c): never queued, so a press while the service is away is
