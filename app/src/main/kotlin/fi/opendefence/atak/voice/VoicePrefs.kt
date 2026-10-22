@@ -3,12 +3,14 @@ package fi.opendefence.atak.voice
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 
 /**
  * The plugin's only stored values (plan §11.7): the net the user joined, by full path, the selected PTT device's
- * address, whether the PTT tones play, whether voice is off, and whether power saving is on. ATAK's clear content
- * removes the net and the device ([clear]); the settings are no data and stay. The listen toggles live in memory only. Thread safe:
- * SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
+ * address, whether the PTT tones play, whether voice is off, whether power saving is on, and whether VOX is on.
+ * ATAK's clear content removes the net and the device ([clear]); the settings are no data and stay. The listen
+ * toggles live in memory only. Thread safe: SharedPreferences is. The KTX `edit` is inline, so nothing of androidx
+ * runs from the APK.
  */
 internal class VoicePrefs(
     private val sp: SharedPreferences,
@@ -36,6 +38,14 @@ internal class VoicePrefs(
         get() = sp.getBoolean(POWER_SAVING, false)
         set(value) = sp.edit { putBoolean(POWER_SAVING, value) }
 
+    /** Off unless the user turned it on in Settings, which is their consent (D2): VOX arms only on a qualifying headset. */
+    var vox: Boolean
+        get() = sp.getBoolean(VOX, false)
+        set(value) = sp.edit { putBoolean(VOX, value) }
+
+    /** Whether the service's VOX [state] goes against the stored wish: another caller turned VOX on, or an off was lost. */
+    fun voxStray(state: Int): Boolean = state != IVoiceListener.VOX_OFF && !vox
+
     /** Removes the net and the device, synchronously: clear content may end with ATAK's process. */
     fun clear() =
         sp.edit(commit = true) {
@@ -51,5 +61,6 @@ internal class VoicePrefs(
         private const val TONES = "ptt_tones"
         private const val VOICE_OFF = "voice_off"
         private const val POWER_SAVING = "power_saving"
+        private const val VOX = "vox"
     }
 }

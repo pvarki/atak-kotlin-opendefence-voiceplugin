@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice
 
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -39,16 +40,37 @@ class VoicePrefsTest {
     }
 
     @Test
+    fun `VOX is off until turned on`() {
+        assertFalse(prefs.vox)
+        prefs.vox = true
+        assertTrue(VoicePrefs(sp).vox)
+    }
+
+    @Test
+    fun `a running VOX against the stored switch is stray`() {
+        assertTrue(prefs.voxStray(IVoiceListener.VOX_ARMED), "VOX runs unasked")
+        assertFalse(prefs.voxStray(IVoiceListener.VOX_OFF))
+        prefs.vox = true
+        assertFalse(prefs.voxStray(IVoiceListener.VOX_ARMED))
+        prefs.vox = false
+        assertTrue(prefs.voxStray(IVoiceListener.VOX_PAUSED_MIC), "any state but OFF")
+    }
+
+    @Test
     fun `clear removes the net and the device, synchronously, and nothing else`() {
         sp.values["someone_else"] = "kept"
         prefs.netPath = "Missions/Alpha"
         prefs.pttAddress = "AA:BB:CC:DD:EE:FF"
         prefs.tones = true
+        prefs.vox = true
         prefs.clear()
         assertNull(prefs.netPath)
         assertNull(prefs.pttAddress)
         assertTrue(prefs.tones, "a setting, not data")
-        assertEquals(mapOf<String, Any?>("someone_else" to "kept", "ptt_tones" to true), sp.values)
+        assertEquals(
+            mapOf<String, Any?>("someone_else" to "kept", "ptt_tones" to true, "vox" to true),
+            sp.values,
+        )
         assertEquals(1, sp.commits)
     }
 }
