@@ -83,6 +83,8 @@ class VoiceServiceTest {
         val plant = plant()
         assertThrows(SecurityException::class.java) { plant.attach(listener) }
         assertThrows(SecurityException::class.java) { plant.setCanTalk(true) }
+        assertThrows(SecurityException::class.java) { plant.setTones(true) }
+        assertThrows(SecurityException::class.java) { plant.setVox(true) }
         assertThrows(SecurityException::class.java) { plant.pttDown(INPUT_SCREEN) }
         assertThrows(SecurityException::class.java) { plant.pttUp(INPUT_SCREEN) }
         assertThrows(SecurityException::class.java) { plant.scanPtt(true) }
@@ -119,7 +121,7 @@ class VoiceServiceTest {
         val plant = plant()
         plant.attach(listener)
         plant.setCanTalk(true)
-        listOf("gatt", UUID.randomUUID().toString(), "").forEach {
+        listOf("gatt", "vox", UUID.randomUUID().toString(), "").forEach {
             plant.pttDown(it)
             plant.pttUp(it)
         }

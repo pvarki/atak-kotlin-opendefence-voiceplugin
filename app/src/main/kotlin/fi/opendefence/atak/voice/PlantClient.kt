@@ -72,8 +72,8 @@ internal enum class PlantLink {
  *
  * Callbacks: [onTx] and [keying] run on the binder thread that delivered the frame or the PTT state, so the voice
  * client, which posts both to its own thread, gets a press's start and end in order with its frames (D41's key-up
- * beacons); [onLink], [onPtt], [onDevice] and [onFault] run on main, through [post], and [onPtt] never gets
- * PTT_PRIMING, which is no PTT face. [bindService] and
+ * beacons); [onLink], [onPtt], [onDevice], [onFault] and [onVox] run on main, through [post]. [onPtt] never gets
+ * PTT_PRIMING, which is no PTT face, and [onVox] gets only the states the binder defines. [bindService] and
  * [unbindService] are the platform's calls for the plugin's one bind intent; [wrap] turns the client's listener
  * into the binder object the service receives (production: [ListenerStub]).
  */
@@ -93,6 +93,7 @@ internal class PlantClient(
     private val onDevice: (name: String?, address: String?, connected: Boolean) -> Unit,
     private val onFault: (code: Int) -> Unit,
     private val keying: (state: Int) -> Unit = {},
+    private val onVox: (state: Int) -> Unit = {},
     private val wrap: (IVoiceListener) -> IVoiceListener = ::ListenerStub,
 ) {
     private val pins = pins.map { it.copyOf() }
@@ -154,6 +155,8 @@ internal class PlantClient(
     fun setCanTalk(on: Boolean) = call { it.setCanTalk(on) }
 
     fun setTones(on: Boolean) = call { it.setTones(on) }
+
+    fun setVox(on: Boolean) = call { it.setVox(on) }
 
     fun pttDown(inputId: String) = call { it.pttDown(inputId) }
 
@@ -326,6 +329,9 @@ internal class PlantClient(
                 this@PlantClient.onFault(if (refused) IVoiceListener.FAULT_NOT_FOREGROUND else code)
             }
 
+        override fun onVox(state: Int) =
+            event { if (state in IVoiceListener.VOX_OFF..IVoiceListener.VOX_PAUSED_USER) this@PlantClient.onVox(state) }
+
         // Only the binder that wraps this listener crosses the process boundary.
         override fun asBinder(): IBinder? = null
 
@@ -351,6 +357,7 @@ internal class PlantClient(
             onDevice: (String?, String?, Boolean) -> Unit,
             onFault: (Int) -> Unit,
             keying: (Int) -> Unit,
+            onVox: (Int) -> Unit = {},
         ): PlantClient {
             val pm = atak.packageManager
             return PlantClient(
@@ -369,6 +376,7 @@ internal class PlantClient(
                 onDevice = onDevice,
                 onFault = onFault,
                 keying = keying,
+                onVox = onVox,
             )
         }
 
@@ -403,4 +411,6 @@ internal class ListenerStub(
     ) = l.onPttDevice(name, address, connected)
 
     override fun onFault(code: Int) = l.onFault(code)
+
+    override fun onVox(state: Int) = l.onVox(state)
 }

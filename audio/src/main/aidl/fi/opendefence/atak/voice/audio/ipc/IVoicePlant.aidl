@@ -5,8 +5,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener;
 
 // The voice service's binder (plan §2.4), complete for v1. The plugin and the service ship in one APK, so it is
 // never versioned. Every call passes CallerGate in GatedStub.onTransact first: the signer at attach, then the
-// attached UID. No device-specific methods and no credential-typed parameters; the one setting is setTones, the
-// user's choice of PTT tones (plan B10), and there is no tuning knob.
+// attached UID. No device-specific methods and no credential-typed parameters; the settings are setTones, the
+// user's choice of PTT tones (plan B10), and setVox (D5), and there is no tuning knob.
 interface IVoicePlant {
     // Keeps the whole tunnelled packet under Murmur's 1024-byte limit; play drops a larger one.
     const int MAX_OPUS_BYTES = 1000;
@@ -37,4 +37,6 @@ interface IVoicePlant {
     void scanPtt(boolean on);
     // The one BLE PTT device whose reader is opened, by its address; null clears. Its edges stay inside the APK.
     void selectPtt(String address);
+    // Voice activation (VOICE-ROADMAP §1.3): off lifts a pause, on never does. Reported through onVox.
+    void setVox(boolean on);
 }

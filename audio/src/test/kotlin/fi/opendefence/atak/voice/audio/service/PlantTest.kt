@@ -14,6 +14,12 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_NOT_FOREGROUND
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_ARMED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_NOT_ARMED
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_NO_HEADSET
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_OFF
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_MIC
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_WAITING_NET
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
@@ -30,7 +36,6 @@ import fi.opendefence.atak.voice.audio.vox.VoxPause
 import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_OUT
-import fi.opendefence.atak.voice.audio.vox.VoxState
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -53,6 +58,7 @@ internal class FakeListener : IVoiceListener {
     val faults = mutableListOf<Int>()
     val tx = mutableListOf<Pair<List<Byte>, Boolean>>()
     val devices = mutableListOf<Triple<String?, String?, Boolean>>()
+    val vox = mutableListOf<Int>()
     var fail: RemoteException? = null
 
     override fun onTx(
@@ -80,6 +86,11 @@ internal class FakeListener : IVoiceListener {
     override fun onFault(code: Int) {
         fail?.let { throw it }
         faults += code
+    }
+
+    override fun onVox(state: Int) {
+        fail?.let { throw it }
+        vox += state
     }
 
     override fun asBinder(): IBinder? = null
@@ -119,9 +130,8 @@ class PlantTest {
     private val voxMark = VoxPauseMark(File(voxDir, "vox-pause")).also { it.erase() }
     private var headset = false
     private var voxArms = 0
-    private val voxReports = mutableListOf<VoxState>()
     private var voxEvaluations = 0
-    private val vox =
+    private val vox: Vox =
         Vox(
             audio = scheduler,
             scoLink = rig.link,
@@ -139,10 +149,10 @@ class PlantTest {
             stop = {},
             releaseHold = {},
             holdMode = {},
-            report = { voxReports += it },
+            report = { plant.vox(it.code) },
             lockedConnect = {},
         )
-    private val plant =
+    private val plant: Plant =
         Plant(
             audio = scheduler,
             tx = tx,
@@ -203,7 +213,8 @@ class PlantTest {
 
     /** VOX armed on a wired headset and then paused by a silenced record: what only a manual press lifts. */
     private fun pauseVox() {
-        vox.setSwitch(true) // the binder's setVox comes with its AIDL
+        plant.setVox(true)
+        scheduler.runUntilIdle()
         vox.onRoute(WIRED_IN, voxArms)
         vox.onSilenced(true)
         assertEquals(VoxPause.MIC, voxMark.read())
@@ -279,16 +290,18 @@ class PlantTest {
     }
 
     @Test
-    fun `a manual press lifts a VOX pause, screen or BLE, and a re-attach or can-talk never does`() {
+    fun `a manual press lifts a VOX pause, screen or BLE, and a re-attach, can-talk or the switch's replay never does`() {
         headset = true
         attach()
         plant.setCanTalk(true)
         scheduler.runUntilIdle()
         pauseVox()
-        attach()
+        val again = attach() as FakeListener
         plant.setCanTalk(true)
+        plant.setVox(true)
         scheduler.runUntilIdle()
         assertEquals(VoxPause.MIC, voxMark.read())
+        assertEquals(listOf(VOX_PAUSED_MIC, VOX_PAUSED_MIC), again.vox, "the attach's report, then the replay's")
         plant.pttDown(INPUT_SCREEN)
         scheduler.runUntilIdle()
         assertNull(voxMark.read())
@@ -301,10 +314,35 @@ class PlantTest {
     }
 
     @Test
-    fun `each attach's listener hears VOX's state`() {
-        attach()
-        attach()
-        assertEquals(listOf(VoxState.OFF, VoxState.OFF), voxReports)
+    fun `a VOX report the listener dropped is sent again at the next switch call`() {
+        val l = attach() as FakeListener
+        l.fail = DeadObjectException() // a full binder buffer in a live ATAK
+        plant.setVox(true)
+        scheduler.runUntilIdle()
+        l.fail = null
+        plant.setVox(true) // the plugin's replay at its next focus
+        scheduler.runUntilIdle()
+        assertEquals(listOf(VOX_OFF, VOX_NO_HEADSET), l.vox)
+    }
+
+    @Test
+    fun `VOX's switch acts only while attached, and each attach's listener hears VOX's state`() {
+        headset = true
+        plant.setVox(true) // no attach yet
+        scheduler.runUntilIdle()
+        val first = attach() as FakeListener
+        plant.setCanTalk(true)
+        scheduler.runUntilIdle()
+        assertEquals(0, voxArms)
+        plant.setVox(true)
+        scheduler.runUntilIdle()
+        vox.onRoute(WIRED_IN, voxArms)
+        assertEquals(listOf(VOX_OFF, VOX_OFF, VOX_ARMED), first.vox, "the attach, the switch while it arms, then ARMED")
+        scheduler.execute { plant.unbound(gate.generation) }
+        plant.setVox(false) // after the teardown
+        scheduler.runUntilIdle()
+        val second = attach() as FakeListener
+        assertEquals(listOf(VOX_NOT_ARMED, VOX_WAITING_NET), second.vox, "every re-attach: until the arm, then the net")
     }
 
     @Test
@@ -475,7 +513,7 @@ class PlantTest {
     fun `only the screen and key ids reach the dispatcher, with a rate-limited warning`() {
         attach()
         plant.setCanTalk(true)
-        listOf("gatt", "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
+        listOf("gatt", "vox", "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
             plant.pttDown(it)
             plant.pttUp(it)
         }

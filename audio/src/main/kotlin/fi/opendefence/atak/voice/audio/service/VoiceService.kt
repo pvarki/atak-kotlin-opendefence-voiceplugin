@@ -345,7 +345,7 @@ class VoiceService : Service() {
                 },
                 releaseHold = capture::releaseHold,
                 holdMode = controller::holdMode,
-                report = {},
+                report = { plant.vox(it.code) },
                 lockedConnect = { voxLockedConnects.hit()?.let { auditMark.write("vox_locked_connect", it) } },
             )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
@@ -595,5 +595,7 @@ class VoiceService : Service() {
         override fun scanPtt(on: Boolean) = plant.scanPtt(on)
 
         override fun selectPtt(address: String?) = plant.selectPtt(address)
+
+        override fun setVox(on: Boolean) = plant.setVox(on)
     }
 }

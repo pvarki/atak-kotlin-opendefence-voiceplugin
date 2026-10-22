@@ -34,8 +34,8 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * The binder's side of root B (plan §2.4, §11.3, §11.5 a and f), apart from the platform: VoiceService gives it
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
- * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt] and
- * [selectPtt] check their arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block.
+ * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt], [selectPtt]
+ * and [setVox] check their arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block.
  * `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input of the APK's own,
  * and `play` drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `prepare` passes on
  * ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers together: CallerGate admits ATAK's UID, which
@@ -170,6 +170,8 @@ internal class Plant(
 
     fun setTones(on: Boolean) = postAttached { tx.tones = on }
 
+    fun setVox(on: Boolean) = postAttached { vox.setSwitch(on) }
+
     fun pttDown(inputId: String?) {
         val id = binderInput(inputId) ?: return
         postAttached {
@@ -274,6 +276,9 @@ internal class Plant(
 
     /** Audio thread: a fault for the plugin. */
     fun fault(code: Int) = call { it.onFault(code) }
+
+    /** Audio thread: VOX's state for the plugin. */
+    fun vox(state: Int) = call { it.onVox(state) }
 
     /**
      * Audio thread: the last client of the plugin's intent unbound while [generation] was the gate's (read on the main

@@ -159,6 +159,7 @@ internal class ServiceRig : AutoCloseable {
 internal class RecordingListener : IVoiceListener.Stub() {
     val ptt = LinkedBlockingQueue<Int>()
     val faults = LinkedBlockingQueue<Int>()
+    val vox = LinkedBlockingQueue<Int>()
 
     override fun onTx(
         opus: ByteArray?,
@@ -177,5 +178,9 @@ internal class RecordingListener : IVoiceListener.Stub() {
 
     override fun onFault(code: Int) {
         faults += code
+    }
+
+    override fun onVox(state: Int) {
+        vox += state
     }
 }

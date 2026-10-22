@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.vox
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.route.HeadsetRoute
 import fi.opendefence.atak.voice.audio.route.HeadsetVerdict
 import fi.opendefence.atak.voice.audio.route.Port
@@ -11,8 +12,19 @@ import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.route.VOX_BLUETOOTH
 import java.util.concurrent.Executor
 
-/** What VOX reports to the plugin (D5), in [Vox]'s order of precedence. ARMED: its record listens. */
-internal enum class VoxState { OFF, PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, NO_HEADSET, NOT_ARMED, WAITING_NET, ARMED }
+/** What VOX reports to the plugin (D5) as [code], in [Vox]'s order of precedence. ARMED: its record listens. */
+internal enum class VoxState(
+    val code: Int,
+) {
+    OFF(IVoiceListener.VOX_OFF),
+    PAUSED_HEADSET(IVoiceListener.VOX_PAUSED_HEADSET),
+    PAUSED_MIC(IVoiceListener.VOX_PAUSED_MIC),
+    PAUSED_USER(IVoiceListener.VOX_PAUSED_USER),
+    NO_HEADSET(IVoiceListener.VOX_NO_HEADSET),
+    NOT_ARMED(IVoiceListener.VOX_NOT_ARMED),
+    WAITING_NET(IVoiceListener.VOX_WAITING_NET),
+    ARMED(IVoiceListener.VOX_ARMED),
+}
 
 /**
  * VOX's arming (VOICE-ROADMAP §1.3, M6a): the one owner of the record armed between bursts, of VOX's SCO hold and of

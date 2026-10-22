@@ -10,6 +10,7 @@ import fi.opendefence.atak.voice.audio.service.CallerGate
 import fi.opendefence.atak.voice.audio.service.PIN_BYTES
 import fi.opendefence.atak.voice.audio.service.RejectionLog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -50,6 +51,7 @@ class GatedStubTest {
             "prepare" to (IVoicePlant.Stub.TRANSACTION_prepare to { _: Parcel -> }),
             "scanPtt" to (IVoicePlant.Stub.TRANSACTION_scanPtt to { p: Parcel -> p.writeBoolean(true) }),
             "selectPtt" to (IVoicePlant.Stub.TRANSACTION_selectPtt to { p: Parcel -> p.writeString(null) }),
+            "setVox" to (IVoicePlant.Stub.TRANSACTION_setVox to { p: Parcel -> p.writeBoolean(true) }),
         )
 
     private val reached = mutableListOf<String>()
@@ -111,6 +113,10 @@ class GatedStubTest {
             override fun selectPtt(address: String?) {
                 reached += "selectPtt"
             }
+
+            override fun setVox(on: Boolean) {
+                reached += "setVox"
+            }
         }
 
     private fun gate(signed: Int) =
@@ -148,7 +154,11 @@ class GatedStubTest {
     @Test
     fun theTableCoversEveryCall() {
         val codes = calls.values.map { it.first }.sorted()
-        assertEquals((IBinder.FIRST_CALL_TRANSACTION until IBinder.FIRST_CALL_TRANSACTION + 9).toList(), codes)
+        assertEquals((IBinder.FIRST_CALL_TRANSACTION until IBinder.FIRST_CALL_TRANSACTION + calls.size).toList(), codes)
+        val binder = stub(gate(signed = me))
+        transact(binder, "attach")
+        val next = IBinder.FIRST_CALL_TRANSACTION + calls.size // a call added to IVoicePlant and missing here
+        assertFalse(transact(binder, next) { it.writeInterfaceToken(IVoicePlant.DESCRIPTOR) })
     }
 
     @Test

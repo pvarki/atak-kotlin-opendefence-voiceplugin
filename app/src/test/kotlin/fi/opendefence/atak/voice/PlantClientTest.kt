@@ -64,6 +64,7 @@ class PlantClientTest {
         onDevice = { name, address, connected -> events += "device $name $address $connected" },
         onFault = { events += "fault $it" },
         keying = { keyings += it },
+        onVox = { events += "vox $it" },
         wrap = { it },
     )
 
@@ -132,14 +133,30 @@ class PlantClientTest {
     }
 
     @Test
-    fun `the tone setting reaches the attached service`() {
+    fun `the tone and VOX settings reach the attached service`() {
         val client = client()
         client.setTones(true) // unbound: dropped
+        client.setVox(true)
         client.bind()
         val plant = FakePlant()
         client.connect(plant)
         client.setTones(true)
-        assertEquals(listOf("attach", "tones true"), plant.calls)
+        client.setVox(false)
+        assertEquals(listOf("attach", "tones true", "vox false"), plant.calls)
+    }
+
+    @Test
+    fun `VOX's state reaches main, and a state the binder does not define is dropped`() {
+        val client = client()
+        client.bind()
+        val l = client.connect(FakePlant())
+        l.onVox(IVoiceListener.VOX_ARMED)
+        l.onVox(IVoiceListener.VOX_PAUSED_USER)
+        l.onVox(IVoiceListener.VOX_PAUSED_USER + 1)
+        l.onVox(-1)
+        assertEquals(emptyList(), events, "on main only")
+        runMain()
+        assertEquals(listOf("vox 2", "vox 10"), events)
     }
 
     @Test
@@ -443,6 +460,7 @@ class PlantClientTest {
         old.onPtt(IVoiceListener.PTT_TALKING)
         old.onPttDevice("old", "AA", true)
         old.onFault(IVoiceListener.FAULT_CAPTURE)
+        old.onVox(IVoiceListener.VOX_ARMED)
         runMain()
         assertEquals(emptyList(), events)
 
@@ -697,4 +715,6 @@ private class FakePlant : IVoicePlant {
     override fun scanPtt(on: Boolean) = record("scan $on")
 
     override fun selectPtt(address: String?) = record("select $address")
+
+    override fun setVox(on: Boolean) = record("vox $on")
 }

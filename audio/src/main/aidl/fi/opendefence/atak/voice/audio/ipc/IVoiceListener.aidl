@@ -19,10 +19,24 @@ oneway interface IVoiceListener {
     const int FAULT_NOT_FOREGROUND = 4;
     // Android refused the arm's microphone foreground service; the plugin binds anew for a service it can arm.
     const int FAULT_ARM_REFUSED = 5;
+    // VOX's states (D5), at each change and at each attach. Nothing reports OPEN, PAUSED_CAP or PAUSED_DUTY yet:
+    // VOX sends nothing.
+    const int VOX_OFF = 0;
+    const int VOX_NO_HEADSET = 1;
+    const int VOX_ARMED = 2;
+    const int VOX_OPEN = 3;
+    const int VOX_PAUSED_CAP = 4;
+    const int VOX_PAUSED_DUTY = 5;
+    const int VOX_PAUSED_HEADSET = 6;
+    const int VOX_PAUSED_MIC = 7;
+    const int VOX_WAITING_NET = 8;
+    const int VOX_NOT_ARMED = 9;
+    const int VOX_PAUSED_USER = 10;
 
     // One encoded 20 ms frame of the operator's voice; an empty one with last = true ends the burst.
     void onTx(in byte[] opus, boolean last);
     void onPtt(int state);
     void onPttDevice(String name, String address, boolean connected);
     void onFault(int code);
+    void onVox(int state);
 }
