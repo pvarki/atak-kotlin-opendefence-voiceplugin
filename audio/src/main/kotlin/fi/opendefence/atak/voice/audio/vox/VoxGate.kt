@@ -109,9 +109,8 @@ private fun dbfs(
  *
  * It keeps two filter values and the floor, never a sample. A frame takes no lock and allocates nothing, but for the
  * close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose default SecureRandom
- * locks and allocates. Each run's capture thread uses it in turn, and only the time between runs keeps a stopped run's
- * last read from overlapping the next run's first frames: a read stalled longer can leave the gate in any state, open
- * included. No level may be logged, and nothing outside it can read one (P18).
+ * locks and allocates. It is not thread safe: VoxDetector serializes the capture threads of successive runs, whose
+ * last and first reads can overlap. No level may be logged, and nothing outside it can read one (P18).
  */
 internal class VoxGate(
     private val warmFrames: Int,

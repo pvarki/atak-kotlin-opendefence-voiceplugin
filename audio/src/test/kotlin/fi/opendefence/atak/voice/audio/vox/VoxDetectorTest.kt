@@ -3,35 +3,87 @@ package fi.opendefence.atak.voice.audio.vox
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
-import kotlin.test.BeforeTest
+import org.junit.Rule
+import org.junit.rules.TestRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
-/** The M6a detector stub: numbers only, once per armed run. */
+/** VOX's detector: the gate on each new input's idle frames, its decisions counted and dropped, numbers only per run. */
 class VoxDetectorTest {
-    @BeforeTest
-    fun clearLog() = Log.lines.clear()
+    @get:Rule
+    val reset: TestRule = TimingReset()
 
     @Test
-    fun `an armed run's summary counts its frames and the silent ones, once, and TIMING adds the longest gap`() {
+    fun `an armed run's summary is numbers only, once`() {
         var t = 0L
         val detector = VoxDetector { t }
         detector.summary() // no run yet: no line
         Timing.on = true
-        try {
-            t = 1_000L
-            detector.onFrame(ShortArray(FRAME_SAMPLES))
-            t = 21_001_000L
-            detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 })
-            detector.summary()
-            detector.summary()
-        } finally {
-            Timing.on = false
+        t = 1_000L
+        detector.onFrame(ShortArray(FRAME_SAMPLES), 1)
+        t = 21_001_000L
+        detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 1)
+        detector.summary()
+        detector.summary()
+        // On the shortest hold: the gate warms on -60 dBFS pink noise, a burst 20 dB over it in frames 150 to 179 opens it
+        // after frame 151, and it closes after frame 220, 69 frames on.
+        val burst = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }) { t }
+        for (frame in frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES))) {
+            t += 20_000_000L
+            burst.onFrame(frame, 1)
         }
+        burst.summary()
+        burst.summary()
         assertEquals(
-            listOf("VOX armed run: 2 frames, 1 all zero", "TIMING vox.run frames=2 zero=1 gap=21000000"),
+            listOf(
+                "VOX armed run: 2 frames, 1 all zero",
+                "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
+                "VOX armed run: 500 frames, 0 all zero",
+                "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=69",
+            ),
             Log.lines.map { it.substringAfter(": ").substringBefore(" t=") },
         )
+        val release = Regex("""^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero$""")
+        val timing = Regex("""^D/ODVoice: TIMING vox\.run( (frames|zero|gap|opens|open)=\d+)+ t=\d+$""")
+        for (line in Log.lines) assertTrue(release.matches(line) || timing.matches(line), "not numbers only: $line")
     }
+
+    @Test
+    fun `each new hold restarts the warm-up, and an older one is dropped`() {
+        Timing.on = false // the release line alone
+        val gate = VoxGate(VOX_WARM_FRAMES) { 0.0 }
+        val detector = VoxDetector(gate)
+        // Hold 1: the warm-up's second over -60 dBFS pink noise, a second more, then a burst 20 dB over it opens the gate.
+        for (frame in frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-40.0, 0.1, 2))) detector.onFrame(frame, 1)
+        assertTrue(gate.open)
+        // Hold 2, a new input: a burst in its live frames 10 to 29 falls in the warm-up, and one from frame 100 opens.
+        val two =
+            frames(
+                Noise.PINK
+                    .of(-60.0, 2.4, 3)
+                    .put(Noise.PINK.of(-40.0, 0.4, 4), 10 * FRAME_SAMPLES)
+                    .put(Noise.PINK.of(-40.0, 0.1, 5), 100 * FRAME_SAMPLES),
+            )
+        val open =
+            BooleanArray(two.size) {
+                detector.onFrame(two[it], 2)
+                gate.open
+            }
+        assertFalse(open[0], "the new hold's first frame closes the gate")
+        assertEquals(listOf(101), open.opens(), "nothing opens before the warm-up's 50 live frames are over")
+        // A stopped run's late read under hold 1, after hold 2's frames, reaches neither the gate nor a count: all
+        // zero, it would reach both.
+        detector.onFrame(ShortArray(FRAME_SAMPLES), 1)
+        assertTrue(gate.open)
+        detector.summary()
+        assertEquals(listOf("I/ODVoice: VOX armed run: 225 frames, 0 all zero"), Log.lines)
+    }
+
+    @Test
+    fun `the warm-up is transmit's cold-SCO path`() =
+        assertEquals(50, VOX_WARM_FRAMES, "300 ms of live audio to prime a cold SCO input, then 700 ms while the uplink modem underruns")
 }

@@ -17,38 +17,68 @@ import java.util.concurrent.atomic.AtomicLong
 internal const val VOX_WARM_FRAMES = ((PRIME_ALIVE_COLD_MS + COLD_SCO_HOLD_MS) / FRAME_MS).toInt()
 
 /**
- * VOX's detector, a stub in M6a: it counts the armed record's frames ([onFrame], on the capture thread) and those
- * that are all zero, and logs one numbers-only summary per armed run ([summary], on the audio thread). It keeps no
- * frame and logs no level. TIMING adds the longest gap between frames, which the device check reads.
+ * VOX's detector (VOICE-ROADMAP M6b): it runs [gate] on the armed record's idle frames ([onFrame], on the capture
+ * thread), and counts each decision and drops it. Nothing is sent, posted or shown, and VOX never reports OPEN: M6c
+ * connects the decisions to the dispatcher. Each frame carries the hold it was released under, and each new hold is a
+ * new input (an arm, a burst's end, a route change, a reopen, a headset re-check), whose first frame resets the gate and
+ * its warm-up. A frame under a hold older than the gate's is a stopped run's late read, which neither the gate nor a
+ * count hears; one that comes before the next run's first frame is still heard and counted with that run, whose first
+ * frame then resets the gate. [onFrame] is synchronized: a stopped run's last read and the next run's first frames come
+ * from two capture threads that can overlap, and the gate is not thread safe. Only a run's boundary contends for it.
+ *
+ * It logs one numbers-only summary per armed run ([summary], on the audio thread): its frames and the all-zero ones,
+ * and in TIMING the longest gap between frames, which the device check reads, and the gate's opens and open frames,
+ * which a silent dry run counts. It keeps no frame and logs no level, floor or time of an open.
  */
 internal class VoxDetector(
+    private val gate: VoxGate = VoxGate(VOX_WARM_FRAMES),
     private val now: () -> Long = System::nanoTime,
 ) {
     private val frames = AtomicLong()
     private val zero = AtomicLong()
+    private val opens = AtomicLong()
+    private val openFrames = AtomicLong()
+
+    /** The hold of the input [gate] hears, under [onFrame]'s lock like the gate. Holds count from 1. */
+    private var epoch = 0
 
     @Volatile private var last = 0L
 
     @Volatile private var longestGap = 0L
 
-    fun onFrame(pcm: ShortArray) {
+    /** An idle frame, released under [hold]: the gate decides on it, and the decision is counted and dropped. */
+    @Synchronized fun onFrame(
+        pcm: ShortArray,
+        hold: Int,
+    ) {
+        if (hold < epoch) return // a stopped run's last read: holds only grow, as one count serves every run
+        if (hold != epoch) {
+            epoch = hold
+            gate.reset()
+        }
+        val was = gate.open
+        val open = gate.frame(pcm)
         frames.incrementAndGet()
-        if (pcm.all { it == 0.toShort() }) zero.incrementAndGet()
+        if (gate.zero) zero.incrementAndGet()
+        if (open) openFrames.incrementAndGet()
+        if (open && !was) opens.incrementAndGet()
         if (!Timing.on) return
         val t = now()
         if (last != 0L) longestGap = maxOf(longestGap, t - last)
         last = t
     }
 
-    /** An armed run ended: its numbers, once. */
+    /** An armed run ended: its numbers, once. The gate stays as it is, as the next run's first frame resets it. */
     fun summary() {
         val n = frames.getAndSet(0)
         val z = zero.getAndSet(0)
+        val o = opens.getAndSet(0)
+        val f = openFrames.getAndSet(0)
         val gap = longestGap
         last = 0L
         longestGap = 0L
         if (n == 0L) return
         Log.i(TAG, "VOX armed run: $n frames, $z all zero")
-        Timing.event("vox.run frames=%d zero=%d gap=%d", n, z, gap)
+        Timing.event("vox.run frames=%d zero=%d gap=%d opens=%d open=%d", n, z, gap, o, f)
     }
 }
