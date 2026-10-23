@@ -76,7 +76,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   new runtime dependency in `:core` or `:app` is a crown-jewel change.
 - J2, the microphone and every frame: `CallerGate` in `onTransact` (signer pin at `attach`, UID on every call),
   input ids `INPUT_SCREEN`/`INPUT_KEY` only, size- and queue-checked `play`; capture only with can-talk and in the
-  foreground, during a burst or while VOX is armed; frames outside a burst reach the VOX detector and nothing else.
+  foreground, during a burst or while VOX is armed; frames outside a burst reach the VOX detector and nothing else,
+  except VOX's 40 ms onset ring (the two frames that open its gate), which only the burst they open may send.
 - J3, voice confidentiality and attribution: PKIX over the explicit anchor set (never the system anchors), the
   hostname before any Mumble message, TLS 1.3 only. Speaker names come only from Murmur.
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
