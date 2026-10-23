@@ -139,7 +139,18 @@ internal data class VoxUi(
 )
 
 /** VOX's line below the PTT card: what VOX does now. */
-internal enum class VoxLine { NO_HEADSET, ARMED, PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, WAITING_NET, NOT_ARMED }
+internal enum class VoxLine {
+    NO_HEADSET,
+    ARMED,
+    OPEN,
+    PAUSED_CAP,
+    PAUSED_DUTY,
+    PAUSED_HEADSET,
+    PAUSED_MIC,
+    PAUSED_USER,
+    WAITING_NET,
+    NOT_ARMED,
+}
 
 /**
  * VOX's line for [voiceOn], the service's [plant] link and [vox]: none while voice is off, the service is not attached
@@ -164,6 +175,9 @@ private val VOX_LINES =
     mapOf(
         IVoiceListener.VOX_NO_HEADSET to VoxLine.NO_HEADSET,
         IVoiceListener.VOX_ARMED to VoxLine.ARMED,
+        IVoiceListener.VOX_OPEN to VoxLine.OPEN,
+        IVoiceListener.VOX_PAUSED_CAP to VoxLine.PAUSED_CAP,
+        IVoiceListener.VOX_PAUSED_DUTY to VoxLine.PAUSED_DUTY,
         IVoiceListener.VOX_PAUSED_HEADSET to VoxLine.PAUSED_HEADSET,
         IVoiceListener.VOX_PAUSED_MIC to VoxLine.PAUSED_MIC,
         IVoiceListener.VOX_PAUSED_USER to VoxLine.PAUSED_USER,

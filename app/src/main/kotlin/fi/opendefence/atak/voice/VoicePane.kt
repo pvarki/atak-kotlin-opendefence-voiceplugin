@@ -310,6 +310,9 @@ internal class VoicePane(
         when (line) {
             VoxLine.NO_HEADSET -> R.string.vox_no_headset
             VoxLine.ARMED -> R.string.vox_armed
+            VoxLine.OPEN -> R.string.vox_open
+            VoxLine.PAUSED_CAP -> R.string.vox_paused_cap
+            VoxLine.PAUSED_DUTY -> R.string.vox_paused_duty
             VoxLine.PAUSED_HEADSET -> R.string.vox_paused_headset
             VoxLine.PAUSED_MIC -> R.string.vox_paused_mic
             VoxLine.PAUSED_USER -> R.string.vox_paused_user

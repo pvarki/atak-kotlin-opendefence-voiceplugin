@@ -13,6 +13,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_NOT_ARMED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_NO_HEADSET
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_OFF
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_OPEN
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_CAP
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_DUTY
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_MIC
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_USER
@@ -159,15 +161,20 @@ class PaneStateTest {
             mapOf(
                 VOX_NO_HEADSET to VoxLine.NO_HEADSET,
                 VOX_ARMED to VoxLine.ARMED,
+                VOX_OPEN to VoxLine.OPEN,
+                VOX_PAUSED_CAP to VoxLine.PAUSED_CAP,
+                VOX_PAUSED_DUTY to VoxLine.PAUSED_DUTY,
                 VOX_PAUSED_HEADSET to VoxLine.PAUSED_HEADSET,
                 VOX_PAUSED_MIC to VoxLine.PAUSED_MIC,
                 VOX_PAUSED_USER to VoxLine.PAUSED_USER,
                 VOX_WAITING_NET to VoxLine.WAITING_NET,
                 VOX_NOT_ARMED to VoxLine.NOT_ARMED,
                 VOX_OFF to null, // the replay has not landed yet
-                VOX_OPEN to VoxLine.ARMED, // M6c's: shown as on until it has a line of its own
             )
         for ((state, line) in lines) assertEquals(line, voxLineOf(voiceOn = true, attached, on(state)), "state $state")
+        assertEquals((VOX_OFF..VOX_PAUSED_USER).toSet(), lines.keys, "every code the binder defines (PlantClient's range)")
+        assertEquals(VoxLine.entries.toSet(), lines.values.filterNotNull().toSet(), "a line of its own for each code")
+        assertEquals(VoxLine.ARMED, voxLineOf(voiceOn = true, attached, on(VOX_PAUSED_USER + 1)), "a later code shows as on")
     }
 
     @Test
@@ -176,6 +183,9 @@ class PaneStateTest {
         assertTrue(voxChecked(VoxUi(on = false, state = VOX_ARMED)), "another caller's VOX")
         assertTrue(voxChecked(VoxUi(on = false, state = VOX_PAUSED_MIC)))
         assertFalse(voxChecked(VoxUi(on = false, state = VOX_OFF)))
+        for (state in listOf(VOX_OPEN, VOX_PAUSED_CAP, VOX_PAUSED_DUTY)) {
+            assertTrue(voxChecked(VoxUi(on = false, state = state)), "state $state: a tap turns VOX off")
+        }
     }
 
     @Test
