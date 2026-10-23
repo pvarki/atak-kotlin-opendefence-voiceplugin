@@ -54,11 +54,16 @@ from the unreleased harness branch.
   - composition: `VoicePlugin` (root A, ATAK's process) and `VoiceService` (root B, the APK process).
 - Allowed directions: `:app` → `:core`, and `:audio` only through `<pkg>.audio.ipc`; `:audio` → nothing of ours.
 - Contracts: the binder `IVoicePlant`/`IVoiceListener` (plan §2.4; one APK, so no AIDL versioning);
-  `VoiceClient` (plan §2.5); the plugin entry `IPlugin` with a pane and a toolbar item. Never `AbstractPlugin`,
-  `DropDownMapComponent` or `DropDownReceiver`.
+  `VoiceClient` (plan §2.5); the plugin entry `IPlugin` with a pane and a toolbar item; ODMain's in-ATAK API
+  version 1, the thumb bar only (ODMain's `contract/IN-ATAK.md`; `OdMainBar`, carried by `OdMainLink`). Never
+  `AbstractPlugin`, `DropDownMapComponent` or `DropDownReceiver`.
 - Seam rules (plan §2.6): only `:audio` touches the microphone, speaker, SCO, audio focus or Bluetooth; exactly
   one routing decision, `TxController.deliver()`; the binder is signer-pinned both ways; the APK UID has no
   `INTERNET`.
+- ATAK's bus (AtakBroadcast) is untrusted input: any app can put a message on it through `ATAKActivity`'s
+  `internalIntent`. Voice's one receiver there is `OdMainLink`'s, and its messages reach only `OdMainBar`, whose
+  only effects are its own bus messages and the pane (`::showPane`): never the binder (so no press or capture),
+  the voice client, settings or map data. Widening that is a crown-jewel change (J2, J4).
 - Voice-command guard-rails (Phase 3, not v1): an action needs the assistant on, local microphone audio while
   nothing plays, the `<wake word>` first, a closed grammar with every value checked, a read-back confirmed within
   10 s, and dispatch as the user through ATAK. Nothing that wipes, changes settings, imports or deletes is
@@ -120,6 +125,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
+- ODMain's in-ATAK contract (`contract/IN-ATAK.md`, version 1, unreleased) and its bar fixtures (`BarApiTest.kt`,
+  `BarRegistryTest.kt`) live on ODMain's main at 49b67ce5. Re-check them when ODMain releases version 1.
 - Device steps are proposed, never run unasked. Only SDK-signed debug builds go on test handsets; a signer change
   needs an uninstall.
 - Logging is settled: logcat through JUL (logger `ODVoice` in `:core`), with the AUDIT level for security events;

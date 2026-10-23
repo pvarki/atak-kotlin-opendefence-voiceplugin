@@ -11,6 +11,9 @@ is `VOICE-PLUGIN-PLAN.md` in the planning repo.
   `:audio`'s kotlin-stdlib 2.2.0, for the APK's own process, where ATAK's copy does not exist. It ships in the
   APK at its own package, `kotlin`, where ATAK's copy wins inside ATAK's process.
 
+With ODMain in the same ATAK, Voice also has a button on ODMain's thumb bar that opens its pane; without ODMain
+nothing visible changes.
+
 ## Prerequisites
 
 - A JDK 17 to 24: Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works; CI uses Temurin 17.
