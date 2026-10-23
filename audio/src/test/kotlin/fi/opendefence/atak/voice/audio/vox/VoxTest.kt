@@ -5,7 +5,10 @@ import android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
 import android.media.AudioDeviceInfo.TYPE_USB_HEADSET
 import android.media.AudioManager
 import android.util.Log
+import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.route.Port
+import fi.opendefence.atak.voice.audio.timings
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.CAR_AUDIO
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.EARBUDS_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.MIC
@@ -25,6 +28,8 @@ import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_MIC
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_USER
 import fi.opendefence.atak.voice.audio.vox.VoxState.WAITING_NET
+import org.junit.Rule
+import org.junit.rules.TestRule
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,13 +37,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** VOX's arming, pauses and reports (VOICE-ROADMAP §1.3, M6a) on VoxRig. */
+/** VOX's arming, pauses and reports (VOICE-ROADMAP §1.3, M6a), and its own bursts (M6c), on VoxRig. */
 class VoxTest {
+    @get:Rule
+    val reset: TestRule = TimingReset()
+
     private val rig = VoxRig()
+    private val rigs = mutableListOf(rig) // and one for each case of a loop
 
     @AfterTest
-    fun removeMark() {
-        rig.removeDir()
+    fun removeMarks() {
+        rigs.forEach { it.removeDir() }
     }
 
     @Test
@@ -485,5 +494,179 @@ class VoxTest {
         rig.sco.link.forceStop()
         assertNull(rig.mark.read())
         assertEquals(ARMED, rig.reports.last())
+    }
+
+    // ---- VOX's own bursts (VOICE-ROADMAP M6c) ----
+
+    /** A rig of its own for one case of a loop. */
+    private fun caseRig() = VoxRig().also { rigs += it }
+
+    /** VOX's open of [burst] on [r]'s live record, taken and reported; then the calls and order so far are cleared. */
+    private fun opened(
+        r: VoxRig = rig,
+        burst: Int = VOX,
+    ) {
+        r.vox.onOpen(burst)
+        r.scheduler.runUntilIdle()
+        assertEquals(OPEN, r.reports.last())
+        r.calls.clear()
+        r.order.clear()
+    }
+
+    @Test
+    fun `an open on the live record presses VOX's id and keeps the record, and OPEN follows the tasks queued`() {
+        rig.armWired()
+        rig.calls.clear()
+        rig.vox.onOpen(VOX)
+        assertEquals(listOf("down vox -2"), rig.calls, "no stop, start or arm: the burst runs on VOX's record")
+        assertEquals(ARMED, rig.reports.last(), "the onset frames queued behind the open go first")
+        rig.scheduler.runUntilIdle()
+        rig.vox.evaluate() // nothing changed: the burst runs on
+        rig.vox.attached()
+        assertEquals(listOf("down vox -2"), rig.calls)
+        assertEquals(listOf(OFF, OFF, ARMED, OPEN, OPEN), rig.reports, "a new listener hears it too")
+    }
+
+    @Test
+    fun `an open is refused at the first check that fails, its tag given back and no OPEN reported`() {
+        Timing.on = true
+
+        fun refused(
+            why: Int,
+            vararg ahead: String,
+            report: VoxState? = null,
+            setUp: VoxRig.() -> Unit,
+        ) {
+            val r = caseRig()
+            r.armWired()
+            r.setUp()
+            r.scheduler.runUntilIdle()
+            val reports = r.reports.toList()
+            r.calls.clear()
+            Log.lines.clear()
+            r.vox.onOpen(VOX - 1)
+            r.scheduler.runUntilIdle()
+            assertEquals(ahead.toList() + "untag -3", r.calls, "why=$why")
+            assertEquals(reports + listOfNotNull(report), r.reports, "why=$why")
+            assertEquals(listOf("vox.take b=-3 why=$why"), timings())
+        }
+        refused(1) { plugUsb() } // the record held: a new headset's input is checked
+        refused(1) { vox.capture(4) } // a press's burst
+        refused(1) { vox.onOpen(VOX) } // a burst of VOX's own
+        refused(1) { carries = false } // a stopped run's late open, or one whose number an arm's retag dropped
+        refused(2) { transmitting = true } // a deny tone, or a burst still ending
+        refused(3) { busy = true }
+        refused(4) { recordInput = null } // unknown: refused, nothing more
+        refused(4, "stop", report = NO_HEADSET) { recordInput = MIC } // a new input, ahead of its routing callback
+        refused(4, "stop", report = NO_HEADSET) { recordInput = WIRED_IN.copy(address = "card=9;device=0") } // its address alone
+        refused(5, "down vox -3") { takesPress = false } // an input held or locked out, or transmit's quiet refusal
+    }
+
+    @Test
+    fun `an open is taken on the headset's own input under a new port id, as HeadsetRoute compares ports`() {
+        rig.armWired()
+        rig.recordInput = WIRED_IN.copy(id = 99) // the same port, a new id (HeadsetRouteTest)
+        rig.calls.clear()
+        rig.vox.onOpen(VOX)
+        assertEquals(listOf("down vox -2"), rig.calls)
+    }
+
+    @Test
+    fun `the gate's close releases VOX's id once, and the burst's end forgets it and frees the record with no arm`() {
+        Timing.on = true
+        rig.armWired()
+        Log.lines.clear()
+        opened()
+        rig.vox.onClose(VOX)
+        assertEquals(listOf("up vox", "forget vox", "untag -2"), rig.calls, "the record runs on, with no hold")
+        assertEquals(OPEN, rig.reports.last(), "until the task that ended the burst is done")
+        rig.scheduler.runUntilIdle()
+        assertEquals(ARMED, rig.reports.last())
+        rig.vox.onClose(VOX)
+        assertEquals(listOf("up vox", "forget vox", "untag -2"), rig.calls, "a second close finds no burst")
+        assertEquals(listOf("vox.take b=-2 why=0", "vox.end b=-2 by=0"), timings())
+        assertEquals(emptyList(), Log.lines.filter { "TIMING" !in it }, "no line per open or end in release builds")
+        opened(burst = VOX - 1)
+    }
+
+    @Test
+    fun `transmit's end of VOX's burst forgets the id with no up, and frees the record`() {
+        Timing.on = true
+        rig.armWired()
+        opened()
+        rig.vox.capture(null) // an abort, or the dispatcher's stop for a press, inside transmit
+        rig.vox.onClose(VOX) // the capture thread's close, on its way meanwhile
+        rig.scheduler.runUntilIdle()
+        assertEquals(listOf("forget vox", "untag -2"), rig.calls, "the record stays VOX's, live")
+        assertEquals(ARMED, rig.reports.last())
+        assertEquals("vox.end b=-2 by=2", timings().last())
+    }
+
+    @Test
+    fun `VOX's own ends release its id before the record stops or is checked again`() {
+        Timing.on = true
+
+        fun ends(
+            state: VoxState,
+            then: String = "stop",
+            end: VoxRig.() -> Unit,
+        ) {
+            val r = caseRig()
+            r.armWired()
+            opened(r)
+            r.end()
+            assertEquals(listOf("up vox", "forget vox", "untag -2", then), r.calls, "$state")
+            r.scheduler.runUntilIdle()
+            assertEquals(state, r.reports.last())
+            assertEquals("vox.end b=-2 by=1", timings().last())
+        }
+        ends(PAUSED_USER) { vox.pauseByUser() }
+        ends(OFF) { vox.setSwitch(false) }
+        ends(NO_HEADSET) { unplug() }
+        ends(PAUSED_MIC) { vox.onSilenced(true) }
+        ends(PAUSED_MIC) { assertTrue(vox.onFault()) }
+        ends(ARMED, then = "arm") { plugUsb() } // a re-check: never OPEN once its burst ended
+    }
+
+    @Test
+    fun `SCO lost during VOX's burst ends it before the record stops and the call mode goes`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        opened()
+        rig.sco.routed = false
+        rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE) // the platform dropped the selection: no re-pin
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertEquals(listOf("up vox", "stop", "mode off"), rig.order)
+    }
+
+    @Test
+    fun `a route report during VOX's burst ends the burst before the input is checked`() {
+        rig.armWired()
+        opened()
+        rig.routed(WIRED_IN) // after a reopen, still on the headset
+        assertEquals(listOf("up vox", "forget vox", "untag -2", "release 1"), rig.calls)
+        opened(burst = VOX - 1)
+        rig.routed(MIC)
+        assertEquals(listOf("up vox", "forget vox", "untag -3", "stop"), rig.calls, "one off the headset closes the record")
+        assertEquals(NO_HEADSET, rig.reports.last())
+    }
+
+    @Test
+    fun `OPEN ranks below every reason VOX cannot listen, and the Pause acts on it`() {
+        rig.armWired()
+        rig.vox.onOpen(VOX)
+        rig.armed = false // VOX hears of it after the open's report
+        rig.scheduler.runUntilIdle()
+        rig.armed = true
+        rig.vox.evaluate()
+        rig.vox.pauseByUser()
+        assertEquals(listOf(ARMED, NOT_ARMED, OPEN, PAUSED_USER), rig.reports.drop(2))
+    }
+
+    private companion object {
+        /** VOX's first number, as the capture thread draws it. */
+        const val VOX = -2
     }
 }

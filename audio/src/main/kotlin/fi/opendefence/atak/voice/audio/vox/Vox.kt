@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.vox
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.route.HeadsetRoute
 import fi.opendefence.atak.voice.audio.route.HeadsetVerdict
@@ -11,6 +12,19 @@ import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.route.VOX_BLUETOOTH
 import java.util.concurrent.Executor
+
+// TIMING's vox.take: the first of onOpen's checks that refused the open, or TAKEN.
+private const val TAKEN = 0
+private const val NOT_LISTENING = 1
+private const val TRANSMIT_BUSY = 2
+private const val BUSY = 3
+private const val INPUT_MOVED = 4
+private const val REFUSED = 5
+
+// TIMING's vox.end: what ended VOX's burst.
+private const val BY_GATE = 0 // the capture thread: the gate's close, a hold or a reopen of the record
+private const val BY_VOX = 1 // VOX's own end: a pause, the switch, the headset, a re-check, a route report
+private const val BY_TRANSMIT = 2 // within transmit: an abort, or a press the dispatcher ended the burst for
 
 /**
  * What VOX reports to the plugin (D5) as [code], in [Vox]'s order of precedence, and what the notification says of it
@@ -51,9 +65,9 @@ internal enum class VoxState(
 internal enum class VoxNotice { ON, PAUSED, NONE }
 
 /**
- * VOX's arming (VOICE-ROADMAP §1.3, M6a): the one owner of the record armed between bursts, of VOX's SCO hold and of
- * its pauses, on the audio thread, which [audio] is. The armed record's frames reach only the detector: VOX sends
- * nothing and never presses.
+ * VOX's arming (VOICE-ROADMAP §1.3, M6a) and its bursts (M6c): the one owner of the record armed between bursts, of
+ * VOX's SCO hold, of its pauses and of its own id in the dispatcher, INPUT_VOX, on the audio thread, which [audio] is.
+ * The armed record's idle frames reach only the detector, until the capture thread hands VOX's onset over ([onOpen]).
  *
  * VOX wants a record while its switch is on ([setSwitch]), no pause is set, the service is armed ([armed]), the net
  * can be talked on ([canTalk]), and the headset check ([HeadsetRoute], Bluetooth only with [bluetooth]) over [devices]
@@ -70,14 +84,26 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  * reaches the burst; VOX takes the burst's record back at its end under a fresh check. What VOX wants of the record
  * waits for the burst's end, and of the call mode and SCO for transmit's ([transmitting], the deny tone included).
  *
+ * VOX's own bursts run on its live record. At the gate's open the capture thread tags the record with a new number and
+ * posts [onOpen], which takes the open only after its own checks, by pressing INPUT_VOX ([press]); transmit's capture of
+ * that number keeps the record, now the burst's. VOX holds its id exactly while its burst runs. The burst ends at the
+ * gate's close or a hold or reopen of the record ([onClose], from the capture thread), or at an end of VOX's own (a
+ * pause, the switch, the headset gone or checked again, a route report): VOX releases its id ([release]) before its
+ * record stops or arms again, and transmit sends the terminator, with no DENIED or tone. Or it ends within transmit (an
+ * abort, or a press, for which the dispatcher ends it first), which VOX hears at the capture's end and forgets its id
+ * for ([forget]), with no stop. Every end gives the record back to the detector alone by its tag ([untag]), with no
+ * hold, so no warm-up.
+ *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
  * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
  * on, ARMED or OPEN (USER). The first reason latches and is written to [mark] before the record closes, so it outlives
  * re-attaches and restarts. Only a manual press ([pressed]) or the switch going off lifts it.
  *
  * [report] hears each change once, and the state again at each attach ([attached]) and each switch call, by
- * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), then
- * ARMED once the record's input checked out. While the record arms, the last report stands.
+ * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), OPEN
+ * while VOX's burst runs, then ARMED once the record's input checked out. While the record arms, the last report
+ * stands, but never OPEN: a burst that ended while the record arms again shows ARMED. OPEN is reported once the task
+ * that took the open is done, so after the onset frames already queued behind it.
  */
 internal class Vox(
     private val audio: Executor,
@@ -95,6 +121,17 @@ internal class Vox(
     private val holdMode: (on: Boolean) -> Unit,
     private val report: (VoxState) -> Unit,
     private val lockedConnect: () -> Unit,
+    // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air until the dispatcher's cap.
+    // The defaults left fail closed: press, tagged, routed and busy refuse every open, so VOX never opens; forget
+    // leaves INPUT_VOX with the dispatcher, which then refuses VOX's opens; untag leaves an ended or refused number on
+    // the record until the gate closes, and transmit drops the frames that carry it.
+    private val press: (burst: Int) -> Boolean = { false }, // INPUT_VOX's down for [burst]: true when it began the burst
+    private val release: () -> Unit, // INPUT_VOX's up
+    private val forget: () -> Unit = {}, // INPUT_VOX leaves the dispatcher, with no stop
+    private val untag: (burst: Int) -> Unit = {}, // the live record's tag from [burst] back to idle, if still [burst]
+    private val tagged: (burst: Int) -> Boolean = { false }, // whether the live record's frames carry [burst]
+    private val routed: () -> Port? = { null }, // the live record's routed input; null when unknown
+    private val busy: () -> Boolean = { true }, // anything of ours audible, waiting or queued to play, or another app's
     private val bluetooth: Boolean = VOX_BLUETOOTH,
 ) {
     private enum class Link { NONE, ACQUIRING, UP }
@@ -109,10 +146,13 @@ internal class Vox(
     private val rejected = HashSet<Port>()
     private var link = Link.NONE
     private var scoDeferred = false // VOX wants SCO, and waits for transmit to end
-    private var record = Record.NONE // VOX's; never a burst's
+    private var record = Record.NONE // VOX's, its own bursts' too; never a press's
     private var wantsRecord = false
     private var heldSince = 0 // the generation of VOX's last arm: route reports from before it are stale
-    private var inBurst = false
+    private var inBurst = false // a press's burst
+    private var voxBurst = 0 // VOX's running burst, 0 for none: VOX holds INPUT_VOX exactly while it is set
+    private var opening = 0 // the burst [onOpen] presses for, while it does: transmit's capture of it is VOX's own
+    private var ending = BY_TRANSMIT // what ends the running burst, for TIMING: transmit, unless VOX ends it
     private var reported = VoxState.OFF
     private var heard = false // the attached listener heard [reported]
 
@@ -174,8 +214,48 @@ internal class Vox(
         apply(ready && pause == null && known, recheck = changed)
     }
 
-    /** TxController's capture: a press's burst, or null at its end. */
+    /**
+     * The capture thread decided VOX's onset on the live record, tagged it [burst] and posted this ahead of the onset
+     * ring and the burst's frames (CaptureLoop). VOX takes the open only while all of these hold, checked in this
+     * order: its record is LIVE, which stands for the whole arming rule as at the last change it was told of, with no
+     * press's burst or burst of its own, and still carries the number ([tagged]), as a stopped run's late read can post
+     * an open too, and an arm's retag can drop the number; transmit is idle; nothing is [busy], as the capture thread
+     * judged a snapshot and voice already queued is about to play; the record is still on the checked headset's own
+     * input ([routed]), as frames from a new input can reach the gate ahead of the routing callback (one routed
+     * elsewhere is rejected as in [onRoute]; an unknown one only refuses); and its press of INPUT_VOX ([press]) began
+     * the burst, which the dispatcher refuses while any input is held or locked out, and transmit quietly. A refusal
+     * gives the record's tag back ([untag]) with no hold, and is not retried while the gate stays open: VOX hears the
+     * next onset once the gate closed, so it fails closed. A refused number never begins a burst later, so transmit
+     * drops its frames.
+     */
+    fun onOpen(burst: Int) {
+        val why = take(burst)
+        if (why == TAKEN) audio.execute { publish() } else untag(burst)
+        Timing.event("vox.take b=%d why=%d", burst.toLong(), why.toLong())
+    }
+
+    /**
+     * The capture thread ended VOX's burst [burst]: its gate closed on the frame just read, or its record was held or
+     * reopened. A burst already ended, or one VOX refused, is not the running one, and nothing happens.
+     */
+    fun onClose(burst: Int) {
+        if (burst == voxBurst) endBurst(BY_GATE)
+    }
+
+    /**
+     * TxController's capture: a burst's number at its start, null at its end. The number VOX's own open presses for
+     * ([opening]) keeps VOX's record, now the burst's. At a VOX burst's end, by whatever path, VOX lets go of the burst
+     * ([ended]); at a press's, it takes the burst's record back under a fresh check.
+     */
     fun capture(burst: Int?) {
+        if (burst != null && burst == opening) {
+            voxBurst = burst
+            return
+        }
+        if (burst == null && voxBurst != 0) {
+            ended()
+            return
+        }
         if (burst != null) {
             inBurst = true
             if (record != Record.NONE) {
@@ -195,12 +275,16 @@ internal class Vox(
         }
     }
 
-    /** The record's routed input, with its hold's generation: the hold lifts only for the headset's own input. */
+    /**
+     * The record's routed input, with its hold's generation: the hold lifts only for the headset's own input. A report
+     * during VOX's burst, which comes after a route change, ends the burst first and is then checked: none is dropped.
+     */
     fun onRoute(
         port: Port?,
         generation: Int,
     ) {
         if (record == Record.NONE || inBurst || port == null || generation < heldSince) return
+        endBurst()
         val s = devices()
         val v = HeadsetRoute.classify(RouteSnapshot(s.inputs, s.output, s.scoClass, port), bluetooth)
         if (v != HeadsetVerdict.Other && v == verdict) {
@@ -209,10 +293,7 @@ internal class Vox(
             publish()
             return
         }
-        Log.w(TAG, "VOX record routed off the headset: closed until the devices change")
-        verdict.input?.let { rejected += it }
-        close()
-        evaluate()
+        reject()
     }
 
     /** The platform silences the live record, or lets go: silencing VOX's record pauses VOX. */
@@ -227,11 +308,68 @@ internal class Vox(
         return true
     }
 
-    /** The service ends: the teardown that follows is no pause, and a pause stays for the next start. */
+    /**
+     * The service ends: the teardown that follows is no pause, and a pause stays for the next start. The attach's end
+     * ended any VOX burst ahead of this, within transmit.
+     */
     fun shutdown() {
         switchOn = false
         link = Link.NONE
         record = Record.NONE
+        voxBurst = 0
+    }
+
+    /** Why the open of [burst] is refused, by the first check that fails (see [onOpen]), or [TAKEN] once it began. */
+    private fun take(burst: Int): Int {
+        if (record != Record.LIVE || inBurst || voxBurst != 0 || !tagged(burst)) return NOT_LISTENING
+        if (transmitting()) return TRANSMIT_BUSY
+        if (busy()) return BUSY
+        val port = routed()
+        val input = verdict.input
+        if (port == null || input == null) return INPUT_MOVED
+        if (port.type != input.type || port.address != input.address) { // as HeadsetRoute compares them
+            reject()
+            return INPUT_MOVED
+        }
+        opening = burst
+        val began = press(burst) // transmit's capture of the burst comes back in here, within the press
+        opening = 0
+        return if (began) TAKEN else REFUSED
+    }
+
+    /**
+     * VOX ends its running burst itself, [by] its gate's close or its own decision, before its record stops or arms
+     * again: its id goes up, so transmit stops, with the terminator and no DENIED or tone, and its capture's end brings
+     * [ended].
+     */
+    private fun endBurst(by: Int = BY_VOX) {
+        if (voxBurst == 0) return
+        ending = by
+        release()
+    }
+
+    /**
+     * VOX's burst ended, whatever ended it: transmit is inside its stop or abort, past the burst's capture. The id is
+     * forgotten, never released, as a release from in here would stop transmit again and send a second terminator; the
+     * record, VOX's again if it still runs, is untagged with no hold, so the detector hears it on with no warm-up (M6b
+     * §11). The report follows once the task that ended the burst is done.
+     */
+    private fun ended() {
+        val burst = voxBurst
+        voxBurst = 0
+        forget()
+        untag(burst)
+        Timing.event("vox.end b=%d by=%d", burst.toLong(), ending.toLong())
+        ending = BY_TRANSMIT
+        audio.execute { publish() }
+    }
+
+    /** The record routed off the checked headset: it closes, and the headset stays rejected until the devices change. */
+    private fun reject() {
+        Log.w(TAG, "VOX record routed off the headset: closed until the devices change")
+        verdict.input?.let { rejected += it }
+        close()
+        evaluate()
     }
 
     private fun apply(
@@ -257,15 +395,21 @@ internal class Vox(
         publish()
     }
 
-    /** A record for VOX, or, on [recheck], a fresh check of the one it holds: the headset it must route to changed. */
+    /**
+     * A record for VOX, or, on [recheck], a fresh check of the one it holds: the headset it must route to changed, and
+     * VOX's burst on it ends first.
+     */
     private fun open(recheck: Boolean) {
         if (inBurst || (record != Record.NONE && !recheck)) return // a burst's end takes the record
+        endBurst()
         heldSince = arm()
         record = Record.HELD
     }
 
+    /** VOX's record stops, after VOX's burst on it ended. */
     private fun close() {
         if (record == Record.NONE) return
+        endBurst()
         record = Record.NONE
         stop()
     }
@@ -329,7 +473,9 @@ internal class Vox(
                 !armed() -> VoxState.NOT_ARMED
                 !canTalk() -> VoxState.WAITING_NET
                 input !in trusted -> VoxState.NO_HEADSET
+                voxBurst != 0 -> VoxState.OPEN
                 record == Record.LIVE -> VoxState.ARMED
+                reported == VoxState.OPEN -> VoxState.ARMED
                 else -> reported // arming: the last report stands
             }
         if (s == reported && heard) return

@@ -60,6 +60,7 @@ import fi.opendefence.atak.voice.audio.route.Port
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoLink
+import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
@@ -372,6 +373,16 @@ class VoiceService : Service() {
                     showVox(state)
                 },
                 lockedConnect = { voxLockedConnects.hit()?.let { auditMark.write("vox_locked_connect", it) } },
+                press = { burst -> dispatcher.down(INPUT_VOX, burst) },
+                release = { dispatcher.up(INPUT_VOX) },
+                forget = { dispatcher.forgetVox() },
+                untag = capture::untag,
+                tagged = capture::tagged,
+                routed = capture::routedInput,
+                // At the open, on top of the frame's busy rule: voice that came in but is not heard yet, in the decoder,
+                // the jitter cushion or a track still opening, or a burst stalled with its terminator still to come,
+                // which half-duplex would mute for VOX's whole burst.
+                busy = { voxBusy.busy() || playback.waiting > 0 || playback.queued() > 0 || playback.talking() },
             )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)

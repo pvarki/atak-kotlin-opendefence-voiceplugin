@@ -458,6 +458,12 @@ internal class AudioCapture(
     /** The audio thread: the live record's routed input, as [onRoute] reports it; null when none is known. */
     fun routedInput(): Port? = run?.record?.routedPort()
 
+    /**
+     * The audio thread: whether the live record's frames carry [burst]. Only that record's own capture thread tags it
+     * with a VOX number, so an open a stopped run posted, or one whose number an arm's retag dropped, answers false.
+     */
+    fun tagged(burst: Int): Boolean = run?.loop?.burst == burst
+
     /** The audio thread ended VOX's burst [burst]: the live record's later frames reach the detector alone. */
     fun untag(burst: Int) {
         run?.loop?.untag(burst)

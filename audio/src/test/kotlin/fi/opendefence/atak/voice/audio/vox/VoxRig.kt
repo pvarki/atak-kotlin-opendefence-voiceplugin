@@ -18,9 +18,14 @@ import kotlin.io.path.createTempDirectory
 
 /**
  * A real Vox on a manual clock, over a real ScoLink (ScoRig) and a controller on FakeAudio, with the devices, the arm,
- * can-talk and the keyguard as plain fields, a recording capture ([calls]: "arm", "start b", "stop", "release g"), the
- * record's stops and the call mode's changes in the order they come ([order]: "stop", "mode on", "mode off"), and its
- * pause mark in a temp directory, which [restart] reads again as a new process would.
+ * can-talk and the keyguard as plain fields, a recording capture ([calls]: "arm", "start b", "stop", "release g",
+ * "untag b"), the record's stops and the call mode's changes in the order they come ([order]: "stop", "mode on",
+ * "mode off"), and its pause mark in a temp directory, which [restart] reads again as a new process would.
+ *
+ * VOX's id in the dispatcher records in [calls] too: "down vox b", which transmit takes ([takesPress]) with its capture
+ * of b, "up vox" (in [order] as well), which stops transmit, whose capture then ends, and "forget vox". The record's
+ * routed input ([recordInput]) is the last one it reported, [carries] says whether its frames carry the open's number,
+ * and [busy] stands for D3's busy rule.
  */
 internal class VoxRig(
     private val bluetooth: Boolean = true, // VOX_BLUETOOTH's production value aside: HeadsetRouteTest pins that
@@ -48,6 +53,10 @@ internal class VoxRig(
     var canTalk = true
     var transmitting = false
     var locked = false
+    var takesPress = true
+    var recordInput: Port? = null
+    var carries = true
+    var busy = false
 
     val calls = mutableListOf<String>()
     val order = mutableListOf<String>()
@@ -57,10 +66,10 @@ internal class VoxRig(
     var lockedConnects = 0
         private set
 
-    var vox = newVox()
+    var vox: Vox = newVox()
         private set
 
-    private fun newVox() =
+    private fun newVox(): Vox =
         Vox(
             audio = scheduler,
             scoLink = sco.link,
@@ -86,6 +95,21 @@ internal class VoxRig(
             },
             report = { reports += it },
             lockedConnect = { lockedConnects++ },
+            press = { b ->
+                calls += "down vox $b"
+                if (takesPress) vox.capture(b) // transmit's start, within the dispatcher's down
+                takesPress
+            },
+            release = {
+                calls += "up vox"
+                order += "up vox"
+                vox.capture(null) // the dispatcher stops transmit, which ends its capture
+            },
+            forget = { calls += "forget vox" },
+            untag = { calls += "untag $it" },
+            tagged = { carries },
+            routed = { recordInput },
+            busy = { busy },
             bluetooth = bluetooth,
         )
 
@@ -116,7 +140,10 @@ internal class VoxRig(
     }
 
     /** The record reports its input, with the last hold's generation. */
-    fun routed(port: Port?) = vox.onRoute(port, generation)
+    fun routed(port: Port?) {
+        recordInput = port
+        vox.onRoute(port, generation)
+    }
 
     /** A wired headset, the switch on, and the record's input checked: ARMED. */
     fun armWired() {
