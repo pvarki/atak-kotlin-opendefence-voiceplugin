@@ -12,19 +12,43 @@ import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.route.VOX_BLUETOOTH
 import java.util.concurrent.Executor
 
-/** What VOX reports to the plugin (D5) as [code], in [Vox]'s order of precedence. ARMED: its record listens. */
+/**
+ * What VOX reports to the plugin (D5) as [code], in [Vox]'s order of precedence, and what the notification says of it
+ * ([notice]). ARMED: its record listens. OPEN: it sends, in a burst of its own.
+ */
 internal enum class VoxState(
     val code: Int,
+    val notice: VoxNotice,
 ) {
-    OFF(IVoiceListener.VOX_OFF),
-    PAUSED_HEADSET(IVoiceListener.VOX_PAUSED_HEADSET),
-    PAUSED_MIC(IVoiceListener.VOX_PAUSED_MIC),
-    PAUSED_USER(IVoiceListener.VOX_PAUSED_USER),
-    NO_HEADSET(IVoiceListener.VOX_NO_HEADSET),
-    NOT_ARMED(IVoiceListener.VOX_NOT_ARMED),
-    WAITING_NET(IVoiceListener.VOX_WAITING_NET),
-    ARMED(IVoiceListener.VOX_ARMED),
+    OFF(IVoiceListener.VOX_OFF, VoxNotice.NONE),
+    PAUSED_HEADSET(IVoiceListener.VOX_PAUSED_HEADSET, VoxNotice.PAUSED),
+    PAUSED_MIC(IVoiceListener.VOX_PAUSED_MIC, VoxNotice.PAUSED),
+    PAUSED_USER(IVoiceListener.VOX_PAUSED_USER, VoxNotice.PAUSED),
+    PAUSED_CAP(IVoiceListener.VOX_PAUSED_CAP, VoxNotice.PAUSED),
+    PAUSED_DUTY(IVoiceListener.VOX_PAUSED_DUTY, VoxNotice.PAUSED),
+    NO_HEADSET(IVoiceListener.VOX_NO_HEADSET, VoxNotice.NONE),
+    NOT_ARMED(IVoiceListener.VOX_NOT_ARMED, VoxNotice.NONE),
+    WAITING_NET(IVoiceListener.VOX_WAITING_NET, VoxNotice.NONE),
+    OPEN(IVoiceListener.VOX_OPEN, VoxNotice.ON),
+    ARMED(IVoiceListener.VOX_ARMED, VoxNotice.ON),
+    ;
+
+    /**
+     * Whether the notification is posted again when VOX reports this state after [last]: for a new notice, and for the
+     * same state reported again, as Vox does at each attach and switch call, which the plugin replays at every focus of
+     * ATAK's window, so a notification the user swiped away (Android 14 and later), or one NotificationManager dropped,
+     * comes back then. A move within one notice, such as a burst's ARMED and OPEN, posts nothing.
+     */
+    fun reposts(last: VoxState): Boolean = this == last || notice != last.notice
 }
+
+/**
+ * What the foreground notification says of VOX. ON: "Voice activation on", with Pause, its one action (never Resume,
+ * P20). PAUSED: "Voice activation paused", with no action, as only a press or the switch lifts a pause. NONE: the PTT
+ * title alone. OPEN reads as ARMED: a title that followed each burst would change twice an utterance on the lock
+ * screen, and NotificationManager drops a package's updates above 5 a second.
+ */
+internal enum class VoxNotice { ON, PAUSED, NONE }
 
 /**
  * VOX's arming (VOICE-ROADMAP §1.3, M6a): the one owner of the record armed between bursts, of VOX's SCO hold and of
@@ -47,9 +71,9 @@ internal enum class VoxState(
  * waits for the burst's end, and of the call mode and SCO for transmit's ([transmitting], the deny tone included).
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
- * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause while ARMED
- * (USER). The first reason latches and is written to [mark] before the record closes, so it outlives re-attaches and
- * restarts. Only a manual press ([pressed]) or the switch going off lifts it.
+ * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
+ * on, ARMED or OPEN (USER). The first reason latches and is written to [mark] before the record closes, so it outlives
+ * re-attaches and restarts. Only a manual press ([pressed]) or the switch going off lifts it.
  *
  * [report] hears each change once, and the state again at each attach ([attached]) and each switch call, by
  * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), then
@@ -110,9 +134,9 @@ internal class Vox(
         evaluate()
     }
 
-    /** The notification's Pause. */
+    /** The notification's Pause: it acts exactly while the notification offers it, VOX on ([VoxNotice.ON]). */
     fun pauseByUser() {
-        if (reported == VoxState.ARMED) pauseFor(VoxPause.USER)
+        if (reported.notice == VoxNotice.ON) pauseFor(VoxPause.USER)
     }
 
     /** A device was added or removed: a rejected headset gets another check. */
@@ -321,4 +345,6 @@ private val VoxPause.state: VoxState
             VoxPause.HEADSET -> VoxState.PAUSED_HEADSET
             VoxPause.MIC -> VoxState.PAUSED_MIC
             VoxPause.USER -> VoxState.PAUSED_USER
+            VoxPause.CAP -> VoxState.PAUSED_CAP
+            VoxPause.DUTY -> VoxState.PAUSED_DUTY
         }

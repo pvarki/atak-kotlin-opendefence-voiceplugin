@@ -38,8 +38,17 @@ class VoxPauseMarkTest {
         VoxPauseMark(file).write(VoxPause.MIC)
         assertEquals(VoxPause.USER, VoxPauseMark(file).read(), "paused all the same")
         file.delete()
-        file.writeText("CAP") // a later version's reason
+        file.writeText("LATER") // a later version's reason
         assertEquals(VoxPause.USER, VoxPauseMark(file).read())
+    }
+
+    @Test
+    fun `every reason, the cap's and the duty limit's too, is found by a new process`() {
+        for (pause in VoxPause.entries) {
+            VoxPauseMark(file).erase()
+            VoxPauseMark(file).write(pause)
+            assertEquals(pause, VoxPauseMark(file).read(), "$pause")
+        }
     }
 
     @Test

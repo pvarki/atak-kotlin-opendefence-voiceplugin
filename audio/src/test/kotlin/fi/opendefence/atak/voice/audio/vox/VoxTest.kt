@@ -18,6 +18,9 @@ import fi.opendefence.atak.voice.audio.vox.VoxState.ARMED
 import fi.opendefence.atak.voice.audio.vox.VoxState.NOT_ARMED
 import fi.opendefence.atak.voice.audio.vox.VoxState.NO_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.OFF
+import fi.opendefence.atak.voice.audio.vox.VoxState.OPEN
+import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_CAP
+import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_DUTY
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_MIC
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_USER
@@ -177,7 +180,7 @@ class VoxTest {
     }
 
     @Test
-    fun `switching off lifts a pause, and the notification's Pause acts only while ARMED`() {
+    fun `switching off lifts a pause, and the notification's Pause acts only while VOX is on`() {
         rig.plugWired()
         rig.vox.setSwitch(true)
         rig.vox.pauseByUser() // still arming
@@ -447,6 +450,29 @@ class VoxTest {
         rig.plugWired()
         assertEquals(listOf(NO_HEADSET, ARMED, NO_HEADSET), rig.reports)
         assertEquals(listOf("arm", "release 1", "stop"), rig.calls, "reconnected while locked: untrusted")
+    }
+
+    @Test
+    fun `the notification says VOX is on while it listens or sends, paused for any pause, and nothing of VOX otherwise`() {
+        assertEquals(
+            mapOf(
+                VoxNotice.ON to setOf(ARMED, OPEN),
+                VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, PAUSED_CAP, PAUSED_DUTY),
+                VoxNotice.NONE to setOf(OFF, NO_HEADSET, NOT_ARMED, WAITING_NET),
+            ),
+            VoxState.entries.groupBy { it.notice }.mapValues { it.value.toSet() },
+        )
+    }
+
+    @Test
+    fun `the notification is posted again for a new notice or a repeated report, never for a move within one notice`() {
+        for (s in VoxState.entries) assertTrue(s.reposts(s), "$s again: the replay at an attach or a switch call")
+        assertFalse(OPEN.reposts(ARMED), "a burst's open")
+        assertFalse(ARMED.reposts(OPEN), "and its end")
+        assertFalse(PAUSED_CAP.reposts(PAUSED_USER))
+        assertFalse(NOT_ARMED.reposts(OFF))
+        assertTrue(PAUSED_CAP.reposts(OPEN))
+        assertTrue(ARMED.reposts(NOT_ARMED))
     }
 
     @Test
