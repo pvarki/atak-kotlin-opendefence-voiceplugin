@@ -4,6 +4,7 @@ package fi.opendefence.atak.voice.audio.vox
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
 import java.util.Random
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,10 +14,24 @@ import kotlin.test.fail
 /**
  * VOX's level gate on seeded signals (VOICE-ROADMAP M6b), so every run decides the same. The tests read decisions only,
  * as nothing outside the gate reads a level. Noise levels are RMS after the reference high-pass; tones and DC are raw.
- * Each signal starts on a fresh gate, whose warm-up takes its first second.
+ * Each signal starts on a fresh gate, whose warm-up takes its first second, and whose tail source gives the shortest
+ * hold (u = 0) unless a test says otherwise.
  */
 class VoxGateTest {
-    private fun gate() = VoxGate(VOX_WARM_FRAMES)
+    /** The least u whose tail reaches the cap: the longest hold. */
+    private val longest = 1 - 2.0.pow(-4.8)
+
+    private fun gate(u: Double = 0.0) = VoxGate(VOX_WARM_FRAMES) { u }
+
+    /** A gate with the shortest hold that counts the tails it draws. */
+    private class Counted {
+        var draws = 0
+        val gate =
+            VoxGate(VOX_WARM_FRAMES) {
+                draws++
+                0.0
+            }
+    }
 
     @Test
     fun `the high-pass keeps hum and DC out and lets speech through`() {
@@ -126,14 +141,14 @@ class VoxGateTest {
     fun `a noise step that opens is let go`() {
         val quiet = Noise.PINK.of(-70.0, 4.0, 3)
         val step = quiet + Noise.PINK.of(-40.0, 30.0, 4)
-        val up30 = gate().decide(step)
+        val up30 = gate(longest).decide(step)
         assertEquals(1, up30.opens().size, "a +30 dB step opens once")
         val s = (up30.closes().single() * FRAME_SAMPLES - quiet.size).toDouble() / SAMPLE_RATE_HZ
         assertTrue(s <= 6, "and is let go $s s after the step")
         assertEquals(emptyList(), gate().decide(quiet + Noise.PINK.of(-60.0, 30.0, 4)).opens(), "a +10 dB step")
         // An all-zero frame in the step starts its loud run over: the floor waits for a second of loud frames from
         // there, not from the step, before it climbs, so the step is let go later.
-        val zeroed = gate().decide(step.put(DoubleArray(FRAME_SAMPLES), 230 * FRAME_SAMPLES)).closes().single()
+        val zeroed = gate(longest).decide(step.put(DoubleArray(FRAME_SAMPLES), 230 * FRAME_SAMPLES)).closes().single()
         assertTrue(zeroed > up30.closes().single(), "with an all-zero frame at 230, let go after frame $zeroed")
     }
 
@@ -165,27 +180,36 @@ class VoxGateTest {
         var c = Noise.PINK.of(-60.0, 8.0, 5)
         for (n in 0 until 6) c = c.mix(Noise.PINK.of(-26.0, 0.15, 10L + n), samples(0.05 + 0.25 * n))
         assertEquals(listOf(151), gate().decide(c.mix(Noise.PINK.of(-26.0, 0.3, 30), 150 * FRAME_SAMPLES)).opens())
-        // (d) A reset closes an open gate and starts the warm-up over: a burst in it opens nothing, a later one opens.
-        val g = gate()
-        g.decide(Noise.PINK.of(-60.0, 2.0, 6) + Noise.PINK.of(-40.0, 0.1, 7))
-        assertTrue(g.open)
-        g.reset()
-        assertFalse(g.open)
-        val again = g.decide(Noise.PINK.of(-40.0, 0.4, 8) + Noise.PINK.of(-60.0, 1.6, 9) + Noise.PINK.of(-40.0, 0.1, 10))
+        // (d) A reset closes an open gate, drawing the next tail as any close does, and starts the warm-up over: a burst in
+        // it opens nothing, a later one opens.
+        val d = Counted()
+        assertEquals(1, d.draws, "drawn at construction")
+        d.gate.decide(Noise.PINK.of(-60.0, 2.0, 6) + Noise.PINK.of(-40.0, 0.1, 7))
+        assertTrue(d.gate.open)
+        assertEquals(1, d.draws, "an open draws nothing")
+        d.gate.reset()
+        assertFalse(d.gate.open)
+        assertEquals(2, d.draws)
+        val again = d.gate.decide(Noise.PINK.of(-40.0, 0.4, 8) + Noise.PINK.of(-60.0, 1.6, 9) + Noise.PINK.of(-40.0, 0.1, 10))
         assertEquals(listOf(101), again.opens(), "the warm-up's live frames 0 to 19 are loud, frame 100 starts a burst")
     }
 
     @Test
-    fun `the hold is 800 ms, restarted by a loud frame`() {
+    fun `the hold is 800 ms plus the burst's tail, restarted by a loud frame`() {
         // A burst 20 dB over -60 dBFS pink noise in frames 150 to 179.
         val one = Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES)
-        val open = gate().decide(one)
-        assertEquals(listOf(151), open.opens())
-        assertEquals(listOf(179 + 40 + 1), open.closes(), "open for exactly 40 frames after the last loud one")
-        // A one-frame burst at frame 210, inside the hold, restarts it.
-        val two = gate().decide(one.put(Noise.PINK.of(-40.0, 0.02, 3), 210 * FRAME_SAMPLES))
+        for ((u, hold) in listOf(0.0 to 40, 0.5 to 52, longest to 100)) {
+            val open = gate(u).decide(one)
+            assertEquals(listOf(151), open.opens())
+            assertEquals(listOf(179 + hold + 1), open.closes(), "u = $u: open for exactly $hold frames after the last loud one")
+        }
+        // A one-frame burst at frame 210, inside the hold, restarts it. The tail is drawn at construction and at the
+        // close: once a burst, and never at an open.
+        val counted = Counted()
+        val two = counted.gate.decide(one.put(Noise.PINK.of(-40.0, 0.02, 3), 210 * FRAME_SAMPLES))
         assertEquals(listOf(151), two.opens())
         assertEquals(listOf(210 + 40 + 1), two.closes())
+        assertEquals(2, counted.draws)
     }
 
     /**
@@ -200,5 +224,23 @@ class VoxGateTest {
             val x = noise.of(-40.0, 5.0, 1) + dither + noise.of(-40.0, 5.0, 2)
             assertEquals(emptyList(), gate().decide(x).opens(), "$n frames in $noise noise")
         }
+    }
+
+    @Test
+    fun `the tail is exponential with a 250 ms half-life, capped at 2 s`() {
+        assertEquals(listOf(40, 52, 65, 100, 100), listOf(0.0, 0.5, 0.75, longest, 0.9999).map(::holdFrames))
+        // P(tail >= k frames) = 2^(-k/12.5) up to the cap: 0.514 for 12 frames, 0.250 for 25, and 0.0359 for all 60.
+        val r = Random(42)
+        val tails = IntArray(100_000) { holdFrames(r.nextDouble()) - 40 }
+        assertEquals(0.514, tails.count { it >= 12 } / 1e5, 0.01)
+        assertEquals(0.250, tails.count { it >= 25 } / 1e5, 0.01)
+        assertEquals(0.0359, tails.count { it == 60 } / 1e5, 0.003)
+        assertEquals(60, tails.max())
+        // The default source: 50 bursts through one gate, 10 frames each 20 dB over the noise, 120 frames apart.
+        val x = Noise.PINK.of(-60.0, 122.0, 11)
+        for (n in 0 until 50) for (i in (100 + 120 * n) * FRAME_SAMPLES until (110 + 120 * n) * FRAME_SAMPLES) x[i] *= 10
+        val holds = VoxGate(VOX_WARM_FRAMES).decide(x).closes().mapIndexed { n, closed -> closed - (110 + 120 * n) }
+        assertEquals(50, holds.size)
+        assertTrue(holds.all { it in 40..100 } && holds.toSet().size > 1, "holds after each burst's last loud frame: $holds")
     }
 }

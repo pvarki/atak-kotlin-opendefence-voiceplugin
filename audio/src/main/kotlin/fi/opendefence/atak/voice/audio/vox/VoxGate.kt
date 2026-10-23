@@ -2,9 +2,12 @@
 package fi.opendefence.atak.voice.audio.vox
 
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import java.security.SecureRandom
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.log10
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -53,8 +56,26 @@ private const val FLOOR_UP_DB = 0.2
  */
 private const val SUSTAIN_FRAMES = 50
 
-/** The gate stays open this long after the last loud frame, 800 ms (D3). */
+/** The hold's fixed part, 800 ms after the last loud frame (D3). */
 private const val HOLD_FRAMES = 40
+
+/** The half-life of the hold's random tail, 250 ms (VOICE-ROADMAP §1.3; RFC 6562 §4). */
+private const val TAIL_HALF_LIFE_FRAMES = 12.5
+
+/**
+ * The whole hold's cap, 2 s: the roadmap's "capped at 2 s", read as a cap on the hold rather than on its tail (owner
+ * question 1), so the tail is at most 60 frames.
+ */
+private const val HOLD_MAX_FRAMES = 100
+
+/**
+ * The frames the gate stays open after a burst's last loud frame, for a uniform [u] in [0, 1): [HOLD_FRAMES] and an
+ * exponential tail, P(tail >= k frames) = 2^(-k/12.5) up to [HOLD_MAX_FRAMES] in all. The tail's median is 12 frames
+ * (240 ms) and its mean 338 ms, and 3.6 % of tails reach the cap. Drawn once a burst, as RFC 6562's per-talkspurt
+ * overhang (P16): where a burst ends does not mark where its speech ended.
+ */
+internal fun holdFrames(u: Double): Int =
+    HOLD_FRAMES + minOf(HOLD_MAX_FRAMES - HOLD_FRAMES, floor(-TAIL_HALF_LIFE_FRAMES * log2(1 - u)).toInt())
 
 /** A level of 0 dBFS: a full-scale square wave's, whose mean square is 32768². */
 private val FULL_SCALE_DB = 20 * log10(32768.0)
@@ -77,21 +98,24 @@ private fun dbfs(
 /**
  * VOX's level gate (VOICE-ROADMAP §1.3, M6b), fed the armed record's frames one at a time ([frame]). A frame's level is
  * taken after a [HPF_HZ] high-pass, and the floor follows the noise under it. Two frames in a row [OPEN_DB] over the
- * floor open the gate, the second one's last 10 ms as well, which keeps clicks out; it then stays open for [HOLD_FRAMES]
- * frames after the last loud one. An all-zero frame (a silenced, dead or not yet live input) restarts the filter and
- * only counts the hold down: neither the floor nor the warm-up hears it.
+ * floor open the gate, the second one's last 10 ms as well, which keeps clicks out; it then stays open for [holdFrames]
+ * frames after the last loud one, drawn from [uniform] at construction and at each close, so an open draws nothing. An
+ * all-zero frame (a silenced, dead or not yet live input) restarts the filter and only counts the hold down: neither the
+ * floor nor the warm-up hears it.
  *
  * For its first [warmFrames] live frames after construction and each [reset] the gate decides nothing, and the floor
  * takes any rise at once while falling [FLOOR_DOWN_DB] a frame. This fails closed: a cold chipset's hiss, a settling AGC
  * or speech in the warm-up leaves the floor at or above the input, which costs a missed onset, never an open.
  *
- * It keeps two filter values and the floor, never a sample, and takes no lock and allocates nothing per frame. Each
- * run's capture thread uses it in turn, and only the time between runs keeps a stopped run's last read from
- * overlapping the next run's first frames: a read stalled longer can leave the gate in any state, open included. No
- * level may be logged, and nothing outside it can read one (P18).
+ * It keeps two filter values and the floor, never a sample. A frame takes no lock and allocates nothing, but for the
+ * close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose default SecureRandom
+ * locks and allocates. Each run's capture thread uses it in turn, and only the time between runs keeps a stopped run's
+ * last read from overlapping the next run's first frames: a read stalled longer can leave the gate in any state, open
+ * included. No level may be logged, and nothing outside it can read one (P18).
  */
 internal class VoxGate(
     private val warmFrames: Int,
+    private val uniform: () -> Double = SecureRandom()::nextDouble, // the tail's source; tests pass fixed values
 ) {
     private var s1 = 0.0 // the high-pass's state, in transposed direct form II
     private var s2 = 0.0
@@ -100,6 +124,7 @@ internal class VoxGate(
     private var prevLoud = false
     private var loudRun = 0 // loud frames in a row
     private var hold = 0 // frames the gate stays open after this one, while nothing is loud
+    private var nextHold = holdFrames(uniform()) // the next burst's
 
     /** Whether the gate is open after the last frame. */
     var open = false
@@ -146,10 +171,10 @@ internal class VoxGate(
         val threshold = floor + OPEN_DB
         val loud = level >= threshold
         if (open) {
-            if (loud) hold = HOLD_FRAMES else countDown()
+            if (loud) hold = nextHold else countDown()
         } else if (prevLoud && loud && dbfs(e2, pcm.size - half) >= threshold) {
             open = true
-            hold = HOLD_FRAMES
+            hold = nextHold
         }
         prevLoud = loud
         loudRun = if (loud) loudRun + 1 else 0
@@ -171,12 +196,18 @@ internal class VoxGate(
         live = 0
         prevLoud = false
         loudRun = 0
-        open = false
+        if (open) close()
     }
 
     /** One frame with nothing loud: the gate stays open for exactly the hold, and closes on the frame after it. */
     private fun countDown() {
         if (!open) return
-        if (hold == 0) open = false else hold--
+        if (hold == 0) close() else hold--
+    }
+
+    /** The burst is over: the next one's hold is drawn now, so an open draws nothing. */
+    private fun close() {
+        open = false
+        nextHold = holdFrames(uniform())
     }
 }
