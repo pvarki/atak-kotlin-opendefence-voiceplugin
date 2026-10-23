@@ -5,6 +5,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.timings
 import org.junit.Rule
 import org.junit.rules.TestRule
 import kotlin.test.Test
@@ -20,7 +21,7 @@ class VoxDetectorTest {
     @Test
     fun `an armed run's summary is numbers only, once`() {
         var t = 0L
-        val detector = VoxDetector { t }
+        val detector = VoxDetector(now = { t }, busy = { false })
         detector.summary() // no run yet: no line
         Timing.on = true
         t = 1_000L
@@ -31,7 +32,7 @@ class VoxDetectorTest {
         detector.summary()
         // On the shortest hold: the gate warms on -60 dBFS pink noise, a burst 20 dB over it in frames 150 to 179 opens it
         // after frame 151, and it closes after frame 220, 69 frames on.
-        val burst = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }) { t }
+        val burst = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }, now = { t }, busy = { false })
         for (frame in frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES))) {
             t += 20_000_000L
             burst.onFrame(frame, 1)
@@ -42,13 +43,15 @@ class VoxDetectorTest {
             listOf(
                 "VOX armed run: 2 frames, 1 all zero",
                 "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
+                "TIMING vox.busy frames=0",
                 "VOX armed run: 500 frames, 0 all zero",
                 "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=69",
+                "TIMING vox.busy frames=0",
             ),
             Log.lines.map { it.substringAfter(": ").substringBefore(" t=") },
         )
         val release = Regex("""^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero$""")
-        val timing = Regex("""^D/ODVoice: TIMING vox\.run( (frames|zero|gap|opens|open)=\d+)+ t=\d+$""")
+        val timing = Regex("""^D/ODVoice: TIMING vox\.(run( (frames|zero|gap|opens|open)=\d+)+|busy frames=\d+) t=\d+$""")
         for (line in Log.lines) assertTrue(release.matches(line) || timing.matches(line), "not numbers only: $line")
     }
 
@@ -56,7 +59,7 @@ class VoxDetectorTest {
     fun `each new hold restarts the warm-up, and an older one is dropped`() {
         Timing.on = false // the release line alone
         val gate = VoxGate(VOX_WARM_FRAMES) { 0.0 }
-        val detector = VoxDetector(gate)
+        val detector = VoxDetector(gate, busy = { false })
         // Hold 1: the warm-up's second over -60 dBFS pink noise, a second more, then a burst 20 dB over it opens the gate.
         val one = frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-40.0, 0.1, 2)).map { detector.onFrame(it, 1) }
         assertEquals(listOf(101), one.toBooleanArray().opens(), "each answer is the gate's state after the frame")
@@ -81,6 +84,30 @@ class VoxDetectorTest {
         assertTrue(gate.open)
         detector.summary()
         assertEquals(listOf("I/ODVoice: VOX armed run: 225 frames, 0 all zero"), Log.lines)
+    }
+
+    @Test
+    fun `each frame is judged busy once, at its own time, and a busy onset opens nothing`() {
+        Timing.on = true
+        var t = 0L
+        val frameNs = 20_000_000L
+        val judged = mutableListOf<Long>()
+        val detector =
+            VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }, now = { t }) { at ->
+                judged += at
+                at / frameNs in 140L until 190L // audio plays over the burst
+            }
+        // The burst of the first test, 20 dB over -60 dBFS pink noise in frames 150 to 179.
+        val x = frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES))
+        val answers =
+            x.mapIndexed { i, frame ->
+                t = i * frameNs
+                detector.onFrame(frame, 1)
+            }
+        assertEquals(List(x.size) { it * frameNs }, judged, "once a frame, at its own time")
+        assertEquals(emptyList(), answers.toBooleanArray().opens())
+        detector.summary()
+        assertEquals(listOf("vox.run frames=500 zero=0 gap=20000000 opens=0 open=0", "vox.busy frames=50"), timings())
     }
 
     @Test

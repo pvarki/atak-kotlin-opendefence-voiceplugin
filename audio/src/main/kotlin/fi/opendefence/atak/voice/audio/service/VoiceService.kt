@@ -18,6 +18,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER
 import android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE
+import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -63,10 +64,12 @@ import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
 import fi.opendefence.atak.voice.audio.vox.Vox
+import fi.opendefence.atak.voice.audio.vox.VoxBusy
 import fi.opendefence.atak.voice.audio.vox.VoxDetector
 import fi.opendefence.atak.voice.audio.vox.VoxNotice
 import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
 import fi.opendefence.atak.voice.audio.vox.VoxState
+import fi.opendefence.atak.voice.audio.vox.othersAmong
 import java.io.File
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadFactory
@@ -143,7 +146,8 @@ class VoiceService : Service() {
     private lateinit var playbackSco: PlaybackSco
     private lateinit var tx: TxController
     private lateinit var vox: Vox
-    private val detector = VoxDetector()
+    private val voxBusy = VoxBusy()
+    private val detector = VoxDetector(busy = voxBusy::busy)
     private lateinit var dispatcher: PttDispatcher
     private lateinit var scanner: BlePttScanner
     private lateinit var gate: CallerGate
@@ -153,6 +157,16 @@ class VoiceService : Service() {
     @Volatile private var capturing = false // from a capture's start to its stop; read on the writer's thread
 
     private var voxState = VoxState.OFF // odvoice-audio's: VOX's last report, whose notice the notification shows
+
+    /**
+     * On odvoice-play, for the service's life: other apps' active players keep VOX busy (VoxBusy). Ours is told apart by
+     * its usage alone, and the count is never logged. The callback waits behind odvoice-play's own work, a decoder's
+     * build (36-61 ms) or a track's open, so it can lag a sound's start by as much.
+     */
+    private val playing =
+        object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) = others(configs)
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -301,6 +315,7 @@ class VoiceService : Service() {
                 idle = { n -> onPlay { sink.onIdle(n) } },
                 ended = { n -> onPlay { sink.onEnded(n) } },
                 failed = { n -> onPlay { sink.onWriteFailed(n) } },
+                audible = voxBusy::heard,
             )
         tx =
             TxController(
@@ -399,10 +414,12 @@ class VoiceService : Service() {
             policy.start()
             router.start()
         }
+        val am = checkNotNull(getSystemService(AudioManager::class.java))
+        am.registerAudioPlaybackCallback(playing, playHandler)
+        onPlay { others(am.activePlaybackConfigurations) } // the players already active: no callback tells of them
         if (Timing.on) {
             // Once per service instance: the native sample rate and buffer size (frames) of the low-latency output.
-            val am = getSystemService(AudioManager::class.java)
-            val prop = { key: String -> am?.getProperty(key)?.toLongOrNull() ?: -1L }
+            val prop = { key: String -> am.getProperty(key)?.toLongOrNull() ?: -1L }
             Timing.event("svc.audio rate=%d fpb=%d", prop(PROPERTY_OUTPUT_SAMPLE_RATE), prop(PROPERTY_OUTPUT_FRAMES_PER_BUFFER))
         }
     }
@@ -444,6 +461,7 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         voxPauseHook = null
+        getSystemService(AudioManager::class.java)?.unregisterAudioPlaybackCallback(playing)
         onAudio {
             plant.unbound(gate.generation)
             vox.shutdown() // ahead of the link's teardown, which is then no pause
@@ -578,6 +596,11 @@ class VoiceService : Service() {
 
     private fun onPlay(task: () -> Unit) {
         playHandler.post { task() } // false once the thread quit
+    }
+
+    /** On odvoice-play, which owns the track: the active players, less ours, to VOX's busy rule. */
+    private fun others(configs: List<AudioPlaybackConfiguration>) {
+        voxBusy.others(othersAmong(configs.map { it.audioAttributes.usage }, track.usage))
     }
 
     private companion object {

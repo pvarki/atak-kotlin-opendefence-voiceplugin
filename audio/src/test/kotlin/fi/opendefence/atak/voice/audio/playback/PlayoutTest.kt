@@ -27,6 +27,7 @@ class PlayoutTest {
     private val endings = mutableListOf<Int>()
     private var burstEndsAt = 0
     private val failures = mutableListOf<Int>()
+    private val heard = mutableListOf<String>() // each audible write's report, for VOX's busy rule
     private val threads = mutableListOf<Thread>()
 
     @AfterTest
@@ -46,6 +47,7 @@ class PlayoutTest {
             idle = { idles += it },
             ended = { endings += it },
             failed = { failures += it },
+            audible = { pendingMs, overSco -> heard += "pending=$pendingMs sco=$overSco" },
         )
 
     /** Writes for [ms] of the device's time. */
@@ -332,6 +334,38 @@ class PlayoutTest {
     }
 
     @Test
+    fun `each audible write into the attached track tells VOX what the track then held, and whether over SCO`() {
+        val p = playout()
+        p.attach(track.open(), 0)
+        p.writeFor(100)
+        assertEquals(emptyList(), heard, "silence is never heard")
+        level = 1 // a speaker's audio or a tone: the mix flags either audible
+        repeat(3) {
+            p.step()
+            assertEquals("pending=${track.pendingMs()} sco=false", heard.last())
+        }
+        assertEquals(3, heard.size)
+        // Over SCO, the pad of silence ahead of the voice counts as audible: the voice waits behind it.
+        p.detach()
+        val sco = FakeTrack(clock, 962, 20)
+        level = 0
+        heard.clear()
+        p.attach(sco.open(), 2 * PULL_SAMPLES, overSco = true)
+        p.step()
+        assertEquals(listOf("pending=${sco.pendingMs()} sco=true"), heard)
+        repeat(2) { p.step() } // the pad's second write, then the mix's silence
+        assertEquals(2, heard.size)
+        // A write into a track closed under it, and one the attached track refused, are never heard.
+        level = 1
+        sco.during = { p.attach(track.open(), 0) }
+        p.step()
+        sco.during = {}
+        track.stopped = true
+        assertFalse(p.step())
+        assertEquals(2, heard.size)
+    }
+
+    @Test
     fun `a write that did not block is reported once, and that track is never written again`() {
         val p = playout()
         val n = p.attach(track.open(), 0)
@@ -361,6 +395,7 @@ class PlayoutTest {
                 idle = {},
                 ended = {},
                 failed = {},
+                audible = { _, _ -> },
             )
         p.attach(SleepingTrack(), 0)
         Thread.sleep(100)
@@ -395,6 +430,7 @@ class PlayoutTest {
                 idle = {},
                 ended = {},
                 failed = { failed.incrementAndGet() },
+                audible = { _, _ -> },
             )
         p.attach(track, 0)
         Thread.sleep(PARK_CHECK_MS)
@@ -413,6 +449,7 @@ class PlayoutTest {
                 idle = {},
                 ended = {},
                 failed = {},
+                audible = { _, _ -> },
             )
         val waits =
             List(5) {

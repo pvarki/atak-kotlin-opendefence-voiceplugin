@@ -212,6 +212,57 @@ class VoxGateTest {
         assertEquals(2, counted.draws)
     }
 
+    @Test
+    fun `a busy frame moves no floor, earns no warm-up credit and decides nothing`() {
+        // Playback under the echo canceller: 2 s of -90 dBFS from frame 150. A floor that followed it down to the clamp
+        // would open when the room's -50 dBFS noise returns, 22 dB over it, as it does when nothing marks it busy.
+        val suppressed = Noise.PINK.of(-50.0, 3.0, 1) + Noise.PINK.of(-90.0, 2.0, 2) + Noise.PINK.of(-50.0, 3.0, 3)
+        assertEquals(1, gate().decide(suppressed).opens().size, "not busy")
+        assertEquals(emptyList(), gate().decide(suppressed) { it in 150 until 250 }.opens(), "busy")
+        // A step 20 dB up whose first frame is busy opens on its third, two loud frames after the busy one.
+        val step = Noise.PINK.of(-60.0, 4.0, 20).put(Noise.PINK.of(-40.0, 0.1, 21), 150 * FRAME_SAMPLES)
+        assertEquals(listOf(151), gate().decide(step).opens())
+        assertEquals(listOf(152), gate().decide(step) { it == 150 }.opens())
+
+        // 50 busy frames, then the warm-up's 50 live ones: a burst from its last opens nothing, one from the frame after
+        // opens on its second frame.
+        fun from(frame: Int) =
+            gate()
+                .decide(Noise.PINK.of(-60.0, 4.0, 22).put(Noise.PINK.of(-40.0, 0.1, 23), frame * FRAME_SAMPLES)) {
+                    it < VOX_WARM_FRAMES
+                }.opens()
+        assertEquals(emptyList(), from(2 * VOX_WARM_FRAMES - 1), "a burst from the 50th live frame after 50 busy ones")
+        assertEquals(listOf(2 * VOX_WARM_FRAMES + 1), from(2 * VOX_WARM_FRAMES))
+    }
+
+    @Test
+    fun `an open gate counts its hold as before while busy, and a loud busy frame restarts it`() {
+        // The hold test's burst, 20 dB over -60 dBFS pink noise in frames 150 to 179, with audio playing from frame 180.
+        val one = Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES)
+        val busy = { frame: Int -> frame >= 180 }
+        assertEquals(listOf(179 + 40 + 1), gate().decide(one, busy).closes())
+        assertEquals(listOf(210 + 40 + 1), gate().decide(one.put(Noise.PINK.of(-40.0, 0.02, 3), 210 * FRAME_SAMPLES), busy).closes())
+    }
+
+    @Test
+    fun `a noise step that opened is let go through recurring playback`() {
+        // A +15 dB step at 4 s, with the longest hold: a busy frame leaves the loud run as it is, so the floor climbs
+        // under the step between busy frames, as it does with none.
+        val quiet = Noise.PINK.of(-70.0, 4.0, 3)
+        val step = quiet + Noise.PINK.of(-55.0, 30.0, 4)
+        val at = quiet.size / FRAME_SAMPLES
+
+        fun letGo(busy: (Int) -> Boolean): Double {
+            val d = gate(longest).decide(step, busy)
+            assertEquals(1, d.opens().size)
+            return (d.closes().single() * FRAME_SAMPLES - quiet.size).toDouble() / SAMPLE_RATE_HZ
+        }
+        val each = letGo { it > at + 1 && (it - at) % 25 == 0 }
+        assertTrue(each <= 6, "a busy frame every 0.5 s: let go $each s after the step")
+        val traffic = letGo { it >= at + 25 && (it - at - 25) % 140 < 100 }
+        assertTrue(traffic <= 15, "the net's 2 s bursts 0.8 s apart: let go $traffic s after the step")
+    }
+
     /**
      * Ten frames of ±1 LSB dither let the floor fall 10 dB, short of the 12 that open when pink noise returns. A
      * drone's or a whine's frames spread wider: there 8 frames open now and then (FLOOR_DOWN_DB), so 6 are tested.

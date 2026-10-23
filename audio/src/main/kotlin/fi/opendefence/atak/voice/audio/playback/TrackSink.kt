@@ -558,6 +558,13 @@ internal class PcmTrack(
     internal var fast = false
         private set
 
+    /**
+     * The open track's usage, 0 for none: all the playback callback can tell our player from other apps' by (VoxBusy).
+     * Read on the playback thread, which owns the track.
+     */
+    val usage: Int
+        get() = track?.audioAttributes?.usage ?: 0
+
     private var readyFast = false // the kind of track [ready] is
 
     /** Builds a track without SCO, for the route then, and leaves it stopped, so that [open] only has to start it. */

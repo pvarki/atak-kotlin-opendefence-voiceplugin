@@ -26,20 +26,23 @@ internal const val VOX_WARM_FRAMES = ((PRIME_ALIVE_COLD_MS + COLD_SCO_HOLD_MS) /
  * and which answers closed; one that comes before the next run's first frame is still heard and counted with that
  * run, whose first frame then resets the gate. [onFrame] is synchronized: a stopped run's last read and the next run's
  * first frames come from two capture threads that can overlap, and the gate is not thread safe. Only a run's boundary
- * contends for it.
+ * contends for it. Each frame is judged [busy] or not once, at its time on [now]'s clock: busy frames decide no onset
+ * (VoxBusy).
  *
  * It logs one numbers-only summary per armed run ([summary], on the audio thread): its frames and the all-zero ones,
- * and in TIMING the longest gap between frames, which the device check reads, and the gate's opens and open frames,
- * which a silent dry run counts. It keeps no frame and logs no level, floor or time of an open.
+ * and in TIMING the longest gap between frames, which the device check reads, the gate's opens and open frames, which a
+ * silent dry run counts, and the busy frames. It keeps no frame and logs no level, floor or time of an open.
  */
 internal class VoxDetector(
     private val gate: VoxGate = VoxGate(VOX_WARM_FRAMES),
     private val now: () -> Long = System::nanoTime,
+    private val busy: (at: Long) -> Boolean,
 ) {
     private val frames = AtomicLong()
     private val zero = AtomicLong()
     private val opens = AtomicLong()
     private val openFrames = AtomicLong()
+    private val busyFrames = AtomicLong()
 
     /** The hold of the input [gate] hears, under [onFrame]'s lock like the gate. Holds count from 1. */
     private var epoch = 0
@@ -58,14 +61,16 @@ internal class VoxDetector(
             epoch = hold
             gate.reset()
         }
+        val t = now()
+        val playing = busy(t)
         val was = gate.open
-        val open = gate.frame(pcm)
+        val open = gate.frame(pcm, playing)
         frames.incrementAndGet()
         if (gate.zero) zero.incrementAndGet()
+        if (playing) busyFrames.incrementAndGet()
         if (open) openFrames.incrementAndGet()
         if (open && !was) opens.incrementAndGet()
         if (Timing.on) {
-            val t = now()
             if (last != 0L) longestGap = maxOf(longestGap, t - last)
             last = t
         }
@@ -78,11 +83,13 @@ internal class VoxDetector(
         val z = zero.getAndSet(0)
         val o = opens.getAndSet(0)
         val f = openFrames.getAndSet(0)
+        val b = busyFrames.getAndSet(0)
         val gap = longestGap
         last = 0L
         longestGap = 0L
         if (n == 0L) return
         Log.i(TAG, "VOX armed run: $n frames, $z all zero")
         Timing.event("vox.run frames=%d zero=%d gap=%d opens=%d open=%d", n, z, gap, o, f)
+        Timing.event("vox.busy frames=%d", b)
     }
 }

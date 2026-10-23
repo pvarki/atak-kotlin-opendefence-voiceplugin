@@ -107,6 +107,14 @@ private fun dbfs(
  * takes any rise at once while falling [FLOOR_DOWN_DB] a frame. This fails closed: a cold chipset's hiss, a settling AGC
  * or speech in the warm-up leaves the floor at or above the input, which costs a missed onset, never an open.
  *
+ * A busy frame, one that may hold audio playing (VoxBusy, D3), still runs the filter, so its state stays continuous, but
+ * earns no warm-up credit, moves no floor, decides no onset and leaves no loud frame for the next one to pair with: an
+ * onset's two frames both come after the busy window (P18), and a floor the echo canceller pulled down under playback
+ * cannot open the gate on the room's noise when it returns. It leaves the loud run as it is, so the floor still climbs
+ * under a noise step between busy frames, and a step that opened the gate is let go through recurring playback. An
+ * open gate counts its hold as before, and a loud busy frame refreshes it, so the wearer's burst is not cut by incoming
+ * voice; so can the net's echo over SCO, or another app's sound, keep a burst on air, up to transmit's cap.
+ *
  * It keeps two filter values and the floor, never a sample. A frame takes no lock and allocates nothing, but for the
  * close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose default SecureRandom
  * locks and allocates. It is not thread safe: VoxDetector serializes the capture threads of successive runs, whose
@@ -121,7 +129,7 @@ internal class VoxGate(
     private var floor = FLOOR_MIN_DBFS
     private var live = 0 // warm-up frames so far
     private var prevLoud = false
-    private var loudRun = 0 // loud frames in a row
+    private var loudRun = 0 // loud frames in a row, busy ones not counted
     private var hold = 0 // frames the gate stays open after this one, while nothing is loud
     private var nextHold = holdFrames(uniform()) // the next burst's
 
@@ -133,8 +141,11 @@ internal class VoxGate(
     var zero = false
         private set
 
-    /** Whether the gate is open after [pcm]: one pass over it, then the decision and the floor's update. */
-    fun frame(pcm: ShortArray): Boolean {
+    /** Whether the gate is open after [pcm], [busy] or not: one pass over it, then the decision and the floor's update. */
+    fun frame(
+        pcm: ShortArray,
+        busy: Boolean = false,
+    ): Boolean {
         val half = pcm.size / 2
         var any = 0
         var e1 = 0.0 // the first half's energy
@@ -162,6 +173,11 @@ internal class VoxGate(
         s1 = z1
         s2 = z2
         val level = dbfs(e1 + e2, pcm.size)
+        if (busy) {
+            prevLoud = false
+            if (open && level >= floor + OPEN_DB) hold = nextHold else countDown()
+            return open
+        }
         if (live < warmFrames) {
             live++
             floor = maxOf(level, floor - FLOOR_DOWN_DB, FLOOR_MIN_DBFS)
