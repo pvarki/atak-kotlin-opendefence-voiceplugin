@@ -98,6 +98,11 @@ internal fun timePress(
  * at each change of either, attach and focus: there, with the phone locked or another app in front, the service's own
  * session takes volume up (M11).
  *
+ * ODMain's thumb bar ([OdMainLink]): while ODMain answers in the same ATAK, a Voice button on its thumb bar opens the
+ * pane as the toolbar item does; without ODMain nothing visible changes, though the link still listens on ATAK's bus
+ * and sends one PING at each start. The link starts last and stops first, each guarded, so a failure there costs only
+ * the button. The button's icon is the toolbar item's own identifier, [toolbarId].
+ *
  * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
  * The voice link keeps the CPU awake when it says so (D28, VOICE-FIELD-PLAN): a partial wake lock in ATAK's process,
@@ -141,6 +146,7 @@ class VoicePlugin(
     private var volumeSwitchOff = false // ATAK's VolumeSwitchManager disabled by us
     private var inFront = false // ATAK's window has focus, on main
     private var mapView: MapView? = null // ATAK's: its context, its key events and its window focus
+    private var odMain: OdMainLink? = null // ODMain's thumb bar
 
     @Volatile private var plant: PlantClient? = null
 
@@ -155,12 +161,14 @@ class VoicePlugin(
     private var follower: ListenFollower<VoiceClient>? = null // main hands it to each core task; only those use it
     private var atakPrefs: AtakPreferences? = null
 
+    private val toolbarId: String = context.packageName // ATAK holds the toolbar item under it; ODMain's bar draws its icon by it
+
     private val toolbarItem =
         ToolbarItem
             .Builder(
                 context.getString(R.string.app_name),
                 MarshalManager.marshal(context.getDrawable(R.drawable.ic_plugin), Drawable::class.java, Bitmap::class.java),
-            ).setIdentifier(context.packageName) // stable, so ATAK keeps the user's toolbar layout
+            ).setIdentifier(toolbarId) // stable, so ATAK keeps the user's toolbar layout
             .setListener(
                 // An object, not a SAM lambda: lambdas break in release builds.
                 object : ToolbarItemAdapter() {
@@ -307,6 +315,16 @@ class VoicePlugin(
                                 onVox = ::voxChanged,
                             )
                     if (prefs?.voiceOff == true) show(context.getString(R.string.status_voice_off)) else plant?.bind()
+                    // Last, and on its own: ODMain's thumb bar is extra, so a failure there costs only the button. With a
+                    // ui, the toolbar item whose icon ODMain draws is up; the link is held before it starts, so the stop
+                    // unregisters it whatever happens.
+                    if (ui != null) {
+                        guarded("start odmain") {
+                            OdMainLink(toolbarId, BuildConfig.VERSION_NAME, { main.post(it) }, ::showPane)
+                                .also { odMain = it }
+                                .start()
+                        }
+                    }
                     Log.i(TAG, "started")
                 } catch (e: Throwable) {
                     // The type only: a message may carry identity details.
@@ -320,6 +338,7 @@ class VoicePlugin(
     // bound.
     private fun stop() {
         // 1. No more host, network or pane events.
+        guarded("stop odmain") { odMain?.stop() } // the button goes before the pane and the toolbar item
         guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
         guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
         guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
@@ -348,6 +367,7 @@ class VoicePlugin(
         plant?.letGo()
         // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
         watcher = null
+        odMain = null
         wakeLock = null
         samsungKey = null
         volumeKey = null

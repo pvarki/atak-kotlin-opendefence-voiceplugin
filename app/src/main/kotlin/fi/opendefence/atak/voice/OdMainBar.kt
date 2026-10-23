@@ -6,7 +6,7 @@ import java.util.UUID
 /**
  * Voice's button on ODMain's thumb bar: Voice as a provider of ODMain's in-ATAK API, version 1, for the bar alone.
  * ODMain's `contract/IN-ATAK.md` is the authority; this is Voice's own copy of the protocol, with two outputs, [send]
- * for a message to ODMain and [open] for Voice's pane, and an adapter in ATAK's process carries it over ATAK's bus.
+ * for a message to ODMain and [open] for Voice's pane, and [OdMainLink] carries it over ATAK's bus.
  *
  * Trust: any app on the device can put a message on ATAK's bus, through `ATAKActivity`, but only code in ATAK's
  * process can read one. So ODMain's [nonce] comes only from the reply to Voice's latest PING, whose id is a fresh
@@ -15,8 +15,8 @@ import java.util.UUID
  * touches the nonce held. A tap counts only with Voice's provider and this start's [key]. Each extra read must equal
  * Voice's own value or match an anchored, bounded pattern, which also bounds its length and keeps out control and
  * format characters. A message with one missing or malformed is dropped whole: no state change, and the core logs
- * nothing, since a line per refusal would let any app write to Voice's log; only a read that throws costs the
- * adapter's fixed, type-only line. No other extra is read, so a tap gives Voice nothing of the map.
+ * nothing, since a line per refusal would let any app write to Voice's log; only a read that throws costs
+ * [OdMainLink]'s fixed, type-only line. No other extra is read, so a tap gives Voice nothing of the map.
  *
  * No absence timer: the contract's 500 ms tells a provider when to change its own UI by ODMain's presence, and Voice
  * changes none, so a late reply is still the reply to the latest PING. The labels and [icon] are constants: ODMain
