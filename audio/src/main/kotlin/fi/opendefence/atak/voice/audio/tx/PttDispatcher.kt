@@ -17,6 +17,9 @@ internal const val WARN_LEAD_MS = 5_000L
 /** The BLE PTT's input id (plan §11.2): the APK's own, so the binder, which takes only screen and key, never sends it. */
 internal const val INPUT_GATT = "gatt"
 
+/** VOX's opens (Vox, VOICE-ROADMAP M6c): the APK's own id, so the binder, which takes only screen and key, never sends it. */
+internal const val INPUT_VOX = "vox"
+
 /**
  * Every PTT input reaches transmit through here: the binder's screen and key ids, and the APK's own BLE id
  * ([INPUT_GATT]). Input ids are opaque strings that carry no flags.

@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.focus
 
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.util.Log
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,7 +32,9 @@ class AudioControllerImplTest {
     fun `denied focus leaves the controller idle and untouched`() {
         audio.grant = false
         assertFalse(controller.enterRx())
+        Log.lines.clear()
         assertFalse(controller.enterTx())
+        assertEquals(emptyList(), Log.lines, "transmit's refusal is its caller's to log, so VOX's stays quiet")
         assertFalse(controller.rx || controller.tx)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
     }

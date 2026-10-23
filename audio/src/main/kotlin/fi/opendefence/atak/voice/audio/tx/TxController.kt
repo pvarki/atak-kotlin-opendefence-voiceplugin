@@ -6,6 +6,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.after
+import fi.opendefence.atak.voice.audio.capture.IDLE_TAG
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.codec.OpusEncoder
 import fi.opendefence.atak.voice.audio.focus.AudioController
@@ -28,7 +29,11 @@ import kotlin.math.sqrt
  */
 internal const val TAIL_MS = 60L
 
-/** A press this soon after the last stop is ignored; [REFRACTORY_COLD_MS] when it needs SCO and the link is down. */
+/**
+ * A press this soon after the last press's stop is ignored; [REFRACTORY_COLD_MS] when it needs SCO and the link is
+ * down. A VOX burst's stop arms neither: VOX takes no SCO of transmit's own, and a press right after VOX's gate closed,
+ * or one that ends VOX's burst to begin its own, must not be lost.
+ */
 internal const val REFRACTORY_WARM_MS = 50L
 
 /** Rapid cold presses thrash a Bluetooth chipset: each acquire and abandon leaves it worse. */
@@ -109,22 +114,32 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  * first to go out; never TALKING before a frame (plan P10). SCO keeps the gates: its input starts with a cold link's
  * hiss, or garbage while unrouted.
  *
- * Hand-offs (plan §11.3): every press increments the burst; [capture] tags its frames with it and [onPcm] drops
- * frames of any other burst, so a stopped burst's frames still in flight never reach a new one. Every tone request
- * has its own id; its completion is posted with that id and acts only while that tone is the pending one. A
- * completion that never comes ends the tone after twice its length and [TONE_DONE_SLACK_MS]. Audio captured while
- * a tone may still be heard, up to the audio the track still held at its completion and [TONE_TAIL_MS]
+ * A VOX open ([INPUT_VOX], VOICE-ROADMAP M6c) runs IDLE to TALKING at once on VOX's live record, on the encoder built
+ * ahead ([startVox]). It never primes and plays no permit tone, with tones on or off, skips the refractory, takes no
+ * SCO hold of its own, and is refused without DENIED, a tone or a key-up: nobody pressed. Its first two frames are
+ * the onset's, the two reads that opened VOX's gate. It ends as a press's burst does: the terminator at [stop], and
+ * from [abort] DENIED as well, with the deny tone when tones are on.
+ *
+ * Hand-offs (plan §11.3): presses number their bursts up from 1, VOX's opens down from -2, so no number is used twice;
+ * a press's frames are tagged with it at [capture], VOX's by the capture thread at its open decision, and [onPcm] drops
+ * frames of any other burst, so a stopped or refused burst's frames still in flight never reach a new one. Every tone
+ * request has its own id; its completion is posted with that id and acts only while that tone is the pending one. A
+ * completion that never comes ends the tone after twice its length and [TONE_DONE_SLACK_MS]. Audio captured while a
+ * tone may still be heard, up to the audio the track still held at its completion and [TONE_TAIL_MS]
  * ([TONE_TAIL_SCO_MS] while the burst holds SCO or the link is up) after it, is discarded: the frame task that opens
  * the gate is queued behind every frame read before it.
  *
- * A press that got focus calls [keyUp] at once, ahead of SCO, priming and any tone: the plugin's key-up beacons
- * (D41) tell listeners its audio is on its way. A press denied before focus calls nothing.
+ * A burst that got focus, a VOX open's too, calls [keyUp] at once, ahead of SCO, priming and any tone: the plugin's
+ * key-up beacons (D41) tell listeners its audio is on its way. A press denied before focus, and a refused VOX open,
+ * call nothing.
  *
  * Audio focus: [AudioController.enterTx] at the press and exitTx once the burst and its deny tone have ended. SCO:
  * held from the press, released [SCO_COOLDOWN_MS] after the burst unless another press comes, and at once by
- * abort(false) or by a press on a route that does not need it. So transmit holds SCO during a burst only when that
- * burst uses the link. A press whose SCO does not come up is denied: capture would still prefer the headset's SCO
- * input, which carries no audio without the link. A repeated CONNECTED, or CONNECTING during a re-selection,
+ * abort(false), by a press on a route that does not need it, or by a VOX open. VOX holds the link for its own record
+ * and refuses a re-pin, so a selection the platform drops suspends the link and VOX ends its burst; a hold of
+ * transmit's would re-pin it under the burst instead. So transmit holds SCO during a burst only when that burst is a
+ * press's that uses the link. A press whose SCO does not come up is denied: capture would still prefer the headset's
+ * SCO input, which carries no audio without the link. A repeated CONNECTED, or CONNECTING during a re-selection,
  * changes nothing; DISCONNECTED or SUSPENDED ends a burst that used the link.
  *
  * A burst that held focus asks at its end for a track for the reply: exitTx leaves focus and the mode to
@@ -136,16 +151,21 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  *
  * Encoders: a fresh codec per burst, closed at the burst's end and never reused, so no codec state outlives its
  * burst. The next burst's is built ahead of the press, on this thread once the task at hand is done: when the
- * service is armed ([foreground]) and when a burst's encoder is closed. TALKING takes it, or builds one when none is
- * ready. The ready one is closed when the arm or the attach ends ([foreground] false, or [abort] without the tone;
- * a re-attach leaves the service armed, so a fresh one is built for it) and when an encode fails.
+ * service is armed ([foreground]) and when a burst's encoder is closed. A press's TALKING takes it, or builds one when
+ * none is ready. A VOX open takes it too, but can overtake its build: the capture thread may post the next open
+ * within a frame or two of a VOX burst's close, ahead of the build that close queued. Such an open builds its own
+ * before it asks for focus, quietly, so a build that fails takes no focus, sends nothing and logs nothing: the arm's
+ * build logs a codec fault, as a press's does, and VOX tries again at its next onset. The ready one is closed when the
+ * arm or the attach ends ([foreground] false, or [abort] without the tone; a re-attach leaves the service armed, so a
+ * fresh one is built for it) and when an encode fails.
  *
  * Timing (M2, [Timing]): the burst's start, with 1 or 0 for whether focus and the mode were still held (warm) and
- * whether the screen was on ([screenOn], read only for this line); the end of priming with its reason, 1 the first
- * frame (no tones, no SCO), 2 a frame at the level floor, 3 the frame count, 4 the timeout on silent frames; TALKING
- * with the time it took to get its encoder; and each frame given to the encoder with its capture index (the burst's
- * frames counted from 0, as capture counts them), the encode call's duration and how many packets it emitted, the
- * terminator counted with the packets ahead of it.
+ * whether the screen was on ([screenOn], read only for this line, and never for a VOX open); the end of priming with
+ * its reason, 1 the first frame (no tones, no SCO), 2 a frame at the level floor, 3 the frame count, 4 the timeout on
+ * silent frames; TALKING with the time it took to get its encoder, which a VOX open that built its own spent ahead of
+ * its start line; and each frame given to the encoder with its capture index (the burst's frames counted from 0, as
+ * capture counts a press's; a VOX burst's from the onset's first), the encode call's duration and how many packets it
+ * emitted, the terminator counted with the packets ahead of it.
  */
 internal class TxController(
     private val scoLink: ScoLink,
@@ -189,7 +209,9 @@ internal class TxController(
             }
         }
 
-    private var burst = 0
+    private var burst = 0 // the current burst's number: a press's, or VOX's
+    private var presses = 0 // the last press's number, apart from VOX's, so a press never gets the idle tag
+    private var vox = false // the current burst is a VOX open's: no refractory at its end
     private var holdsSco = false
     private var coldSco = false // this burst waited for SCO to come up
     private var txEntered = false // enterTx granted, exitTx not yet called
@@ -219,10 +241,15 @@ internal class TxController(
     }
 
     /**
-     * A press of [input], the burst's first. True when it began a burst; false when it was denied or ignored, or a
-     * burst is still ending.
+     * A press of [input], the burst's first, or for [INPUT_VOX] VOX's open of [voxBurst], its number ([startVox]); a
+     * press numbers its own, and its [voxBurst] is 0. True when it began a burst; false when it was denied or ignored,
+     * or a burst is still ending.
      */
-    fun start(input: String): Boolean {
+    fun start(
+        input: String,
+        voxBurst: Int = 0,
+    ): Boolean {
+        if (input == INPUT_VOX) return startVox(voxBurst)
         if (state != State.IDLE) {
             Log.i(TAG, "press while $state: ignored")
             return false
@@ -232,7 +259,7 @@ internal class TxController(
             Log.i(TAG, "press within the refractory after the last stop: ignored")
             return false
         }
-        burst++
+        burst = ++presses
         captured = 0L
         tailFrames = if (input == INPUT_GATT) TAIL_FRAMES else 0
         if (Timing.on) Timing.event("tx.start b=%d warm=%d screen=%d", burst.toLong(), if (audio.warm) 1 else 0, if (screenOn()) 1 else 0)
@@ -412,6 +439,34 @@ internal class TxController(
         Log.w(TAG, "SCO $why: press denied")
         releaseSco()
         beginDeny(waitForSco = false)
+    }
+
+    /**
+     * VOX's open of [burst], the number the capture thread drew at its decision: IDLE to TALKING within this call, on
+     * VOX's live record and the encoder built ahead, or one built here when the open overtook that build. The record is
+     * live already and the onset that opened VOX's gate cleared D3's busy rule, so nothing primes, no permit tone plays
+     * (tones on or off) and no refractory applies. Refused unless transmit is idle, the number is VOX's ([IDLE_TAG] and
+     * above are not), it can talk in the foreground, it has an encoder and focus is granted, and quietly: nobody
+     * pressed, so no DENIED, tone, key-up or log line, its own build's fault included; VOX hears the next onset once
+     * its gate closes. Its frames are then dropped at [onPcm]. The TIMING line comes before focus is asked for, so its
+     * time to TALKING counts focus, and with timing on a focus refusal leaves that tx.start line with no tx.talking.
+     */
+    private fun startVox(burst: Int): Boolean {
+        if (state != State.IDLE || burst >= IDLE_TAG || !canTalk || !foreground) return false
+        if (ready == null) ready = build(quiet = true) ?: return false // an open can overtake the build its last close queued
+        if (Timing.on) Timing.event("tx.start b=%d warm=%d", burst.toLong(), if (audio.warm) 1 else 0)
+        if (!audio.enterTx()) return false
+        txEntered = true
+        this.burst = burst
+        vox = true
+        captured = 0L
+        tailFrames = 0
+        coldSco = false
+        keyUp()
+        releaseSco() // VOX holds the link for its own record; a press's cool-down hold goes
+        capture(burst) // VOX's record goes on, the burst's now
+        talk(queuedMs = null)
+        return true
     }
 
     private fun prime() {
@@ -667,10 +722,13 @@ internal class TxController(
                     if (state == State.IDLE) releaseSco()
                 }
         }
-        cancel(refractoryWarm)
-        cancel(refractoryCold)
-        refractoryWarm = scheduler.after(REFRACTORY_WARM_MS) { refractoryWarm = null }
-        refractoryCold = scheduler.after(REFRACTORY_COLD_MS) { refractoryCold = null }
+        if (!vox) { // a press's burst only; a VOX burst's end leaves any earlier press's refractory as it was
+            cancel(refractoryWarm)
+            cancel(refractoryCold)
+            refractoryWarm = scheduler.after(REFRACTORY_WARM_MS) { refractoryWarm = null }
+            refractoryCold = scheduler.after(REFRACTORY_COLD_MS) { refractoryCold = null }
+        }
+        vox = false
         onPtt(PTT_IDLE)
     }
 
@@ -740,12 +798,12 @@ internal class TxController(
         ready = null
     }
 
-    /** A new encoder, or null when the platform has none for transmit. */
-    private fun build(): OpusEncoder? =
+    /** A new encoder, or null when the platform has none for transmit, which is logged as a fault unless [quiet]. */
+    private fun build(quiet: Boolean = false): OpusEncoder? =
         try {
             newEncoder()
         } catch (e: Exception) {
-            Log.e(TAG, "no opus encoder for transmit", e)
+            if (!quiet) Log.e(TAG, "no opus encoder for transmit", e)
             null
         }
 

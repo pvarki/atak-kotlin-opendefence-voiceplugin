@@ -13,8 +13,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Transmit's M2 timing lines (VOICE-ROADMAP M2): they change nothing about a burst, and each emit names the captured
- * frame it encodes, across the warning tone's gap too.
+ * Transmit's M2 timing lines (VOICE-ROADMAP M2): they change nothing about a burst, a VOX open's too, and each emit
+ * names the captured frame it encodes, across the warning tone's gap too.
  */
 class TxTimingTest {
     @get:Rule
@@ -166,5 +166,34 @@ class TxTimingTest {
             assertEquals(0, b.rig.screenReads, "tones=$tones")
         }
         assertEquals(emptyList(), timings())
+    }
+
+    // VOX's open of -2 on the encoder built ahead, the onset's two frames and four more, then the gate's close.
+    private fun voxBurst(timing: Boolean): Burst {
+        Timing.on = timing
+        val rig = TxRig().also { it.scheduler.runUntilIdle() }
+        assertTrue(rig.tx.start(INPUT_VOX, -2))
+        val fed = rig.feedMany(6)
+        rig.tx.stop()
+        return Burst(rig, fed)
+    }
+
+    @Test
+    fun `a VOX burst logs its start with no screen read, then TALKING, then each frame from the onset's first`() {
+        val b = voxBurst(timing = true)
+        val lines = timings().map { it.replace(Regex(" enc(_new)?=\\d+"), "") }
+        val emits = (0..5).map { "tx.emit b=-2 f=$it out=1" } + "tx.emit b=-2 f=-1 out=1"
+        assertEquals(listOf("tx.start b=-2 warm=0", "tx.talking b=-2") + emits, lines)
+        assertEquals(0, b.rig.screenReads)
+        assertEquals(b.fed, b.rig.delivered, "f=0 and f=1 are the onset's two frames")
+    }
+
+    @Test
+    fun `the timing hooks change no frame or packet of a VOX burst`() {
+        val timed = voxBurst(timing = true)
+        val plain = voxBurst(timing = false)
+        assertEquals(6, timed.delivered.size)
+        assertEquals(plain.delivered, timed.delivered)
+        assertEquals(plain.emitted, timed.emitted)
     }
 }

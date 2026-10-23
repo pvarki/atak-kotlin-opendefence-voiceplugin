@@ -137,7 +137,10 @@ internal class AudioControllerImpl(
         if (rx) return true
         coolDownOwed = cooling
         if (!tx) {
-            if (!cooling && !focus("playback")) return false
+            if (!cooling && !system.requestFocus()) {
+                Log.w(TAG, "audio focus denied for playback")
+                return false
+            }
             // A cold burst on the speaker plays without the mode: see the class comment.
             if (cooling || !useSpeaker()) engageForPlayback() else raiseVolume()
         }
@@ -147,7 +150,8 @@ internal class AudioControllerImpl(
 
     override fun enterTx(): Boolean {
         if (tx) return true
-        if (!rx && !cooling && !focus("transmit")) return false
+        // Not logged here: a refused press logs its own denial, and a refused VOX open stays quiet (VOICE-ROADMAP M6c).
+        if (!rx && !cooling && !system.requestFocus()) return false
         // Playback holds focus already, but a cold burst may be playing without the mode.
         if (rx) engageForPlayback() else engage()
         tx = true
@@ -239,12 +243,6 @@ internal class AudioControllerImpl(
         rx = false
         tx = false
         onGiveBack()
-    }
-
-    private fun focus(what: String): Boolean {
-        if (system.requestFocus()) return true
-        Log.w(TAG, "audio focus denied for $what")
-        return false
     }
 
     /**

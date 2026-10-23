@@ -7,7 +7,10 @@ internal interface AudioController {
     /** Focus and the mode are held: a direction runs, or the cool-down after one has not ended. */
     val warm: Boolean
 
-    /** The user keys the microphone. True when focus is held afterwards; playback keeps going (full duplex). */
+    /**
+     * A press or a VOX open keys the microphone. True when focus is held afterwards; playback keeps going (full
+     * duplex). A refusal is not logged here: the caller logs its own, or, for VOX's open, nothing.
+     */
     fun enterTx(): Boolean
 
     /** Transmit ended. Playback, if it runs, keeps focus and the mode. */
