@@ -116,7 +116,7 @@ internal class ToneCall(
 /**
  * A TxController on fakes and a manual clock: a real ScoLink on [ScoRig], the AudioController fake, capture, tones,
  * the encoder and the binder's emit as recorders. Frames are posted to the audio thread as root B posts them, and
- * their read time is remembered.
+ * their read time is remembered. [onCapture] hears each capture call after it is recorded, as root B's Vox does.
  */
 internal class TxRig(
     var scoNeeded: Boolean = false,
@@ -126,6 +126,7 @@ internal class TxRig(
     val sco = ScoRig(scheduler)
     val link = sco.link
     val captures = mutableListOf<Int?>()
+    var onCapture: (Int?) -> Unit = {}
     var captureStartMs = 0L // how long the audio thread waits on a capture's start
     val capturing: Int?
         get() = captures.lastOrNull()
@@ -156,6 +157,7 @@ internal class TxRig(
             needsSco = { scoNeeded },
             capture = {
                 captures += it
+                onCapture(it)
                 if (it != null) scheduler.block(captureStartMs)
             },
             tone = { t, id ->
