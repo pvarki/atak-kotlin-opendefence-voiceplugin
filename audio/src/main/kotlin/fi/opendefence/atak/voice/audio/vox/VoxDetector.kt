@@ -17,14 +17,16 @@ import java.util.concurrent.atomic.AtomicLong
 internal const val VOX_WARM_FRAMES = ((PRIME_ALIVE_COLD_MS + COLD_SCO_HOLD_MS) / FRAME_MS).toInt()
 
 /**
- * VOX's detector (VOICE-ROADMAP M6b): it runs [gate] on the armed record's idle frames ([onFrame], on the capture
- * thread), and counts each decision and drops it. Nothing is sent, posted or shown, and VOX never reports OPEN: M6c
- * connects the decisions to the dispatcher. Each frame carries the hold it was released under, and each new hold is a
- * new input (an arm, a burst's end, a route change, a reopen, a headset re-check), whose first frame resets the gate and
- * its warm-up. A frame under a hold older than the gate's is a stopped run's late read, which neither the gate nor a
- * count hears; one that comes before the next run's first frame is still heard and counted with that run, whose first
- * frame then resets the gate. [onFrame] is synchronized: a stopped run's last read and the next run's first frames come
- * from two capture threads that can overlap, and the gate is not thread safe. Only a run's boundary contends for it.
+ * VOX's detector (VOICE-ROADMAP M6b, M6c): it runs [gate] on the armed record's frames ([onFrame], on the capture
+ * thread), the idle ones and those of VOX's own bursts, so a burst's hold counts, and answers with the gate's state
+ * after each: the capture loop hands VOX's onset over on it (CaptureLoop). It counts each decision, and itself sends,
+ * posts and shows nothing. Each frame carries the hold it was released under, and each new hold is a new input (an
+ * arm, a burst's end, a route change, a reopen, a headset re-check), whose first frame resets the gate and its warm-up.
+ * A frame under a hold older than the gate's is a stopped run's late read, which neither the gate nor a count hears,
+ * and which answers closed; one that comes before the next run's first frame is still heard and counted with that
+ * run, whose first frame then resets the gate. [onFrame] is synchronized: a stopped run's last read and the next run's
+ * first frames come from two capture threads that can overlap, and the gate is not thread safe. Only a run's boundary
+ * contends for it.
  *
  * It logs one numbers-only summary per armed run ([summary], on the audio thread): its frames and the all-zero ones,
  * and in TIMING the longest gap between frames, which the device check reads, and the gate's opens and open frames,
@@ -46,12 +48,12 @@ internal class VoxDetector(
 
     @Volatile private var longestGap = 0L
 
-    /** An idle frame, released under [hold]: the gate decides on it, and the decision is counted and dropped. */
+    /** A frame released under [hold]: the gate decides on it, and the decision is counted. True while the gate is open. */
     @Synchronized fun onFrame(
         pcm: ShortArray,
         hold: Int,
-    ) {
-        if (hold < epoch) return // a stopped run's last read: holds only grow, as one count serves every run
+    ): Boolean {
+        if (hold < epoch) return false // a stopped run's last read: holds only grow, as one count serves every run
         if (hold != epoch) {
             epoch = hold
             gate.reset()
@@ -62,10 +64,12 @@ internal class VoxDetector(
         if (gate.zero) zero.incrementAndGet()
         if (open) openFrames.incrementAndGet()
         if (open && !was) opens.incrementAndGet()
-        if (!Timing.on) return
-        val t = now()
-        if (last != 0L) longestGap = maxOf(longestGap, t - last)
-        last = t
+        if (Timing.on) {
+            val t = now()
+            if (last != 0L) longestGap = maxOf(longestGap, t - last)
+            last = t
+        }
+        return open
     }
 
     /** An armed run ended: its numbers, once. The gate stays as it is, as the next run's first frame resets it. */

@@ -241,7 +241,8 @@ class VoiceService : Service() {
                         tx.onCaptureSilenced(burst, silenced)
                     }
                 },
-                onIdleFrame = detector::onFrame,
+                detect = detector::onFrame,
+                onVoxClose = {}, // no VOX burst begins: onVoxOpen is not passed
                 onRoute = { input, hold -> onAudio { vox.onRoute(input, hold) } },
             )
         track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })

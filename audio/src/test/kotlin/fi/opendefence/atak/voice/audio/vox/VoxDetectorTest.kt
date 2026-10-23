@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** VOX's detector: the gate on each new input's idle frames, its decisions counted and dropped, numbers only per run. */
+/** VOX's detector: the gate on each new input's frames, its state answered and its decisions counted, numbers only per run. */
 class VoxDetectorTest {
     @get:Rule
     val reset: TestRule = TimingReset()
@@ -58,7 +58,8 @@ class VoxDetectorTest {
         val gate = VoxGate(VOX_WARM_FRAMES) { 0.0 }
         val detector = VoxDetector(gate)
         // Hold 1: the warm-up's second over -60 dBFS pink noise, a second more, then a burst 20 dB over it opens the gate.
-        for (frame in frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-40.0, 0.1, 2))) detector.onFrame(frame, 1)
+        val one = frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-40.0, 0.1, 2)).map { detector.onFrame(it, 1) }
+        assertEquals(listOf(101), one.toBooleanArray().opens(), "each answer is the gate's state after the frame")
         assertTrue(gate.open)
         // Hold 2, a new input: a burst in its live frames 10 to 29 falls in the warm-up, and one from frame 100 opens.
         val two =
@@ -70,14 +71,13 @@ class VoxDetectorTest {
             )
         val open =
             BooleanArray(two.size) {
-                detector.onFrame(two[it], 2)
-                gate.open
+                detector.onFrame(two[it], 2).also { answer -> assertEquals(gate.open, answer) }
             }
         assertFalse(open[0], "the new hold's first frame closes the gate")
         assertEquals(listOf(101), open.opens(), "nothing opens before the warm-up's 50 live frames are over")
-        // A stopped run's late read under hold 1, after hold 2's frames, reaches neither the gate nor a count: all
-        // zero, it would reach both.
-        detector.onFrame(ShortArray(FRAME_SAMPLES), 1)
+        // A stopped run's late read under hold 1, after hold 2's frames, reaches neither the gate nor a count, and answers
+        // closed: all zero, it would reach both.
+        assertFalse(detector.onFrame(ShortArray(FRAME_SAMPLES), 1))
         assertTrue(gate.open)
         detector.summary()
         assertEquals(listOf("I/ODVoice: VOX armed run: 225 frames, 0 all zero"), Log.lines)

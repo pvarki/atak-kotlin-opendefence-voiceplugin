@@ -31,7 +31,14 @@ class AudioCaptureTest {
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO),
         )
         val faults = mutableListOf<Int>()
-        val capture = AudioCapture(context, onFrame = { _, _ -> }, onFault = { faults += it }, onSilenced = { _, _ -> })
+        val capture =
+            AudioCapture(
+                context,
+                onFrame = { _, _ -> },
+                onFault = { faults += it },
+                onSilenced = { _, _ -> },
+                onVoxClose = {},
+            )
         capture.start(1)
         capture.stop()
         assertEquals(listOf(FAULT_MIC_PERMISSION), faults)

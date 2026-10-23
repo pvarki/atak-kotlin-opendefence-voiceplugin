@@ -2,21 +2,37 @@
 package fi.opendefence.atak.voice.audio.capture
 
 import android.util.Log
+import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
+import fi.opendefence.atak.voice.audio.timings
+import org.junit.Rule
+import org.junit.rules.TestRule
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The capture read loop without AudioRecord: frames, burst and hold tags, in-place restarts, faults and silencing. */
+/**
+ * The capture read loop without AudioRecord: frames, burst and hold tags, in-place restarts, faults and silencing, and
+ * J2's fork, with VOX's onset handed over on the detector's scripted answers.
+ */
 class CaptureLoopTest {
+    @get:Rule
+    val reset: TestRule = TimingReset()
+
     private val frames = mutableListOf<Pair<Int, ShortArray>>()
     private val faults = mutableListOf<Int>()
     private val silencing = mutableListOf<Pair<Int, Boolean>>()
     private val loop =
-        CaptureLoop({ burst, pcm -> frames += burst to pcm }, { faults += it }, { burst, s -> silencing += burst to s })
+        CaptureLoop(
+            onFrame = { burst, pcm -> frames += burst to pcm },
+            onFault = { faults += it },
+            onSilenced = { burst, s -> silencing += burst to s },
+            onVoxClose = {},
+        )
 
     @Test
     fun `a read that throws reaches onFault once the restarts are spent`() {
@@ -92,6 +108,7 @@ class CaptureLoopTest {
     @Test
     fun `a requested restart reopens in place and capture goes on`() {
         loop.running.set(true)
+        loop.burst = 1 // a press's
         var reads = 0
         var reopens = 0
         val gaveUp =
@@ -172,10 +189,30 @@ class CaptureLoopTest {
         assertEquals(listOf(5 to true, 6 to true, 6 to false), silencing, "nothing to report again once lifted")
     }
 
+    /** A detector that records the hold each frame it hears carries, and answers [open]. */
+    private fun holdsInto(
+        holds: MutableList<Int>,
+        open: Boolean = false,
+    ): (ShortArray, Int) -> Boolean =
+        { _, h ->
+            holds += h
+            open
+        }
+
     @Test
     fun `idle frames go to the detector alone, once the route is checked, and burst frames never do`() {
         val idle = mutableListOf<Int>() // the hold each idle frame carries
-        val vox = CaptureLoop({ b, pcm -> frames += b to pcm }, { faults += it }, { b, x -> silencing += b to x }, { _, h -> idle += h })
+        val opens = mutableListOf<Int>()
+        // VOX wired, and the gate open on every frame it hears: the read before the first was held, so no ring forms.
+        val vox =
+            CaptureLoop(
+                onFrame = { b, pcm -> frames += b to pcm },
+                onFault = { faults += it },
+                onSilenced = { b, x -> silencing += b to x },
+                detect = holdsInto(idle, open = true),
+                onVoxOpen = { opens += it },
+                onVoxClose = {},
+            )
         vox.running.set(true)
         vox.burst = IDLE_TAG
         val armed = vox.hold()
@@ -194,12 +231,13 @@ class CaptureLoopTest {
         )
         assertEquals(listOf(armed, armed), idle, "reads 2 and 3 only, with the hold they were released under: none while one is in force")
         assertEquals(listOf(9, 9), frames.map { it.first }, "the burst's frames, held or not")
+        assertEquals(emptyList(), opens)
     }
 
     @Test
     fun `an idle frame carries the hold it was released under, even when a hold and its release fall inside one read`() {
         val holds = mutableListOf<Int>()
-        val vox = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, h -> holds += h })
+        val vox = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, holdsInto(holds), onVoxClose = {})
         vox.running.set(true)
         vox.burst = IDLE_TAG
         val g1 = vox.hold()
@@ -225,15 +263,200 @@ class CaptureLoopTest {
     @Test
     fun `an older hold's release leaves a newer hold in force, and a later loop never repeats a generation`() {
         val generations = AtomicInteger()
-        val first = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, _ -> }, generations)
+        val first = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, _ -> false }, generations, onVoxClose = {})
         val older = first.hold()
         val newer = first.hold() // the route changed again before the owner's check
         first.releaseHold(older)
         assertTrue(first.held)
         first.releaseHold(newer)
         assertFalse(first.held)
-        val next = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, _ -> }, generations) // the capture's next run
+        val next = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, _ -> false }, generations, onVoxClose = {}) // the capture's next run
         assertTrue(next.hold() > newer, "an earlier run's report never passes for this run's")
+    }
+
+    /**
+     * A loop of VOX's armed record, whose detector answers [open] for each read (counted from 1), with one ordered record
+     * of what it posts and what the detector hears: a frame is named by its read.
+     */
+    private class VoxLoop(
+        wired: Boolean = true,
+        private val open: (read: Int) -> Boolean,
+    ) {
+        val events = mutableListOf<String>()
+        private val reads = mutableListOf<ShortArray>()
+        var inDetect: (read: Int) -> Unit = {} // runs inside the detector's call, as the audio thread would meanwhile
+
+        val loop =
+            CaptureLoop(
+                onFrame = { b, pcm -> events += "frame $b f${read(pcm)}" },
+                onFault = {},
+                onSilenced = { _, _ -> },
+                detect = { pcm, _ ->
+                    val r = read(pcm)
+                    events += "detect f$r"
+                    inDetect(r)
+                    open(r)
+                },
+                onVoxOpen = { b: Int -> events += "open $b" }.takeIf { wired },
+                onVoxClose = { b -> events += "close $b" },
+            )
+
+        /** The read [pcm] came from, counted from 1. */
+        fun read(pcm: ShortArray) = reads.indexOfFirst { it === pcm } + 1
+
+        /** Runs [count] reads, with [during] inside each read, as the audio thread would meanwhile. */
+        fun pump(
+            count: Int,
+            during: (read: Int) -> Unit = {},
+        ) {
+            loop.running.set(true)
+            loop.burst = IDLE_TAG
+            loop.pump(
+                read = { frame ->
+                    reads += frame
+                    during(reads.size)
+                    if (reads.size > count) loop.running.set(false)
+                    FRAME_SAMPLES
+                },
+                reopen = { true },
+            )
+        }
+    }
+
+    /** The detector's frames 1 to 4, then the open on read 5: the open, then the onset ring, under VOX's first number. */
+    private val opened =
+        listOf("detect f1", "detect f2", "detect f3", "detect f4", "detect f5", "open -2", "frame -2 f4", "frame -2 f5")
+
+    @Test
+    fun `an open posts the onset ring and the burst's frames under a new number, and the gate's close ends it`() {
+        Timing.on = true
+        val vox = VoxLoop { it in 5..8 || it >= 11 } // the gate opens on read 5, closes on read 9 and opens again on 11
+        vox.pump(12)
+        assertEquals(
+            opened + listOf("detect f6", "frame -2 f6", "detect f7", "frame -2 f7", "detect f8", "frame -2 f8") +
+                listOf("detect f9", "close -2", "detect f10") +
+                listOf("detect f11", "open -3", "frame -3 f10", "frame -3 f11", "detect f12", "frame -3 f12"),
+            vox.events,
+            "reads 1 to 3 and 9 reach the detector alone, the close ahead of anything else, and the next open draws -3",
+        )
+        assertEquals(listOf("vox.open b=-2 f=4", "vox.open b=-3 f=10"), timings().map { it.substringBefore(" dec=") })
+    }
+
+    @Test
+    fun `a hold ends a VOX burst at its first held frame, and nothing goes anywhere until its release`() {
+        val vox = VoxLoop { it in 5..10 } // the gate stays open through the hold
+        var hold = 0
+        vox.pump(11) {
+            if (it == 7) hold = vox.loop.hold() // the route changed under VOX's burst
+            if (it == 10) vox.loop.releaseHold(hold)
+        }
+        assertEquals(opened + listOf("detect f6", "frame -2 f6", "close -2", "detect f10", "detect f11"), vox.events)
+        assertEquals(IDLE_TAG, vox.loop.burst)
+    }
+
+    @Test
+    fun `a restart ends a VOX burst, and no ring spans two records`() {
+        val vox = VoxLoop { it >= 5 }
+        vox.pump(10) { if (it == 7) vox.loop.requestRestart() } // the record reopens in place after read 7
+        assertEquals(
+            opened + listOf("detect f6", "frame -2 f6", "close -2", "detect f8", "detect f9", "detect f10"),
+            vox.events,
+            "the reopened record's first frame opens nothing: the read before it was the old record's",
+        )
+    }
+
+    @Test
+    fun `an untag returns frames to the detector alone, with no close, and nothing opens until the gate closes`() {
+        val vox = VoxLoop { it in 5..8 || it >= 10 }
+        vox.pump(11) { if (it == 7) vox.loop.untag(-2) } // VOX's burst ended on the audio thread
+        assertEquals(
+            opened + listOf("detect f6", "frame -2 f6", "detect f7", "detect f8", "detect f9") +
+                listOf("detect f10", "open -3", "frame -3 f9", "frame -3 f10", "detect f11", "frame -3 f11"),
+            vox.events,
+        )
+    }
+
+    @Test
+    fun `with no receiver wired, the gate's answers change nothing`() {
+        val vox = VoxLoop(wired = false) { it >= 3 }
+        vox.pump(6)
+        assertEquals((1..6).map { "detect f$it" }, vox.events)
+        assertEquals(IDLE_TAG, vox.loop.burst)
+    }
+
+    @Test
+    fun `between reads the loop keeps at most the last read the detector heard closed, and none after any other`() {
+        val vox = VoxLoop { it in 9..10 }
+        val kept = mutableListOf<Int>() // at each read, the read the loop keeps, 0 for none
+        var hold = 0
+        vox.pump(12) {
+            kept += vox.loop.prev?.let(vox::read) ?: 0
+            when (it) {
+                3 -> hold = vox.loop.hold()
+                4 -> vox.loop.releaseHold(hold)
+                5 -> vox.loop.reportSilenced(true)
+                6 -> vox.loop.reportSilenced(false)
+                7 -> vox.loop.requestRestart()
+            }
+        }
+        // Held 3, silenced 5, restarted 7, the open on 9 and the burst's 10; the gate closes on 11, which stays idle.
+        assertEquals(listOf(0, 1, 2, 0, 4, 0, 6, 0, 8, 0, 0, 11, 12), kept)
+    }
+
+    @Test
+    fun `the loop moves the tag only by compare-and-set, so the audio thread's end of a burst wins`() {
+        // The audio thread ends VOX's burst as the gate closes on the same frame: no close, as the burst ended there.
+        val ended = VoxLoop { it in 5..6 }
+        ended.inDetect = { if (it == 7) ended.loop.untag(-2) }
+        ended.pump(8)
+        assertEquals(opened + listOf("detect f6", "frame -2 f6", "detect f7", "detect f8"), ended.events)
+        // Another tag written between the read and the decision stands (none is today: a press stops VOX's record).
+        val retagged = VoxLoop { it >= 5 }
+        retagged.inDetect = { if (it == 5) retagged.loop.retag(7) }
+        retagged.pump(6)
+        assertEquals((1..5).map { "detect f$it" } + "frame 7 f6", retagged.events, "the number drawn is never used")
+        retagged.loop.untag(7)
+        assertEquals(7, retagged.loop.burst, "an untag ends VOX's numbers only")
+    }
+
+    @Test
+    fun `an arm right after an open's compare-and-set drops the number, so no frame or close follows under it`() {
+        val vox = VoxLoop { it >= 5 }
+        val tags = mutableListOf<Int>() // the tag at each read
+        var hold = 0
+        vox.pump(9) {
+            tags += vox.loop.burst
+            if (it == 6) {
+                hold = vox.loop.hold() // Vox arms its record again before it hears of the open
+                vox.loop.retag(IDLE_TAG)
+            }
+            if (it == 8) vox.loop.releaseHold(hold)
+        }
+        assertEquals(listOf(-1, -1, -1, -1, -1, -2, -1, -1, -1, -1), tags)
+        assertEquals(opened + listOf("detect f8", "detect f9"), vox.events, "no frame under -2 after the ring")
+    }
+
+    @Test
+    fun `a press takes the record over only from a press's burst`() {
+        val vox = VoxLoop { it >= 5 }
+        var taken = true
+        vox.pump(8) { if (it == 7) taken = vox.loop.pressRetag(1) } // a press during VOX's burst
+        assertFalse(taken, "AudioCapture.start stops the record instead")
+        assertTrue("frame -2 f8" in vox.events && vox.events.none { it.startsWith("frame 1 ") }, "${vox.events}")
+        loop.burst = IDLE_TAG // VOX's armed record
+        assertFalse(loop.pressRetag(1))
+        assertEquals(IDLE_TAG, loop.burst)
+        loop.burst = 3 // a press's
+        assertTrue(loop.pressRetag(4))
+        assertEquals(4, loop.burst)
+    }
+
+    @Test
+    fun `only a press's tag is above zero`() {
+        assertTrue(pressTag(1))
+        assertFalse(pressTag(0))
+        assertFalse(pressTag(IDLE_TAG))
+        assertFalse(pressTag(-2))
     }
 
     @Test

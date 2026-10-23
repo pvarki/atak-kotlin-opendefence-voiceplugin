@@ -48,25 +48,63 @@ private const val RESTART_SETTLE_MS = 50L
 
 private const val NO_DEVICE = -1
 
-/** The tag of frames read while no burst runs: VOX's detector gets them, and nothing else (J2). Bursts count from 1. */
+/**
+ * The tag of frames read while no burst runs: VOX's detector gets them, and nothing else but VOX's onset ring (J2).
+ * Presses' bursts count up from 1; VOX's, numbered by the capture thread at its open decision, down from -2.
+ */
 internal const val IDLE_TAG = -1
 
+/** Whether [tag] is a press's burst: the only tag [AudioCapture.start] keeps a running record under. */
+internal fun pressTag(tag: Int) = tag > 0
+
 /**
- * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on
- * the capture thread; [burst] and [running] are written by the audio thread, [running] also by [fault], and
- * [reportSilenced] is called on the main thread. Frames under [IDLE_TAG] go to [onIdleFrame] alone, only while no
- * [hold] is in force, and with the generation of the hold they were released under: each new one is a new input to the
- * detector. Hold generations come from [generations], which the capture's loops share, so neither a route report nor
- * an idle frame of an earlier loop ever carries a later loop's generation.
+ * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on the
+ * capture thread; [running] is written by the audio thread and by [fault], and [reportSilenced] is called on the main
+ * thread. [pump] forks each frame by the tag it was read under (J2): a press's burst's go to [onFrame] alone, and idle
+ * ones ([IDLE_TAG]) to [detect] alone, only while no [hold] is in force, and with the generation of the hold they were
+ * released under: each new one is a new input to the detector. Hold generations come from [generations], which the
+ * capture's loops share, so neither a route report nor an idle frame of an earlier loop ever carries a later loop's
+ * generation.
+ *
+ * VOX's onset (VOICE-ROADMAP M6c): once [onVoxOpen] is wired, an idle frame after which [detect] answers that the gate
+ * is open, right after a read the detector heard with the gate closed ([prev]), begins a VOX burst. The loop draws its
+ * number from [voxIds], which the capture's loops share so none is used twice, and tags the record with it; then it
+ * posts the open, the onset ring (that previous read and this one, by reference, never copied), and from the next read
+ * on each frame the gate stays open for, all to [onFrame] under the number. The detector hears those frames too, so the
+ * hold counts. The burst ends on this thread at the frame the gate closes on, which stays idle, at the first held
+ * frame, or at a restart, each with [onVoxClose] posted first; or on the audio thread by [untag], which posts nothing.
+ * Only the audio thread sets the tag ([burst]: start, retag, arm), by plain writes; the loop changes it only by
+ * compare-and-set, from [IDLE_TAG] to a number it drew and back, so it never overwrites another tag written since the
+ * read. Nothing orders the two: an arm's retag to [IDLE_TAG] right after the loop's compare-and-set drops the number
+ * with no close, and a loop stopped after its last running check can still draw a number and post its open: the
+ * open's receiver takes it only while the live record still carries its number. Between reads the loop keeps no frame
+ * but [prev].
  */
 internal class CaptureLoop(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
     private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
-    private val onIdleFrame: (pcm: ShortArray, hold: Int) -> Unit = { _, _ -> },
+    private val detect: (pcm: ShortArray, hold: Int) -> Boolean = { _, _ -> false }, // the gate's state after the frame
     private val generations: AtomicInteger = AtomicInteger(),
+    private val voxIds: AtomicInteger = AtomicInteger(IDLE_TAG),
+    private val onVoxOpen: ((burst: Int) -> Unit)? = null, // null: the gate's answers change nothing
+    private val onVoxClose: (burst: Int) -> Unit,
 ) {
-    @Volatile var burst = 0
+    private val tag = AtomicInteger()
+
+    /** The tag the next read carries; 0 until the first start or arm. */
+    var burst: Int
+        get() = tag.get()
+        set(value) {
+            tag.set(value)
+        }
+
+    /**
+     * The capture thread's: the last read, by reference, while the detector heard it and the gate stayed closed, as
+     * the onset ring's first frame; null after any other read. The tests read it.
+     */
+    internal var prev: ShortArray? = null
+        private set
 
     val running = AtomicBoolean(false)
 
@@ -93,6 +131,14 @@ internal class CaptureLoop(
     fun retag(b: Int) {
         burst = b
         if (running.get() && silenced) onSilenced(b, true)
+    }
+
+    /** The audio thread: a press's [b] takes the record over only from a press's burst ([pressTag]). True when it did. */
+    fun pressRetag(b: Int): Boolean = pressTag(burst).also { if (it) retag(b) }
+
+    /** The audio thread ended VOX's burst [b]: later frames reach the detector alone, with no close posted. */
+    fun untag(b: Int) {
+        if (b < IDLE_TAG) tag.compareAndSet(b, IDLE_TAG)
     }
 
     /** Idle frames are withheld while held: from every idle entry, route change and reopen until the owner's check. */
@@ -161,7 +207,8 @@ internal class CaptureLoop(
      * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for, and an idle one with the
      * hold it was released under. A failed read, or a requested restart, calls [reopen] in place, at most
      * [MAX_INPLACE_RESTARTS] times without [HEALTHY_FRAMES] frames in between; [reopen] reports its own failure, and
-     * the loop reports its own through [fault]. Returns true when the loop gave up on its own, with [running] cleared.
+     * the loop reports its own through [fault]. A restart ends a VOX burst and forgets [prev], so no ring spans two
+     * records. Returns true when the loop gave up on its own, with [running] cleared.
      */
     fun pump(
         read: (ShortArray) -> Int,
@@ -184,17 +231,13 @@ internal class CaptureLoop(
             if (n > 0 && !restartRequested) {
                 frames++
                 if (++healthy == HEALTHY_FRAMES) restarts = 0
-                val b = burst
-                if (silenced) continue // a silenced record reads zeros, which nothing gets
-                val generation = holdGeneration // before held (see holdGeneration)
-                when {
-                    b != IDLE_TAG -> onFrame(b, frame)
-                    !held -> onIdleFrame(frame, generation)
-                }
+                fork(frame)
                 continue
             }
             restartRequested = false
             healthy = 0
+            endVox(burst)
+            prev = null
             if (restarts++ == MAX_INPLACE_RESTARTS) {
                 Log.e(TAG, "capture input keeps failing after $MAX_INPLACE_RESTARTS restarts")
                 fault(FAULT_CAPTURE)
@@ -207,12 +250,72 @@ internal class CaptureLoop(
         }
         return false
     }
+
+    /** J2's fork: where [frame] goes, by the tag it was read under. */
+    private fun fork(frame: ShortArray) {
+        val b = burst
+        val generation = holdGeneration // before held (see holdGeneration)
+        when {
+            silenced -> {
+                prev = null // a silenced record reads zeros, which nothing gets
+            }
+
+            pressTag(b) -> {
+                prev = null
+                onFrame(b, frame) // a press's burst, held or not
+            }
+
+            held -> {
+                prev = null
+                endVox(b) // nothing until the owner's check: VOX's burst ends at its record's first held frame
+            }
+
+            else -> {
+                heard(b, frame, detect(frame, generation))
+            }
+        }
+    }
+
+    /** The detector heard [frame], read under [b], and the gate is [open] after it. */
+    private fun heard(
+        b: Int,
+        frame: ShortArray,
+        open: Boolean,
+    ) {
+        if (b < IDLE_TAG) { // VOX's burst
+            if (open) onFrame(b, frame) else endVox(b) // the frame the gate closes on stays idle
+        } else if (open) {
+            prev?.let { begin(it, frame) } // the gate opened on this frame: the read before was heard closed
+        }
+        prev = if (open) null else frame
+    }
+
+    /** The gate opened on [frame], read right after [ring]: VOX's onset, posted under a number of its own. */
+    private fun begin(
+        ring: ShortArray,
+        frame: ShortArray,
+    ) {
+        val opened = onVoxOpen ?: return
+        val decided = System.nanoTime()
+        val b = voxIds.decrementAndGet()
+        if (!tag.compareAndSet(IDLE_TAG, b)) return // the audio thread retagged the record since the read
+        opened(b)
+        onFrame(b, ring)
+        onFrame(b, frame)
+        Timing.event("vox.open b=%d f=%d dec=%d", b.toLong(), frames - 1, decided)
+    }
+
+    /** VOX's burst [b] ends here, unless the audio thread ended it first: the close goes out ahead of later frames. */
+    private fun endVox(b: Int) {
+        if (b < IDLE_TAG && tag.compareAndSet(b, IDLE_TAG)) onVoxClose(b)
+    }
 }
 
 /**
- * Microphone capture for one press at a time: [FRAME_SAMPLES] frames of 48 kHz mono PCM from AudioRecord on its
- * own thread, each tagged with the press's burst. Faults go to [onFault]; whether the platform silences the record
- * goes to [onSilenced], from the main thread. Called from the audio thread.
+ * Microphone capture for one press at a time, or VOX's armed record: [FRAME_SAMPLES] frames of 48 kHz mono PCM from
+ * AudioRecord on its own thread, each tagged with the burst it was read for, a press's or a VOX burst's ([CaptureLoop]).
+ * Faults go to [onFault]; whether the platform silences the record goes to [onSilenced], from the main thread. Called
+ * from the audio thread.
  *
  * VOICE_COMMUNICATION brings the platform's voice processing (echo cancelling, noise suppression, gain); nothing is
  * layered on top. The platform can invalidate a running record when the input route changes (SCO up or down, a
@@ -226,18 +329,23 @@ internal class AudioCapture(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
     private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
-    private val onIdleFrame: (pcm: ShortArray, hold: Int) -> Unit = { _, _ -> },
+    // VOX's. Each default fails closed: VOX never opens without detect or onVoxOpen, nor lifts its hold without
+    // onRoute. onVoxClose has none: a VOX burst whose close went nowhere would stay on air until the dispatcher's cap.
+    private val detect: (pcm: ShortArray, hold: Int) -> Boolean = { _, _ -> false },
+    private val onVoxOpen: ((burst: Int) -> Unit)? = null,
+    private val onVoxClose: (burst: Int) -> Unit,
     private val onRoute: (input: Port?, hold: Int) -> Unit = { _, _ -> },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val generations = AtomicInteger() // every run's holds, in one count
+    private val voxIds = AtomicInteger(IDLE_TAG) // every run's VOX bursts: a number is never used twice
 
     /**
      * One capture from start to stop, with its own loop, record and watchers. A stopped run's thread can still be
      * finishing a read, and it never touches the next run's record.
      */
     private inner class Run {
-        val loop = CaptureLoop(onFrame, onFault, onSilenced, onIdleFrame, generations)
+        val loop = CaptureLoop(onFrame, onFault, onSilenced, detect, generations, voxIds, onVoxOpen, onVoxClose)
 
         @Volatile var record: AudioRecord? = null
 
@@ -311,7 +419,7 @@ internal class AudioCapture(
             val r = record ?: return
             // The generation first: a reopen in between then leaves its newer hold in force, never paired with this input.
             val hold = loop.holdGenerationNow
-            onRoute(r.routedDevice?.let { Port(it.type, it.id, it.address) }, hold)
+            onRoute(r.routedPort(), hold)
         }
 
         /** Any thread: stopping the record unblocks the read, and the loop reopens it. */
@@ -347,17 +455,23 @@ internal class AudioCapture(
     val sessionId: Int
         get() = run?.record?.audioSessionId ?: 0
 
+    /** The audio thread: the live record's routed input, as [onRoute] reports it; null when none is known. */
+    fun routedInput(): Port? = run?.record?.routedPort()
+
+    /** The audio thread ended VOX's burst [burst]: the live record's later frames reach the detector alone. */
+    fun untag(burst: Int) {
+        run?.loop?.untag(burst)
+    }
+
     /**
-     * Starts capture tagged with [burst]. A burst's running record is retagged ([CaptureLoop.retag]); an idle one, VOX's,
-     * is stopped first, so a burst never runs on a record that listened before its press.
+     * Starts capture tagged with [burst], a press's. Only a press's running record is retagged
+     * ([CaptureLoop.pressRetag]); any other, VOX's armed one or one in a VOX burst, is stopped first, so a press never
+     * runs on a record that listened before it.
      */
     fun start(burst: Int) {
         run?.loop?.let {
             if (it.running.get()) {
-                if (it.burst != IDLE_TAG) {
-                    it.retag(burst)
-                    return
-                }
+                if (it.pressRetag(burst)) return
                 stop() // J2's chokepoint, whatever the caller: no pre-press audio, no net audio still playing
             }
         }
@@ -378,10 +492,12 @@ internal class AudioCapture(
     }
 
     /**
-     * VOX (VOICE-ROADMAP §1.3): keeps a record open under [IDLE_TAG], its frames for the detector alone and withheld
-     * until the owner checked the input the record reports ([onRoute]) and lifted the hold this returns
-     * ([releaseHold]). A running record is retagged and reported again; otherwise one opens on the capture thread, so
-     * the audio thread never waits for its build.
+     * VOX (VOICE-ROADMAP §1.3): keeps a record open under [IDLE_TAG], its frames withheld until the owner checked the
+     * input the record reports ([onRoute]) and lifted the hold this returns ([releaseHold]), then heard by the
+     * detector. Once [onVoxOpen] is wired, VOX's onset hands frames over: the two that open the gate and each later one
+     * it stays open for go to [onFrame] as well, under the number of the VOX burst the onset begins ([CaptureLoop]). A
+     * running record is retagged and reported again; otherwise one opens on the capture thread, so the audio thread
+     * never waits for its build.
      */
     fun arm(): Int {
         run?.let { live ->
@@ -554,6 +670,8 @@ internal class AudioCapture(
         }
         record.release()
     }
+
+    private fun AudioRecord.routedPort(): Port? = routedDevice?.let { Port(it.type, it.id, it.address) }
 
     private fun bufferBytes(): Int =
         AudioRecord
