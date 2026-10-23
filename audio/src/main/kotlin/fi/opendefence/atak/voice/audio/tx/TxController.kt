@@ -311,7 +311,10 @@ internal class TxController(
         return true
     }
 
-    /** The last input was released. A deny tone that plays is never cancelled by it (REV 7). */
+    /**
+     * The last input was released, or another went down during VOX's burst (PttDispatcher). A deny tone that plays is
+     * never cancelled by it (REV 7).
+     */
     fun stop() {
         when (state) {
             State.ACQUIRING_SCO, State.PRIMING, State.PERMIT -> {

@@ -5,7 +5,9 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.capture.IDLE_TAG
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TALKING
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.timings
 import org.junit.Rule
@@ -250,6 +252,24 @@ class TxControllerVoxTest {
         assertTrue(r.tx.start(INPUT_VOX, VOX))
         assertEquals(1, r.link.holdersCount(), "the open gave transmit's hold back")
         assertEquals(ScoLink.State.CONNECTED, r.link.state, "VOX's own hold keeps the link")
+    }
+
+    @Test
+    fun `a VOX burst is capped as a press's is, through the dispatcher on the rig's clock`() {
+        val reported = mutableListOf<Pair<Int, Long>>()
+        rig.onPttAlso = { reported += it to rig.scheduler.now }
+        val ptt = PttDispatcher(rig.scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+        assertTrue(ptt.down(INPUT_VOX, VOX))
+        val warnAt = TX_CAP_MS - WARN_LEAD_MS
+        while (rig.scheduler.now < warnAt) rig.feed()
+        rig.scheduler.advance(TptToneGenerator.durationMs(TptTone.WARNING))
+        rig.toneDone()
+        while (rig.scheduler.now < TX_CAP_MS) rig.feed()
+        assertEquals(listOf(PTT_TALKING to 0L, PTT_TIMEOUT_WARNING to warnAt, PTT_DENIED to TX_CAP_MS), reported)
+        assertEquals(listOf(TptTone.WARNING to warnAt, TptTone.DENY to TX_CAP_MS), rig.tones.map { it.tone to it.at })
+        assertEquals(1, rig.terminators)
+        rig.toneDone()
+        rig.assertIdleAndReleased()
     }
 
     private companion object {

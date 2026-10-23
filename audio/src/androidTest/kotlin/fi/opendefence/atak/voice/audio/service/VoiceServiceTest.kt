@@ -16,6 +16,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.PLANT_ACTION
 import fi.opendefence.atak.voice.audio.ipc.PLANT_SERVICE
+import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
+import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -164,7 +166,7 @@ class VoiceServiceTest {
         val plant = plant()
         plant.attach(listener)
         plant.setCanTalk(true)
-        listOf("gatt", "vox", UUID.randomUUID().toString(), "").forEach {
+        listOf(INPUT_GATT, INPUT_VOX, UUID.randomUUID().toString(), "").forEach {
             plant.pttDown(it)
             plant.pttUp(it)
         }
@@ -290,7 +292,7 @@ class VoiceServiceTest {
         val reader = selectReader(plant)
         local(plant).gatt(reader, true) // the selected device's PTT goes down
         assertTrue("capture never started", rig.within { rig.recording })
-        listOf("gatt", INPUT_SCREEN, INPUT_KEY).forEach(plant::pttUp) // the binder's releases
+        listOf(INPUT_GATT, INPUT_SCREEN, INPUT_KEY).forEach(plant::pttUp) // the binder's releases
         SystemClock.sleep(500)
         assertTrue("a binder release ended the BLE hold", rig.recording)
         assertFalse(listener.ptt.contains(PTT_IDLE))

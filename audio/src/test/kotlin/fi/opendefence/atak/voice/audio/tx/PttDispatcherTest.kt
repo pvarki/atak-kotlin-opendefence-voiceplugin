@@ -5,22 +5,27 @@ package fi.opendefence.atak.voice.audio.tx
 import fi.opendefence.atak.voice.audio.ManualScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The dispatcher, rewritten without MockK or Robolectric: transmit is a recording fake and the timers run on a
- * manual clock. XV's latched mode, slots and owner tracking are not ported, nor its source enum: ids are opaque.
+ * manual clock. XV's latched mode, slots and owner tracking are not ported, nor its source enum: ids are opaque,
+ * except VOX's.
  */
 class PttDispatcherTest {
     private val scheduler = ManualScheduler()
     private val calls = mutableListOf<String>()
     private val starts = mutableListOf<String>() // the input each start was for
+    private val bursts = mutableListOf<Int>() // and the number it was told: VOX's, or 0 for a press
     private var startAccepted = true
     private val dispatcher =
         PttDispatcher(
             scheduler = scheduler,
-            start = {
+            start = { id, burst ->
                 calls += "start"
-                starts += it
+                starts += id
+                bursts += burst
                 startAccepted
             },
             stop = { calls += "stop" },
@@ -168,6 +173,96 @@ class PttDispatcherTest {
         startAccepted = true
         dispatcher.down(SCREEN)
         assertEquals(listOf("start", "stop", "start"), calls, "the next press tries again")
+    }
+
+    // ---- VOX's id (VOICE-ROADMAP M6c) ----
+
+    @Test
+    fun `transmit is told VOX's number, and 0 for a press`() {
+        assertTrue(dispatcher.down(INPUT_VOX, -2))
+        dispatcher.up(INPUT_VOX)
+        assertTrue(dispatcher.down(SCREEN))
+        assertEquals(listOf(INPUT_VOX, SCREEN), starts)
+        assertEquals(listOf(-2, 0), bursts)
+    }
+
+    @Test
+    fun `VOX begins a burst only with nothing held or locked out, and holds its id only for a burst it began`() {
+        dispatcher.down(SCREEN)
+        assertFalse(dispatcher.down(INPUT_VOX, -2), "a screen held: VOX never joins a burst")
+        dispatcher.up(SCREEN)
+        dispatcher.down(KEY)
+        scheduler.advance(TX_CAP_MS)
+        assertFalse(dispatcher.down(INPUT_VOX, -3), "a key locked out after the cap, still held")
+        assertEquals(listOf(SCREEN, KEY), starts, "transmit never heard VOX")
+        dispatcher.up(KEY)
+        startAccepted = false
+        assertFalse(dispatcher.down(INPUT_VOX, -4), "transmit refused it")
+        assertEquals(0, scheduler.queued, "a refused open arms no timers")
+        startAccepted = true
+        calls.clear()
+        assertTrue(dispatcher.down(SCREEN), "VOX left the held set, so the screen begins a burst of its own")
+        assertEquals(listOf("start"), calls, "with no stop for VOX")
+    }
+
+    @Test
+    fun `any other input ends VOX's burst before its own begins, with the timers armed from the press`() {
+        assertTrue(dispatcher.down(INPUT_VOX, -2))
+        scheduler.advance(10_000)
+        assertTrue(dispatcher.down(SCREEN), "the press begins a burst of its own")
+        assertEquals(listOf("start", "stop", "start"), calls)
+        assertEquals(listOf(INPUT_VOX, SCREEN), starts)
+        scheduler.advance(TX_CAP_MS - WARN_LEAD_MS - 1)
+        assertEquals(listOf("start", "stop", "start"), calls, "VOX's timers went with its burst")
+        scheduler.advance(1)
+        assertEquals("warn@35000", calls.last(), "the press's run from the press")
+        dispatcher.up(INPUT_VOX)
+        assertEquals("warn@35000", calls.last(), "VOX's late up ends nothing: it no longer holds the burst")
+        dispatcher.up(SCREEN)
+        assertEquals("stop", calls.last())
+    }
+
+    @Test
+    fun `forgetVox drops VOX's id with no stop, disarms the timers, and ends its lock-out`() {
+        assertTrue(dispatcher.down(INPUT_VOX, -2))
+        dispatcher.forgetVox() // transmit ended VOX's burst itself
+        assertEquals(listOf("start"), calls, "no stop")
+        assertEquals(0, scheduler.queued, "nothing held: the warning and the cap are disarmed")
+        dispatcher.up(INPUT_VOX)
+        assertEquals(listOf("start"), calls, "VOX's id is no longer held, so its up stops nothing")
+
+        assertTrue(dispatcher.down(INPUT_VOX, -3))
+        scheduler.advance(TX_CAP_MS)
+        dispatcher.forgetVox()
+        assertTrue(dispatcher.down(INPUT_VOX, -4), "forgetVox ended VOX's lock-out")
+    }
+
+    @Test
+    fun `forgetVox leaves a press alone, whose warning and cap still come and whose release still stops it`() {
+        dispatcher.down(SCREEN)
+        dispatcher.forgetVox()
+        scheduler.advance(TX_CAP_MS)
+        assertEquals(listOf("start", "warn@25000", "cap@30000"), calls)
+        dispatcher.up(SCREEN) // ends its lock-out
+        dispatcher.down(KEY)
+        dispatcher.forgetVox()
+        dispatcher.up(KEY)
+        assertEquals(listOf("start", "warn@25000", "cap@30000", "start", "stop"), calls)
+    }
+
+    @Test
+    fun `the cap locks VOX out until its up or forgetVox`() {
+        var b = -2
+        for (end in listOf({ dispatcher.up(INPUT_VOX) }, { dispatcher.forgetVox() })) {
+            assertTrue(dispatcher.down(INPUT_VOX, b--))
+            scheduler.advance(TX_CAP_MS)
+            assertEquals("cap@${scheduler.now}", calls.last())
+            assertFalse(dispatcher.down(INPUT_VOX, b--), "locked out")
+            end()
+            assertTrue(dispatcher.down(INPUT_VOX, b--), "free again")
+            dispatcher.up(INPUT_VOX)
+        }
+        assertEquals(listOf(-2, -4, -5, -7), bursts, "transmit heard only the opens that were not locked out")
     }
 
     private companion object {

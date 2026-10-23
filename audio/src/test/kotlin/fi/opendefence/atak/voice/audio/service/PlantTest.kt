@@ -27,6 +27,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
+import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TX_CAP_MS
 import fi.opendefence.atak.voice.audio.tx.TxController
@@ -513,7 +514,7 @@ class PlantTest {
     fun `only the screen and key ids reach the dispatcher, with a rate-limited warning`() {
         attach()
         plant.setCanTalk(true)
-        listOf("gatt", "vox", "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
+        listOf(INPUT_GATT, INPUT_VOX, "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
             plant.pttDown(it)
             plant.pttUp(it)
         }
@@ -522,9 +523,9 @@ class PlantTest {
         assertEquals(emptyList(), rig.captures)
         assertEquals(emptyList(), rig.ptt)
         assertEquals(1, warnings("PTT input id refused"))
-        assertTrue(Log.lines.none { "gatt" in it }, "the caller's string is never logged")
+        assertTrue(Log.lines.none { INPUT_GATT in it }, "the caller's string is never logged")
         scheduler.advance(WARN_EVERY_MS)
-        plant.pttDown("gatt")
+        plant.pttDown(INPUT_GATT)
         assertEquals(2, warnings("PTT input id refused"))
 
         plant.pttDown(INPUT_SCREEN)
