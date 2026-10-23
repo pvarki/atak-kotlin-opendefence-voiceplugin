@@ -57,6 +57,13 @@ private fun filter(
     }
 }
 
+/** This signal through the reference 150 Hz high-pass, from rest: what the gate hears of it. */
+internal fun DoubleArray.highPassed(): DoubleArray {
+    var i = 0
+    val g = filter({ this[i++] }, Pass.HIGH, 150.0)
+    return DoubleArray(size) { g.next() }
+}
+
 /** Paul Kellet's refined pink filter over [white]. */
 private fun pink(white: Gen): Gen {
     val b = DoubleArray(7)
