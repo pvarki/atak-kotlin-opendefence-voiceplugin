@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.vox
+
+import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import java.util.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * VOX's level gate on seeded signals (VOICE-ROADMAP M6b), so every run decides the same. The tests read decisions only,
+ * as nothing outside the gate reads a level. Noise levels are RMS after the reference high-pass; tones and DC are raw.
+ * Each signal starts on a fresh gate, whose warm-up takes its first second.
+ */
+class VoxGateTest {
+    private fun gate() = VoxGate(VOX_WARM_FRAMES)
+
+    @Test
+    fun `the high-pass keeps hum and DC out and lets speech through`() {
+        // From 3 s over -60 dBFS white noise, at raw levels: after a 2nd-order filter 50 Hz is 5.9 dB over the noise (a
+        // 1st-order one leaves 15, which opens), 100 Hz is 10.2 dB over it, and 300 Hz 12.7.
+        fun opens(over: DoubleArray) = gate().decide(Noise.WHITE.of(-60.0, 8.0, 1).mix(over, samples(3.0))).opens().size
+        assertEquals(0, opens(sine(50.0, -35.0, 4.0)), "50 Hz at +25 dB")
+        assertEquals(0, opens(sine(100.0, -42.0, 4.0)), "100 Hz at +18 dB")
+        assertEquals(1, opens(sine(300.0, -47.0, 4.0)), "300 Hz at +13 dB")
+        assertEquals(0, opens(DoubleArray(samples(5.0)) { 10_000.0 }), "a DC step of 10,000 LSB")
+    }
+
+    @Test
+    fun `12 dB and a tenth over a steady floor opens on the step's second frame, a tenth less never does`() {
+        // A 1 kHz sine has 20 periods a frame, so every frame reads the same and the floor settles on it; the step comes
+        // at frame 100, in phase.
+        fun opens(stepDb: Double) = gate().decide(sine(1000.0, -50.0, 2.0) + sine(1000.0, -50.0 + stepDb, 10.0)).opens()
+        assertEquals(listOf(101), opens(12.1))
+        assertEquals(emptyList(), opens(11.9))
+    }
+
+    @Test
+    fun `an onset is decided within 60 ms at any phase`() {
+        for (offset in 0 until FRAME_SAMPLES step 48) {
+            // Independent noise 13 dB louder takes over from -70 dBFS white noise at 3 s plus the offset.
+            val onset = samples(3.0) + offset
+            val open = gate().decide(Noise.WHITE.of(-70.0, 6.0, 2).put(Noise.WHITE.of(-57.0, 3.0, 3), onset)).opens()
+            val decided = open.firstOrNull() ?: fail("the onset $offset samples into its frame never opened")
+            val ms = ((decided + 1) * FRAME_SAMPLES - onset) * 1000.0 / SAMPLE_RATE_HZ
+            assertTrue(ms > 0 && ms <= 60, "the onset $offset samples into its frame was decided $ms ms after it")
+        }
+    }
+
+    @Test
+    fun `a click up to 10 ms never opens, 60 ms always does`() {
+        // 40 onsets 24 samples apart cover every phase against the frames, each over its own -60 dBFS white noise.
+        val noise = List(40) { Noise.WHITE.of(-60.0, 3.0, 100L + it) }
+
+        fun opens(
+            ms: Int,
+            db: Double,
+            k: Int,
+        ) = gate().decide(noise[k].mix(hannBurst(ms, -60 + db, 200L + k), samples(2.0) + 24 * k)).opens().size
+        for (ms in listOf(1, 2, 5, 10)) {
+            for (db in listOf(20.0, 30.0, 40.0, 50.0)) {
+                for (k in 0 until 40) assertEquals(0, opens(ms, db, k), "$ms ms at +$db dB, ${24 * k} samples on")
+            }
+        }
+        for (k in 0 until 40) assertEquals(1, opens(60, 20.0, k), "60 ms at +20 dB, ${24 * k} samples on")
+    }
+
+    @Test
+    fun `stationary noise never opens`() {
+        for (noise in Noise.entries) {
+            for (dbfs in listOf(-90.0, -70.0, -50.0, -35.0)) {
+                // The warm-up's second, then a minute.
+                val open = gate().decide(noise.of(dbfs, 61.0, 1_000L * noise.ordinal - dbfs.toLong())).opens()
+                assertEquals(emptyList(), open, "$noise at $dbfs dBFS")
+            }
+        }
+    }
+
+    @Test
+    fun `zeros do not drag the floor down`() {
+        // A floor dragged to the clamp by the 30 s of zeros would open on the noise's return, 22 dB over it.
+        val x = Noise.PINK.of(-50.0, 2.0, 1) + DoubleArray(samples(30.0)) + Noise.PINK.of(-50.0, 5.0, 2)
+        assertEquals(emptyList(), gate().decide(x).opens())
+        // Nor do they join two loud frames: one between them makes the gate forget the first.
+        val split =
+            Noise.PINK
+                .of(-60.0, 4.0, 22)
+                .put(Noise.PINK.of(-40.0, 0.02, 23), 100 * FRAME_SAMPLES)
+                .put(DoubleArray(FRAME_SAMPLES), 101 * FRAME_SAMPLES)
+                .put(Noise.PINK.of(-40.0, 0.02, 24), 102 * FRAME_SAMPLES)
+        assertEquals(emptyList(), gate().decide(split).opens(), "loud, all zero, loud")
+        val g = gate()
+        g.frame(ShortArray(FRAME_SAMPLES))
+        assertTrue(g.zero)
+        g.frame(ShortArray(FRAME_SAMPLES) { if (it == FRAME_SAMPLES - 1) -1 else 0 })
+        assertFalse(g.zero, "one sample of -1 is live")
+        g.frame(ShortArray(0))
+        assertTrue(g.zero, "an empty frame counts as all zero")
+    }
+
+    @Test
+    fun `the floor outruns an AGC ramp`() {
+        // Pink noise at -60 dBFS gains 40 dB from 3 s: at 6 dB/s, the cap of WebRTC's AGC2, and at 10 dB/s.
+        for (rate in listOf(6.0, 10.0)) {
+            val x = Noise.PINK.of(-60.0, 3 + 40 / rate + 8, 7).gain { t -> (rate * (t - 3)).coerceIn(0.0, 40.0) }
+            assertEquals(emptyList(), gate().decide(x).opens(), "$rate dB/s")
+        }
+    }
+
+    @Test
+    fun `the floor stops at its clamp and follows a fall in noise within a second`() {
+        // Over noise far under the clamp the floor sits on it, at -72 dBFS, and the threshold at -60: a burst 5 dB under
+        // the threshold opens nothing, one 5 dB over it opens.
+        fun clamped(db: Double) = gate().decide(Noise.WHITE.of(-95.0, 3.0, 40).mix(Noise.PINK.of(db, 0.2, 41), samples(2.0))).opens()
+        assertEquals(emptyList(), clamped(-65.0), "5 dB under the clamp's threshold")
+        assertEquals(listOf(101), clamped(-55.0), "5 dB over it")
+        // White noise falls 30 dB at 3 s, and a second later a burst 13 dB over the new noise opens.
+        val fall = Noise.WHITE.of(-30.0, 3.0, 42) + Noise.WHITE.of(-60.0, 2.0, 43)
+        assertEquals(listOf(201), gate().decide(fall.mix(Noise.WHITE.of(-47.0, 0.2, 44), 200 * FRAME_SAMPLES)).opens())
+    }
+
+    @Test
+    fun `a noise step that opens is let go`() {
+        val quiet = Noise.PINK.of(-70.0, 4.0, 3)
+        val step = quiet + Noise.PINK.of(-40.0, 30.0, 4)
+        val up30 = gate().decide(step)
+        assertEquals(1, up30.opens().size, "a +30 dB step opens once")
+        val s = (up30.closes().single() * FRAME_SAMPLES - quiet.size).toDouble() / SAMPLE_RATE_HZ
+        assertTrue(s <= 6, "and is let go $s s after the step")
+        assertEquals(emptyList(), gate().decide(quiet + Noise.PINK.of(-60.0, 30.0, 4)).opens(), "a +10 dB step")
+        // An all-zero frame in the step starts its loud run over: the floor waits for a second of loud frames from
+        // there, not from the step, before it climbs, so the step is let go later.
+        val zeroed = gate().decide(step.put(DoubleArray(FRAME_SAMPLES), 230 * FRAME_SAMPLES)).closes().single()
+        assertTrue(zeroed > up30.closes().single(), "with an all-zero frame at 230, let go after frame $zeroed")
+    }
+
+    @Test
+    fun `no decision in the warm-up, and a cold start opens nothing`() {
+        // More all-zero frames than a warm-up, which earn it no credit: it still covers (a)'s burst and (b)'s rise.
+        val dead = DoubleArray((VOX_WARM_FRAMES + 10) * FRAME_SAMPLES)
+        // (a) A burst 20 dB over the noise in live frames 10 to 29.
+        val a = Noise.PINK.of(-50.0, 4.0, 1).put(Noise.PINK.of(-30.0, 0.4, 2), 10 * FRAME_SAMPLES)
+        assertEquals(emptyList(), gate().decide(dead + a).opens(), "a burst in the warm-up")
+        // (b) A cold chipset's hiss, rising from -90 to -20 dBFS over 300 ms and settling at -30.
+        val b =
+            Noise.BAND.of(-30.0, 6.0, 4).gain { t ->
+                when {
+                    t < 0.3 -> -60 + 70 * t / 0.3
+                    t < 0.5 -> 10.0
+                    else -> 0.0
+                }
+            }
+        assertEquals(emptyList(), gate().decide(dead + b).opens(), "a cold start's hiss")
+
+        // The warm-up is exactly its live frames: a burst from the last of them opens nothing, as the floor takes it
+        // in, and one from the frame after opens on its second frame.
+        fun from(frame: Int) =
+            gate().decide(Noise.PINK.of(-60.0, 4.0, 20).put(Noise.PINK.of(-40.0, 0.1, 21), frame * FRAME_SAMPLES)).opens()
+        assertEquals(emptyList(), from(VOX_WARM_FRAMES - 1), "a burst from the warm-up's last frame")
+        assertEquals(listOf(VOX_WARM_FRAMES + 1), from(VOX_WARM_FRAMES), "a burst from the first frame after it")
+        // (c) Talk at -26 dBFS over -60 dBFS noise through the first second and a half, then a burst from frame 150.
+        var c = Noise.PINK.of(-60.0, 8.0, 5)
+        for (n in 0 until 6) c = c.mix(Noise.PINK.of(-26.0, 0.15, 10L + n), samples(0.05 + 0.25 * n))
+        assertEquals(listOf(151), gate().decide(c.mix(Noise.PINK.of(-26.0, 0.3, 30), 150 * FRAME_SAMPLES)).opens())
+        // (d) A reset closes an open gate and starts the warm-up over: a burst in it opens nothing, a later one opens.
+        val g = gate()
+        g.decide(Noise.PINK.of(-60.0, 2.0, 6) + Noise.PINK.of(-40.0, 0.1, 7))
+        assertTrue(g.open)
+        g.reset()
+        assertFalse(g.open)
+        val again = g.decide(Noise.PINK.of(-40.0, 0.4, 8) + Noise.PINK.of(-60.0, 1.6, 9) + Noise.PINK.of(-40.0, 0.1, 10))
+        assertEquals(listOf(101), again.opens(), "the warm-up's live frames 0 to 19 are loud, frame 100 starts a burst")
+    }
+
+    @Test
+    fun `the hold is 800 ms, restarted by a loud frame`() {
+        // A burst 20 dB over -60 dBFS pink noise in frames 150 to 179.
+        val one = Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES)
+        val open = gate().decide(one)
+        assertEquals(listOf(151), open.opens())
+        assertEquals(listOf(179 + 40 + 1), open.closes(), "open for exactly 40 frames after the last loud one")
+        // A one-frame burst at frame 210, inside the hold, restarts it.
+        val two = gate().decide(one.put(Noise.PINK.of(-40.0, 0.02, 3), 210 * FRAME_SAMPLES))
+        assertEquals(listOf(151), two.opens())
+        assertEquals(listOf(210 + 40 + 1), two.closes())
+    }
+
+    /**
+     * Ten frames of ±1 LSB dither let the floor fall 10 dB, short of the 12 that open when pink noise returns. A
+     * drone's or a whine's frames spread wider: there 8 frames open now and then (FLOOR_DOWN_DB), so 6 are tested.
+     */
+    @Test
+    fun `a near-silent dropout of 10 frames opens nothing, 6 in a drone or a whine`() {
+        for ((noise, n) in listOf(Noise.PINK to 10, Noise.DRONE to 6, Noise.NARROW to 6)) {
+            val r = Random(10)
+            val dither = DoubleArray(n * FRAME_SAMPLES) { r.nextInt(3) - 1.0 }
+            val x = noise.of(-40.0, 5.0, 1) + dither + noise.of(-40.0, 5.0, 2)
+            assertEquals(emptyList(), gate().decide(x).opens(), "$n frames in $noise noise")
+        }
+    }
+}

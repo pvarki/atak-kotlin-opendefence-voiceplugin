@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+package fi.opendefence.atak.voice.audio.vox
+
+import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * The high-pass's corner (VOICE-ROADMAP §1.3): hum, handling rumble and DC stay out of the level, and speech's formants
+ * lose nothing. The response is -47 dB at 10 Hz, -19.1 at 50 (mains), -7.8 at 100, -3.0 at 150, -0.26 at 300, and 0
+ * from 1 kHz.
+ */
+private const val HPF_HZ = 150.0
+
+/**
+ * A frame this far over the floor is loud (VOICE-ROADMAP §1.3). Stationary noise's 99.9th-percentile frame lies up to
+ * 5.1 dB over its mean (an 80 Hz-wide whine; white noise 0.6), and the floor settles 0 to 1.9 dB under the mean, which
+ * leaves about 5 dB of margin.
+ */
+private const val OPEN_DB = 12.0
+
+/**
+ * The floor's lower clamp, so the threshold never drops under -60 dBFS. Under the call mode's noise suppression the
+ * floor sits near -110 dBFS (D51), where 12 dB more opens on any faint sound. -60 dBFS is 16 dB from each of transmit's
+ * tuned levels (PRIME_RMS_FLOOR, -76 dBFS; PRIME_RMS_FLOOR_COLD, -44) and 34 dB under -26 dBFS speech. The floor is
+ * clamped, not the threshold, so a quiet room re-adapts from -72 dBFS, not from -110.
+ */
+private const val FLOOR_MIN_DBFS = -72.0
+
+/**
+ * The floor's fall a frame, 50 dB/s: it follows a real fall in noise within a second. A near-silent dropout pulls it
+ * down as fast, so the noise's return can open the gate once, the more readily the narrower the noise: in 300 trials
+ * each, 10 frames (200 ms) never opened in white or pink noise, but opened 6 % of the time in brown noise and 30 to
+ * 40 % in a drone or a whine. There 8 frames opened 1 to 3 %, and 6 frames opened the whine once in 2,000 trials.
+ */
+private const val FLOOR_DOWN_DB = 1.0
+
+/**
+ * The floor's rise a frame, 10 dB/s: it outruns an AGC that raises its gain in silence. WebRTC's AGC2 caps its gain
+ * changes at 6 dB/s (max_gain_change_db_per_second, api/audio/audio_processing.h), and ramps of up to 12 dB/s opened
+ * nothing.
+ */
+private const val FLOOR_UP_DB = 0.2
+
+/**
+ * Loud frames in a row (1 s) that leave the floor alone. Speech dips under the threshold within a second and a noise
+ * step does not, so the floor climbs under the step, and a step that opened the gate is let go in 2.3 to 7.9 s.
+ */
+private const val SUSTAIN_FRAMES = 50
+
+/** The gate stays open this long after the last loud frame, 800 ms (D3). */
+private const val HOLD_FRAMES = 40
+
+/** A level of 0 dBFS: a full-scale square wave's, whose mean square is 32768². */
+private val FULL_SCALE_DB = 20 * log10(32768.0)
+
+// RBJ's 2nd-order Butterworth high-pass (Q = 1/√2) at HPF_HZ, computed once and normalised by a0 = 1 + alpha; b2 is b0.
+// Its pole radius is 0.98621, a 1.5 ms time constant, so a reset disturbs at most one frame, inside the warm-up.
+private val W = 2 * PI * HPF_HZ / SAMPLE_RATE_HZ
+private val ALPHA = sin(W) / sqrt(2.0)
+private val B0 = (1 + cos(W)) / 2 / (1 + ALPHA)
+private val B1 = -(1 + cos(W)) / (1 + ALPHA)
+private val A1 = -2 * cos(W) / (1 + ALPHA)
+private val A2 = (1 - ALPHA) / (1 + ALPHA)
+
+/** The level of [energy] summed over [samples] high-passed samples, in dBFS: -∞ for none, which no threshold reaches. */
+private fun dbfs(
+    energy: Double,
+    samples: Int,
+): Double = 10 * log10(energy / samples) - FULL_SCALE_DB
+
+/**
+ * VOX's level gate (VOICE-ROADMAP §1.3, M6b), fed the armed record's frames one at a time ([frame]). A frame's level is
+ * taken after a [HPF_HZ] high-pass, and the floor follows the noise under it. Two frames in a row [OPEN_DB] over the
+ * floor open the gate, the second one's last 10 ms as well, which keeps clicks out; it then stays open for [HOLD_FRAMES]
+ * frames after the last loud one. An all-zero frame (a silenced, dead or not yet live input) restarts the filter and
+ * only counts the hold down: neither the floor nor the warm-up hears it.
+ *
+ * For its first [warmFrames] live frames after construction and each [reset] the gate decides nothing, and the floor
+ * takes any rise at once while falling [FLOOR_DOWN_DB] a frame. This fails closed: a cold chipset's hiss, a settling AGC
+ * or speech in the warm-up leaves the floor at or above the input, which costs a missed onset, never an open.
+ *
+ * It keeps two filter values and the floor, never a sample, and takes no lock and allocates nothing per frame. Each
+ * run's capture thread uses it in turn, and only the time between runs keeps a stopped run's last read from
+ * overlapping the next run's first frames: a read stalled longer can leave the gate in any state, open included. No
+ * level may be logged, and nothing outside it can read one (P18).
+ */
+internal class VoxGate(
+    private val warmFrames: Int,
+) {
+    private var s1 = 0.0 // the high-pass's state, in transposed direct form II
+    private var s2 = 0.0
+    private var floor = FLOOR_MIN_DBFS
+    private var live = 0 // warm-up frames so far
+    private var prevLoud = false
+    private var loudRun = 0 // loud frames in a row
+    private var hold = 0 // frames the gate stays open after this one, while nothing is loud
+
+    /** Whether the gate is open after the last frame. */
+    var open = false
+        private set
+
+    /** Whether the last frame was all zero (M6a's counter). */
+    var zero = false
+        private set
+
+    /** Whether the gate is open after [pcm]: one pass over it, then the decision and the floor's update. */
+    fun frame(pcm: ShortArray): Boolean {
+        val half = pcm.size / 2
+        var any = 0
+        var e1 = 0.0 // the first half's energy
+        var e2 = 0.0 // the last half's
+        var z1 = s1
+        var z2 = s2
+        for (i in pcm.indices) {
+            val s = pcm[i].toInt()
+            any = any or s
+            val x = s.toDouble()
+            val y = B0 * x + z1
+            z1 = B1 * x - A1 * y + z2
+            z2 = B0 * x - A2 * y
+            if (i < half) e1 += y * y else e2 += y * y
+        }
+        zero = any == 0
+        if (zero) {
+            s1 = 0.0
+            s2 = 0.0
+            prevLoud = false
+            loudRun = 0
+            countDown()
+            return open
+        }
+        s1 = z1
+        s2 = z2
+        val level = dbfs(e1 + e2, pcm.size)
+        if (live < warmFrames) {
+            live++
+            floor = maxOf(level, floor - FLOOR_DOWN_DB, FLOOR_MIN_DBFS)
+            return false
+        }
+        val threshold = floor + OPEN_DB
+        val loud = level >= threshold
+        if (open) {
+            if (loud) hold = HOLD_FRAMES else countDown()
+        } else if (prevLoud && loud && dbfs(e2, pcm.size - half) >= threshold) {
+            open = true
+            hold = HOLD_FRAMES
+        }
+        prevLoud = loud
+        loudRun = if (loud) loudRun + 1 else 0
+        // Falls with the level; rises when quiet, or a second into a loud run; else holds, as speech dips within a second.
+        floor =
+            when {
+                level < floor -> max(level, floor - FLOOR_DOWN_DB)
+                !loud || loudRun >= SUSTAIN_FRAMES -> min(level, floor + FLOOR_UP_DB)
+                else -> floor
+            }.coerceAtLeast(FLOOR_MIN_DBFS)
+        return open
+    }
+
+    /** A new input: the filter, the floor and the warm-up start over, and an open gate closes. */
+    fun reset() {
+        s1 = 0.0
+        s2 = 0.0
+        floor = FLOOR_MIN_DBFS
+        live = 0
+        prevLoud = false
+        loudRun = 0
+        open = false
+    }
+
+    /** One frame with nothing loud: the gate stays open for exactly the hold, and closes on the frame after it. */
+    private fun countDown() {
+        if (!open) return
+        if (hold == 0) open = false else hold--
+    }
+}

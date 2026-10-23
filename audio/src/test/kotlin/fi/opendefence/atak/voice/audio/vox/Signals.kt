@@ -199,3 +199,12 @@ internal fun frames(x: DoubleArray): List<ShortArray> =
     List(x.size / FRAME_SAMPLES) { f ->
         ShortArray(FRAME_SAMPLES) { x[f * FRAME_SAMPLES + it].coerceIn(-32768.0, 32767.0).roundToInt().toShort() }
     }
+
+/** The gate's answer after each frame of [x]. */
+internal fun VoxGate.decide(x: DoubleArray): BooleanArray = frames(x).map { frame(it) }.toBooleanArray()
+
+/** The frames after which the gate opened, from closed before the first one. */
+internal fun BooleanArray.opens(): List<Int> = indices.filter { this[it] && (it == 0 || !this[it - 1]) }
+
+/** The frames after which the gate closed. */
+internal fun BooleanArray.closes(): List<Int> = indices.filter { it > 0 && !this[it] && this[it - 1] }
