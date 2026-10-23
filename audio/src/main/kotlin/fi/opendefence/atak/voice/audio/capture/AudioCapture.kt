@@ -54,15 +54,16 @@ internal const val IDLE_TAG = -1
 /**
  * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on
  * the capture thread; [burst] and [running] are written by the audio thread, [running] also by [fault], and
- * [reportSilenced] is called on the main thread. Frames under [IDLE_TAG] go to [onIdleFrame] alone, and only while no
- * [hold] is in force. Hold generations come from [generations], which the capture's loops share, so a route report of
- * an earlier loop never carries a later loop's generation.
+ * [reportSilenced] is called on the main thread. Frames under [IDLE_TAG] go to [onIdleFrame] alone, only while no
+ * [hold] is in force, and with the generation of the hold they were released under: each new one is a new input to the
+ * detector. Hold generations come from [generations], which the capture's loops share, so neither a route report nor
+ * an idle frame of an earlier loop ever carries a later loop's generation.
  */
 internal class CaptureLoop(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
     private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
-    private val onIdleFrame: (pcm: ShortArray) -> Unit = {},
+    private val onIdleFrame: (pcm: ShortArray, hold: Int) -> Unit = { _, _ -> },
     private val generations: AtomicInteger = AtomicInteger(),
 ) {
     @Volatile var burst = 0
@@ -99,12 +100,18 @@ internal class CaptureLoop(
         private set
 
     private val holdLock = Any() // never the start's lock: the main thread takes this one
-    private var holdGeneration = 0 // guarded by holdLock
+
+    /**
+     * Written under [holdLock], after [held]; [pump] reads it without the lock, before [held]. So an idle frame never
+     * carries a hold still in force, and one read after a hold's release carries that hold; only a hold taken and
+     * released between the two reads reaches the next frame instead, which delays the detector's reset by one frame.
+     */
+    @Volatile private var holdGeneration = 0
 
     /** Any thread: withholds idle frames until [releaseHold] with the generation returned, or a later one. */
     fun hold(): Int =
         synchronized(holdLock) {
-            held = true
+            held = true // ahead of the generation (see holdGeneration)
             holdGeneration = generations.incrementAndGet()
             holdGeneration
         }
@@ -151,10 +158,10 @@ internal class CaptureLoop(
     }
 
     /**
-     * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for. A failed read, or a
-     * requested restart, calls [reopen] in place, at most [MAX_INPLACE_RESTARTS] times without [HEALTHY_FRAMES]
-     * frames in between; [reopen] reports its own failure, and the loop reports its own through [fault]. Returns
-     * true when the loop gave up on its own, with [running] cleared.
+     * Reads [FRAME_SAMPLES] frames until stopped, each tagged with the burst it was read for, and an idle one with the
+     * hold it was released under. A failed read, or a requested restart, calls [reopen] in place, at most
+     * [MAX_INPLACE_RESTARTS] times without [HEALTHY_FRAMES] frames in between; [reopen] reports its own failure, and
+     * the loop reports its own through [fault]. Returns true when the loop gave up on its own, with [running] cleared.
      */
     fun pump(
         read: (ShortArray) -> Int,
@@ -179,9 +186,10 @@ internal class CaptureLoop(
                 if (++healthy == HEALTHY_FRAMES) restarts = 0
                 val b = burst
                 if (silenced) continue // a silenced record reads zeros, which nothing gets
+                val generation = holdGeneration // before held (see holdGeneration)
                 when {
                     b != IDLE_TAG -> onFrame(b, frame)
-                    !held -> onIdleFrame(frame)
+                    !held -> onIdleFrame(frame, generation)
                 }
                 continue
             }
@@ -218,7 +226,7 @@ internal class AudioCapture(
     private val onFrame: (burst: Int, pcm: ShortArray) -> Unit,
     private val onFault: (Int) -> Unit,
     private val onSilenced: (burst: Int, silenced: Boolean) -> Unit,
-    private val onIdleFrame: (pcm: ShortArray) -> Unit = {},
+    private val onIdleFrame: (pcm: ShortArray, hold: Int) -> Unit = { _, _ -> },
     private val onRoute: (input: Port?, hold: Int) -> Unit = { _, _ -> },
 ) {
     private val main = Handler(Looper.getMainLooper())

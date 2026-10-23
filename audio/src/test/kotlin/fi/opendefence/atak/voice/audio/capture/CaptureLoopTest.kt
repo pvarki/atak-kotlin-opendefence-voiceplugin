@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The capture read loop without AudioRecord: frames, burst tags, in-place restarts, faults and silencing. */
+/** The capture read loop without AudioRecord: frames, burst and hold tags, in-place restarts, faults and silencing. */
 class CaptureLoopTest {
     private val frames = mutableListOf<Pair<Int, ShortArray>>()
     private val faults = mutableListOf<Int>()
@@ -174,8 +174,8 @@ class CaptureLoopTest {
 
     @Test
     fun `idle frames go to the detector alone, once the route is checked, and burst frames never do`() {
-        val idle = mutableListOf<ShortArray>()
-        val vox = CaptureLoop({ b, pcm -> frames += b to pcm }, { faults += it }, { b, x -> silencing += b to x }, { idle += it })
+        val idle = mutableListOf<Int>() // the hold each idle frame carries
+        val vox = CaptureLoop({ b, pcm -> frames += b to pcm }, { faults += it }, { b, x -> silencing += b to x }, { _, h -> idle += h })
         vox.running.set(true)
         vox.burst = IDLE_TAG
         val armed = vox.hold()
@@ -192,21 +192,47 @@ class CaptureLoopTest {
             },
             reopen = { error("no restart expected") },
         )
-        assertEquals(2, idle.size, "reads 2 and 3 only: none while a hold is in force")
+        assertEquals(listOf(armed, armed), idle, "reads 2 and 3 only, with the hold they were released under: none while one is in force")
         assertEquals(listOf(9, 9), frames.map { it.first }, "the burst's frames, held or not")
+    }
+
+    @Test
+    fun `an idle frame carries the hold it was released under, even when a hold and its release fall inside one read`() {
+        val holds = mutableListOf<Int>()
+        val vox = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, h -> holds += h })
+        vox.running.set(true)
+        vox.burst = IDLE_TAG
+        val g1 = vox.hold()
+        var g2 = 0
+        var reads = 0
+        vox.pump(
+            read = {
+                reads++
+                if (reads == 1) vox.releaseHold(g1) // the owner checked the armed record's input
+                if (reads == 3) {
+                    g2 = vox.hold() // a route change, and the owner's check of the new input, inside one read
+                    vox.releaseHold(g2)
+                }
+                if (reads == 5) vox.running.set(false)
+                FRAME_SAMPLES
+            },
+            reopen = { error("no restart expected") },
+        )
+        assertTrue(g2 > g1)
+        assertEquals(listOf(g1, g1, g2, g2), holds, "the frame read after the new hold's release carries it")
     }
 
     @Test
     fun `an older hold's release leaves a newer hold in force, and a later loop never repeats a generation`() {
         val generations = AtomicInteger()
-        val first = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, {}, generations)
+        val first = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, _ -> }, generations)
         val older = first.hold()
         val newer = first.hold() // the route changed again before the owner's check
         first.releaseHold(older)
         assertTrue(first.held)
         first.releaseHold(newer)
         assertFalse(first.held)
-        val next = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, {}, generations) // the capture's next run
+        val next = CaptureLoop({ _, _ -> }, {}, { _, _ -> }, { _, _ -> }, generations) // the capture's next run
         assertTrue(next.hold() > newer, "an earlier run's report never passes for this run's")
     }
 

@@ -240,7 +240,7 @@ class VoiceService : Service() {
                         tx.onCaptureSilenced(burst, silenced)
                     }
                 },
-                onIdleFrame = detector::onFrame,
+                onIdleFrame = { pcm, _ -> detector.onFrame(pcm) },
                 onRoute = { input, hold -> onAudio { vox.onRoute(input, hold) } },
             )
         track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })
