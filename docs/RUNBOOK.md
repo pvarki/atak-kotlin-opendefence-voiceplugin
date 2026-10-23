@@ -11,6 +11,8 @@ the tag; a second baseline is a second release from its own tag.
   the release build type: it fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse
   it.
 - The owner runs the device steps of the slices that changed (plan §7), and records the result in the support table.
+- VOX arms on Bluetooth in every build (D4, 2026-10-23), so no release ships before VOICE-ROADMAP M6a's car-kit and
+  speakerphone check has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes first.
 
 ## Build the TPP zip
 
