@@ -258,7 +258,8 @@ class VoiceService : Service() {
                     }
                 },
                 detect = detector::onFrame,
-                onVoxClose = {}, // no VOX burst begins: onVoxOpen is not passed
+                onVoxOpen = { burst -> onAudio { vox.onOpen(burst) } },
+                onVoxClose = { burst -> onAudio { vox.onClose(burst) } },
                 onRoute = { input, hold -> onAudio { vox.onRoute(input, hold) } },
             )
         track = PcmTrack(captureSession = { capture.sessionId }, preferred = { router.preferredDevice() })

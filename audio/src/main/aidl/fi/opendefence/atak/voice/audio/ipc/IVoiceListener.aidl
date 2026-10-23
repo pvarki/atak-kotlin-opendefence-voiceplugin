@@ -19,8 +19,7 @@ oneway interface IVoiceListener {
     const int FAULT_NOT_FOREGROUND = 4;
     // Android refused the arm's microphone foreground service; the plugin binds anew for a service it can arm.
     const int FAULT_ARM_REFUSED = 5;
-    // VOX's states (D5), at each change and at each attach. Nothing reports OPEN, PAUSED_CAP or PAUSED_DUTY yet:
-    // VOX sends nothing.
+    // VOX's states (D5), at each change and at each attach.
     const int VOX_OFF = 0;
     const int VOX_NO_HEADSET = 1;
     const int VOX_ARMED = 2;

@@ -97,7 +97,7 @@
     <string name="ptt_tones">PTT tones</string>
     <string name="ptt_tones_hint">Permit, deny and time-limit tones on every press. Off by default: then talk once the PTT shows TRANSMITTING.</string>
     <string name="vox">Voice activation (VOX)</string>
-    <string name="vox_hint">VOX listens on a supported headset with a microphone: wired, USB-C or Bluetooth, connected while the phone is unlocked. It sends nothing yet. While it is on, the microphone stays open and uses more battery. With Bluetooth, the phone stays in call mode: alarms and notifications sound only in the headset.</string>
+    <string name="vox_hint">VOX sends any sound loud enough at your headset\'s microphone, without a press, under your name, even with the phone locked. Use a wired, USB-C or Bluetooth headset with a microphone, connected while the phone is unlocked; USB-C works only while unlocked. Wired and USB-C headsets miss incoming voice while VOX sends. With Bluetooth, alarms and notifications sound only in the headset. Uses more battery. A pause lasts until your next press.</string>
     <!-- VOX on Main. -->
     <string name="vox_no_headset">Voice activation waits for a supported headset</string>
     <string name="vox_armed">Voice activation on</string>
