@@ -110,6 +110,7 @@ internal class VoxRig(
             tagged = { carries },
             routed = { recordInput },
             busy = { busy },
+            now = { scheduler.now },
             bluetooth = bluetooth,
         )
 

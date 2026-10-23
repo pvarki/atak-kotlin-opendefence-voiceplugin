@@ -384,7 +384,12 @@ class VoiceService : Service() {
                 // which half-duplex would mute for VOX's whole burst.
                 busy = { voxBusy.busy() || playback.waiting > 0 || playback.queued() > 0 || playback.talking() },
             )
-        dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+        // The cap: VOX's own burst pauses VOX first, its mark written before its record closes; the abort then ends it.
+        dispatcher =
+            PttDispatcher(audio, tx::start, tx::stop, tx::warn) {
+                vox.capped()
+                tx.abort(withTone = true)
+            }
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
         val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
         scanner = BlePttScanner(this, DEVICES, audio, { name, address -> plant.pttFound(name, address) }, bluetoothOff)
