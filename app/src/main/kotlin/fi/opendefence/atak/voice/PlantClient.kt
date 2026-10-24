@@ -354,7 +354,7 @@ internal class PlantClient(
             }
 
         override fun onVox(state: Int) =
-            event { if (state in IVoiceListener.VOX_OFF..IVoiceListener.VOX_HELD_BACK) this@PlantClient.onVox(state) }
+            event { if (state in IVoiceListener.VOX_OFF..IVoiceListener.VOX_PAUSED_USER) this@PlantClient.onVox(state) }
 
         // Only the binder that wraps this listener crosses the process boundary.
         override fun asBinder(): IBinder? = null

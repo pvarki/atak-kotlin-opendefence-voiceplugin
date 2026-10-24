@@ -167,12 +167,12 @@ class PlantClientTest {
         client.bind()
         val l = client.connect(FakePlant())
         l.onVox(IVoiceListener.VOX_ARMED)
-        l.onVox(IVoiceListener.VOX_HELD_BACK)
-        l.onVox(IVoiceListener.VOX_HELD_BACK + 1)
+        l.onVox(IVoiceListener.VOX_PAUSED_USER)
+        l.onVox(IVoiceListener.VOX_PAUSED_USER + 1)
         l.onVox(-1)
         assertEquals(emptyList(), events, "on main only")
         runMain()
-        assertEquals(listOf("vox 2", "vox 9"), events)
+        assertEquals(listOf("vox 2", "vox 8"), events)
     }
 
     @Test
