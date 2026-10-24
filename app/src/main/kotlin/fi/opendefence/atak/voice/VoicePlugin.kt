@@ -76,7 +76,8 @@ internal fun timePress(
  * newest value, and the last value goes again after every (re)attach (plan §11.3). Every state also feeds the
  * auto-follow ([ListenFollower], plan §5.4), with the team and role read from ATAK's preferences on start and on
  * every change, and posted to `odvoice-core`, which alone uses them. The pane's listen toggles go there too, and
- * live in memory until the plugin stops.
+ * live in memory until the plugin stops. A net the client reports lost (`VoiceState.lostNet`: the server took the
+ * session out of it, or it went away) leaves [VoicePrefs] on `odvoice-core`, so no later client joins it unasked (P26).
  *
  * The PTT device picker: a scan asks the service to look for BLE PTT devices, after asking for the APK's Bluetooth
  * permissions if it lacks one; the user's choice goes to the service ([PlantClient.selectPtt]) and into
@@ -746,6 +747,7 @@ class VoicePlugin(
         created.onState = { state ->
             guarded("voice state") {
                 canTalk.mirror(state.canSpeak)
+                guarded("lost net") { state.lostNet?.let { prefs?.forgetNet(it) } }
                 guarded("follow") { f.state(created, state) } // listens go through the client's own queue
                 val asked = f.wanted
                 main.post(

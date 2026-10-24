@@ -186,20 +186,24 @@ private val VOX_LINES =
         IVoiceListener.VOX_NOT_ARMED to VoxLine.NOT_ARMED,
     )
 
-/** A join the user asked for and is not in yet (plan §11.6). */
-internal enum class Join { JOINING, NO_ACCESS }
+/** A join the user asked for and is not in yet, or the user's net the server took away (plan §11.6). */
+internal enum class Join { JOINING, NO_ACCESS, LOST }
 
 /**
- * The join to [wanted], the net the user last joined: none without a request or a link, or once in that net.
- * JOINING while the net's permission answer is not in yet, as after every (re)connect, or while Enter allows it and
- * the move is on its way; NO_ACCESS when the net is not listed (gone, or a Units net closed to the user) or its
- * answer refuses Enter, which also covers a join the core blocks after a refusal.
+ * The join to [wanted], the net the user last joined: none without a link. LOST while the client reports the user's
+ * net lost ([VoiceState.lostNet]: the server took the session out of it, or it went away), until the user joins a net;
+ * else none without a request, or once in that net. JOINING while the net's permission answer is not in yet, as after
+ * every (re)connect, or while Enter allows it and the move is on its way; NO_ACCESS when the net is not listed (gone,
+ * or a Units net closed to the user) or its answer refuses Enter, which also covers a join the core blocks after a
+ * refusal.
  */
 internal fun joinOf(
     voice: VoiceState?,
     wanted: String?,
 ): Join? {
-    if (wanted == null || voice?.link != Link.SYNCED || wanted == voice.currentPath) return null
+    if (voice?.link != Link.SYNCED) return null
+    if (voice.lostNet != null) return Join.LOST
+    if (wanted == null || wanted == voice.currentPath) return null
     val net = voice.nets.firstOrNull { it.path == wanted } ?: return Join.NO_ACCESS
     return if (net.enter || !net.answered) Join.JOINING else Join.NO_ACCESS
 }

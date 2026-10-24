@@ -26,6 +26,15 @@ class VoicePrefsTest {
     }
 
     @Test
+    fun `a lost net is forgotten only while it is still the stored one`() {
+        prefs.netPath = "Teams/Red"
+        prefs.forgetNet("Missions/Red")
+        assertEquals("Teams/Red", prefs.netPath, "the user chose another since")
+        prefs.forgetNet("Teams/Red")
+        assertNull(VoicePrefs(sp).netPath)
+    }
+
+    @Test
     fun `the tones are off until turned on`() {
         assertFalse(prefs.tones)
         prefs.tones = true

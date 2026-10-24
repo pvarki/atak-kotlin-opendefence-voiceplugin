@@ -71,6 +71,7 @@
     <string name="net_listen_desc">Listen to %1$s</string>
     <string name="net_listening">%1$s · listening</string>
     <string name="net_no_access">No access to %1$s</string>
+    <string name="net_lost">No longer in %1$s</string>
     <!-- Members. -->
     <string name="members_none">Nobody in this net</string>
     <!-- The PTT device picker (plan §7 S11 commit 3). -->

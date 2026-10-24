@@ -28,12 +28,12 @@ import fi.opendefence.atak.voice.core.identity.Username
  * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
  * - Main: the connection line and its status dot ([dotOf]); the PTT card: the net the session is in (a tap opens
- *   Nets), one line for a join refused or on its way ([joinOf]) or else who talks in that net ([talkersOf]), the
- *   member count (a tap opens Members) and the PTT, whose face says whether a press can go out and what the burst is
- *   doing ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is denied); below the card, in
- *   the page's only scroll, the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION, VOX's line
- *   ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing above the PTT changes height, so
- *   the PTT never moves.
+ *   Nets), one line for the user's net lost, or a join refused or on its way ([joinOf]), or else who talks in that
+ *   net ([talkersOf]), the member count (a tap opens Members) and the PTT, whose face says whether a press can go
+ *   out and what the burst is doing ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is
+ *   denied); below the card, in the page's only scroll, the service's faults, with "Allow microphone" on
+ *   FAULT_MIC_PERMISSION, VOX's line ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing
+ *   above the PTT changes height, so the PTT never moves.
  * - Nets: a heading per container, then each net with a join where Enter allows it, the net the server put the
  *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. [listen] reports
  *   a toggle; root A keeps the toggles in memory.
@@ -49,8 +49,9 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([voiceSwitch]), which XVoice's Server tab had as Connect and Disconnect, and "Enable power-saving mode"
  *   ([powerSaving]).
  *
- * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
- * on Main every time ([home]).
+ * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>", and the user's
+ * net the server took the session out of, or that went away, as "No longer in <path>" until the user joins a net.
+ * The pane opens on Main every time ([home]).
  *
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
@@ -307,7 +308,7 @@ internal class VoicePane(
         netName.setText(net)
         netHeader.contentDescription = context.getString(R.string.net_pick_desc, net)
         val talk = talkersOf(voice)
-        renderCardLine(joinOf(voice, wanted), wanted, talk.here)
+        renderCardLine(joinOf(voice, wanted), voice?.lostNet ?: wanted, talk.here)
         val inNet = membersOf(voice)
         members.setText(context.getString(R.string.members_count, inNet.size))
         members.contentDescription = context.getString(R.string.members_desc, inNet.size)
@@ -383,16 +384,18 @@ internal class VoicePane(
     /** Back to Main, which ends a press: the pane opens there every time, as XVoice's does. */
     fun home() = show(Page.MAIN)
 
-    // The card's one line: a join that is refused or on its way, else who talks in the joined net, else nothing.
+    // The card's one line: the user's net lost, or a join refused or on its way, each naming [net]; else who talks in
+    // the session's net, else nothing.
     private fun renderCardLine(
         join: Join?,
-        wanted: String?,
+        net: String?,
         here: List<String>,
     ) {
         val (text, color) =
             when {
-                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, wanted) to R.color.od_err
-                join == Join.JOINING -> context.getString(R.string.net_joining, wanted) to R.color.od_text_dim
+                join == Join.LOST -> context.getString(R.string.net_lost, net) to R.color.od_err
+                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, net) to R.color.od_err
+                join == Join.JOINING -> context.getString(R.string.net_joining, net) to R.color.od_text_dim
                 here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.od_accent
                 else -> "" to R.color.od_text_dim
             }

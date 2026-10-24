@@ -59,9 +59,17 @@ class PaneStateTest {
     }
 
     @Test
-    fun `moved up out of a net that is gone, the card line names it and the PTT asks for a join`() {
-        val moved = VoiceState(link = Link.SYNCED, currentPath = "Units/A", nets = listOf(Net("Units/A", enter = true, listen = true)))
-        assertEquals(Join.NO_ACCESS, joinOf(moved, "Units/A/Red"))
+    fun `moved up out of a net that is gone, the card line names it until the user joins again, and the PTT asks for a join`() {
+        val moved =
+            VoiceState(
+                link = Link.SYNCED,
+                currentPath = "Units/A",
+                nets = listOf(Net("Units/A", enter = true, listen = true)),
+                lostNet = "Units/A/Red",
+            )
+        assertEquals(Join.LOST, joinOf(moved, null), "root A forgot the stored net")
+        assertEquals(Join.LOST, joinOf(moved, "Units/A/Red"))
+        assertEquals(null, joinOf(moved.copy(link = Link.CONNECTING), null), "no link, no join state")
         assertEquals(PttFace.JOIN_NET, restingFaceOf(PlantLink.ATTACHED, moved, 0))
     }
 
