@@ -100,7 +100,6 @@ internal class PlaybackRig(
             idle = { n -> clock.execute { sink.onIdle(n) } },
             ended = { n -> clock.execute { sink.onEnded(n) } },
             failed = { n -> clock.execute { sink.onWriteFailed(n) } },
-            audible = { _, _ -> },
         )
 
     init {

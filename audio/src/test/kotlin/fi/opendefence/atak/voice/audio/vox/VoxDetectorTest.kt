@@ -5,7 +5,6 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
-import fi.opendefence.atak.voice.audio.timings
 import org.junit.Rule
 import org.junit.rules.TestRule
 import kotlin.test.Test
@@ -27,7 +26,7 @@ class VoxDetectorTest {
     @Test
     fun `every line is numbers only, and an armed run's summary comes once`() {
         var t = 0L
-        val detector = VoxDetector(now = { t }, whose = { 0 })
+        val detector = VoxDetector(now = { t })
         detector.summary() // no run yet: no line
         Timing.on = true
         t = 1_000L
@@ -38,26 +37,22 @@ class VoxDetectorTest {
         detector.summary()
         // The gate warms on -60 dBFS pink noise, a burst 20 dB over it in frames 150 to 179 opens it after frame 151,
         // and it closes after frame 193, 42 frames on.
-        val burst = VoxDetector(now = { t }, whose = { 0 })
+        val burst = VoxDetector(now = { t })
         for (frame in frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES))) {
             t += 20_000_000L
             burst.onFrame(frame, 1)
         }
         burst.summary()
         burst.summary()
-        val sent =
-            "0 opens on air for 0 s, 0 frames sent while ours played, 0 while other apps' played, " +
-                "0 incoming voice samples drained unheard"
+        val sent = "0 opens on air for 0 s, 0 incoming voice samples drained unheard, 0 refused locked on USB"
         assertEquals(
             listOf(
-                "VOX armed run: 2 frames, 1 all zero, $sent, 0 onsets suppressed, 0 refused locked on USB",
+                "VOX armed run: 2 frames, 1 all zero, $sent",
                 "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
-                "TIMING vox.busy frames=0",
                 "VOX gate opened: level -39.9 dBFS, threshold -48.0 dBFS",
                 "VOX gate closed after 0.8 s",
-                "VOX armed run: 500 frames, 0 all zero, $sent, 0 onsets suppressed, 0 refused locked on USB",
+                "VOX armed run: 500 frames, 0 all zero, $sent",
                 "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=42",
-                "TIMING vox.busy frames=0",
             ),
             Log.lines.filter { "VOX levels" !in it }.map { it.substringAfter(": ").substringBefore(" t=") },
         )
@@ -65,12 +60,11 @@ class VoxDetectorTest {
         val release =
             Regex(
                 """^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero, \d+ opens on air for \d+ s, """ +
-                    """\d+ frames sent while ours played, \d+ while other apps' played, \d+ incoming voice samples drained unheard, """ +
-                    """\d+ onsets suppressed, \d+ refused locked on USB$""",
+                    """\d+ incoming voice samples drained unheard, \d+ refused locked on USB$""",
             )
         val gate = Regex("""^I/ODVoice: VOX gate (opened: level $db, threshold $db|closed after \d+\.\d s)$""")
         val levels = Regex("""^D/ODVoice: VOX levels: max $db, min $db, start $db, continue $db, \d+ loud frames$""")
-        val timing = Regex("""^D/ODVoice: TIMING vox\.(run( (frames|zero|gap|opens|open)=\d+)+|busy frames=\d+) t=\d+$""")
+        val timing = Regex("""^D/ODVoice: TIMING vox\.run( (frames|zero|gap|opens|open)=\d+)+ t=\d+$""")
         for (line in Log.lines) assertTrue(listOf(release, gate, levels, timing).any { it.matches(line) }, "not numbers only: $line")
         assertEquals(10, Log.lines.count { levels.matches(it) }, "a line a second of the 500 frames")
     }
@@ -83,7 +77,7 @@ class VoxDetectorTest {
         val gate = listOf("I/ODVoice: VOX gate opened: level -30.0 dBFS, threshold -48.0 dBFS", "I/ODVoice: VOX gate closed after 0.7 s")
         for (levels in listOf(true, false)) {
             Log.lines.clear()
-            val detector = VoxDetector(levels = levels, whose = { 0 })
+            val detector = VoxDetector(levels = levels)
             for (frame in x) detector.onFrame(frame, 1)
             val second = { max: String, loud: Int ->
                 "D/ODVoice: VOX levels: max $max dBFS, min -60.0 dBFS, start -48.0 dBFS, continue -52.8 dBFS, $loud loud frames"
@@ -99,28 +93,18 @@ class VoxDetectorTest {
     }
 
     @Test
-    fun `the summary counts VOX's opens on air and their time, frames sent over audio and held back onsets`() {
+    fun `the summary counts VOX's opens on air and their time there`() {
         Timing.on = false // the release line alone
         val frameNs = 20_000_000L
         var t = 0L
-        var whose = { _: Int -> 0 }
-        val detector = VoxDetector(now = { t }) { whose((it / frameNs).toInt()) }
-        // Over -60 dBFS pink noise: a burst 20 dB up in frames 150 to 179, which the gate holds open to frame 192, then
-        // a second in frames 300 to 309 while another app plays, and a third from frame 400, which Vox refuses.
+        val detector = VoxDetector(now = { t })
+        // Over -60 dBFS pink noise: a burst 20 dB up in frames 150 to 179, which the gate holds open to frame 192, and a
+        // second from frame 400, which Vox refuses.
         val x =
             Noise.PINK
                 .of(-60.0, 10.0, 1)
                 .put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES)
-                .put(Noise.PINK.of(-40.0, 0.2, 3), 300 * FRAME_SAMPLES)
                 .put(Noise.PINK.of(-40.0, 0.6, 4), 400 * FRAME_SAMPLES)
-        // Our voice plays in the first burst and in the refused one, another app in the first one's hold and over the second.
-        whose = { i ->
-            when (i) {
-                in 160 until 170, in 410 until 420 -> BUSY_OURS
-                in 185 until 190, in 290 until 320 -> BUSY_OTHERS
-                else -> 0
-            }
-        }
         for ((i, frame) in frames(x).withIndex()) {
             t = i * frameNs
             val open = detector.onFrame(frame, 1)
@@ -132,12 +116,11 @@ class VoxDetectorTest {
         detector.summary()
         assertEquals(
             listOf(
-                "I/ODVoice: VOX armed run: 500 frames, 0 all zero, 1 opens on air for 1 s, 10 frames sent while ours played, " +
-                    "5 while other apps' played, 0 incoming voice samples drained unheard, 1 onsets suppressed, " +
-                    "0 refused locked on USB",
+                "I/ODVoice: VOX armed run: 500 frames, 0 all zero, 1 opens on air for 1 s, " +
+                    "0 incoming voice samples drained unheard, 0 refused locked on USB",
             ),
             runs(),
-            "0.84 s on air; no frame of the refused open counts as sent",
+            "0.84 s on air; the refused open never went on air",
         )
     }
 
@@ -145,7 +128,7 @@ class VoxDetectorTest {
     fun `a burst still on air at the run's end counts its time so far there, and the rest with the next run`() {
         Timing.on = false
         var t = 0L
-        val detector = VoxDetector(now = { t }, whose = { 0 })
+        val detector = VoxDetector(now = { t })
         detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 1)
         detector.onAir(true)
         t = 2_600_000_000L
@@ -154,9 +137,7 @@ class VoxDetectorTest {
         detector.onAir(false)
         detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 2)
         detector.summary()
-        val rest =
-            "0 frames sent while ours played, 0 while other apps' played, 0 incoming voice samples drained unheard, " +
-                "0 onsets suppressed, 0 refused locked on USB"
+        val rest = "0 incoming voice samples drained unheard, 0 refused locked on USB"
         assertEquals(
             listOf(
                 "I/ODVoice: VOX armed run: 1 frames, 0 all zero, 1 opens on air for 3 s, $rest",
@@ -170,7 +151,7 @@ class VoxDetectorTest {
     fun `each new hold restarts the warm-up, and an older one is dropped`() {
         Timing.on = false // the release line alone
         val gate = VoxGate(VOX_WARM_FRAMES)
-        val detector = VoxDetector(gate, whose = { 0 })
+        val detector = VoxDetector(gate)
         // Hold 1: the warm-up's second over -60 dBFS pink noise, a second more, then a burst 20 dB over it opens the gate.
         val one = frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-40.0, 0.1, 2)).map { detector.onFrame(it, 1) }
         assertEquals(listOf(101), one.toBooleanArray().opens(), "each answer is the gate's state after the frame")
@@ -196,9 +177,8 @@ class VoxDetectorTest {
         detector.summary()
         assertEquals(
             listOf(
-                "I/ODVoice: VOX armed run: 225 frames, 0 all zero, 0 opens on air for 0 s, 0 frames sent while ours played, " +
-                    "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, " +
-                    "0 refused locked on USB",
+                "I/ODVoice: VOX armed run: 225 frames, 0 all zero, 0 opens on air for 0 s, 0 incoming voice samples drained " +
+                    "unheard, 0 refused locked on USB",
             ),
             runs(),
         )
@@ -216,16 +196,14 @@ class VoxDetectorTest {
     @Test
     fun `the summary counts the opens Vox refused as locked on a USB headset, each run its own`() {
         Timing.on = false // the release line alone
-        val detector = VoxDetector(whose = { 0 })
+        val detector = VoxDetector()
         detector.onFrame(ShortArray(FRAME_SAMPLES), 1)
         detector.refusedLockedUsb()
         detector.refusedLockedUsb()
         detector.summary()
         detector.onFrame(ShortArray(FRAME_SAMPLES), 2)
         detector.summary()
-        val run =
-            "VOX armed run: 1 frames, 1 all zero, 0 opens on air for 0 s, 0 frames sent while ours played, " +
-                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed"
+        val run = "VOX armed run: 1 frames, 1 all zero, 0 opens on air for 0 s, 0 incoming voice samples drained unheard"
         assertEquals(
             listOf(
                 "I/ODVoice: $run, 2 refused locked on USB",
@@ -238,7 +216,7 @@ class VoxDetectorTest {
     @Test
     fun `the summary counts the incoming voice drained unheard while VOX's burst was on air, and no other`() {
         Timing.on = false // the release line alone
-        val detector = VoxDetector(now = { 0L }, whose = { 0 })
+        val detector = VoxDetector(now = { 0L })
         detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 1)
         detector.drained(480) // a pull's 10 ms in a press's burst: not VOX's
         detector.onAir(true)
@@ -249,39 +227,10 @@ class VoxDetectorTest {
         detector.summary()
         assertEquals(
             listOf(
-                "I/ODVoice: VOX armed run: 1 frames, 0 all zero, 1 opens on air for 0 s, 0 frames sent while ours played, " +
-                    "0 while other apps' played, 720 incoming voice samples drained unheard, 0 onsets suppressed, " +
-                    "0 refused locked on USB",
+                "I/ODVoice: VOX armed run: 1 frames, 0 all zero, 1 opens on air for 0 s, 720 incoming voice samples drained " +
+                    "unheard, 0 refused locked on USB",
             ),
             Log.lines,
-        )
-    }
-
-    @Test
-    fun `each frame is judged busy once, at its own time, and a busy onset opens nothing`() {
-        Timing.on = true
-        var t = 0L
-        val frameNs = 20_000_000L
-        val judged = mutableListOf<Long>()
-        val detector =
-            VoxDetector(now = { t }) { at ->
-                judged += at
-                if (at / frameNs in 140L until 190L) BUSY_OURS else 0 // audio plays over the burst
-            }
-        // The burst of the first test, 20 dB over -60 dBFS pink noise in frames 150 to 179.
-        val x = frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES))
-        val answers =
-            x.mapIndexed { i, frame ->
-                t = i * frameNs
-                detector.onFrame(frame, 1)
-            }
-        assertEquals(List(x.size) { it * frameNs }, judged, "once a frame, at its own time")
-        assertEquals(emptyList(), answers.toBooleanArray().opens())
-        detector.summary()
-        assertEquals(listOf("vox.run frames=500 zero=0 gap=20000000 opens=0 open=0", "vox.busy frames=50"), timings())
-        assertTrue(
-            runs().single().endsWith(" 1 onsets suppressed, 0 refused locked on USB"),
-            "the onset playback held back",
         )
     }
 

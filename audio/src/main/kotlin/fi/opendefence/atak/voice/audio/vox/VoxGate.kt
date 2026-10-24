@@ -59,13 +59,6 @@ private fun dbfs(
  * cold start opens nothing: a cold SCO chipset's hiss and its uplink's underruns, which transmit's cold-SCO path waits
  * out too (VOX_WARM_FRAMES). This costs an onset in that time, never an open.
  *
- * A busy frame, one that may hold audio playing (VoxBusy, D3), still runs the filter, so its state stays continuous, but
- * earns no warm-up credit, decides no onset and leaves no loud frame for the next one to pair with: an onset's two
- * frames both come after the busy window (P18). An open gate counts its hold as before, and a loud busy frame refreshes
- * it, so the wearer's burst is not cut by incoming voice; so can the net's echo over SCO, or another app's sound, keep
- * a burst on air. A busy frame that would have decided an onset on a warm, closed gate is marked [suppressed], once a
- * loud stretch: an armed run's summary counts the onsets that playback kept from going out (VoxDetector).
- *
  * It keeps two filter values, the thresholds and the last frame's level, never a sample. A frame takes no lock and
  * allocates nothing. It is not thread safe: VoxDetector serializes the capture threads of successive runs, whose last
  * and first reads can overlap.
@@ -78,8 +71,6 @@ internal class VoxGate(
     private var live = 0 // warm-up frames so far
     private var prevLoud = false
     private var hold = 0 // frames the gate stays open after this one, while nothing is loud
-    private var wasLoud = false // the last frame was loud, busy or not: a suppressed onset's first frame
-    private var heldBack = false // an onset was suppressed since the last frame that was not loud
 
     /** Whether the gate is open after the last frame. */
     var open = false
@@ -87,10 +78,6 @@ internal class VoxGate(
 
     /** Whether the last frame was all zero (M6a's counter). */
     var zero = false
-        private set
-
-    /** Whether the last frame was busy and would have decided an onset, but for the busy rule: once a loud stretch. */
-    var suppressed = false
         private set
 
     /** The last frame's level after the high-pass, in dBFS: -∞ for an all-zero one. */
@@ -115,11 +102,8 @@ internal class VoxGate(
         keep = keepFor(dbfs)
     }
 
-    /** Whether the gate is open after [pcm], [busy] or not: one pass over it, then the decision. */
-    fun frame(
-        pcm: ShortArray,
-        busy: Boolean = false,
-    ): Boolean {
+    /** Whether the gate is open after [pcm]: one pass over it, then the decision. */
+    fun frame(pcm: ShortArray): Boolean {
         val half = pcm.size / 2
         var any = 0
         var e1 = 0.0 // the first half's energy
@@ -136,14 +120,11 @@ internal class VoxGate(
             if (i < half) e1 += y * y else e2 += y * y
         }
         zero = any == 0
-        suppressed = false
         if (zero) {
             level = Double.NEGATIVE_INFINITY
             s1 = 0.0
             s2 = 0.0
             prevLoud = false
-            wasLoud = false
-            heldBack = false
             countDown()
             return open
         }
@@ -151,19 +132,6 @@ internal class VoxGate(
         s2 = z2
         level = dbfs(e1 + e2, pcm.size)
         val loud = level >= threshold
-        val afterLoud = wasLoud
-        wasLoud = loud
-        if (!loud) heldBack = false
-        if (busy) {
-            prevLoud = false
-            if (open) {
-                if (loud) hold = HOLD_FRAMES else countDown()
-            } else if (live >= warmFrames && afterLoud && loud && !heldBack && dbfs(e2, pcm.size - half) >= start) {
-                suppressed = true // the onset this frame would decide, were nothing playing
-                heldBack = true
-            }
-            return open
-        }
         if (live < warmFrames) {
             live++
             return false
@@ -184,8 +152,6 @@ internal class VoxGate(
         s2 = 0.0
         live = 0
         prevLoud = false
-        wasLoud = false
-        heldBack = false
         open = false
     }
 

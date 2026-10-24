@@ -50,7 +50,7 @@ class VoxPathTest {
     private val reports = mutableListOf<VoxState>()
     private val reads = mutableListOf<ShortArray>() // every frame the record read, by identity
     private val ids = AtomicInteger(IDLE_TAG) // VOX's numbers, which every run of the capture shares
-    private val detector = VoxDetector(now = { MILLISECONDS.toNanos(audio.now) }, whose = { 0 })
+    private val detector = VoxDetector(now = { MILLISECONDS.toNanos(audio.now) })
 
     private val loop: CaptureLoop =
         CaptureLoop(
@@ -190,8 +190,7 @@ class VoxPathTest {
         )
         assertEquals(IDLE_TAG, loop.burst)
         assertEquals(
-            "VOX armed run: 450 frames, 0 all zero, 2 opens on air for 2 s, 0 frames sent while ours played, " +
-                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, " +
+            "VOX armed run: 450 frames, 0 all zero, 2 opens on air for 2 s, 0 incoming voice samples drained unheard, " +
                 "0 refused locked on USB",
             summary(),
             "each 1 s utterance on air from its take to its gate's close, 62 frames on",

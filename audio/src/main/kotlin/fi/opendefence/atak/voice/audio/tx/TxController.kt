@@ -448,7 +448,7 @@ internal class TxController(
     /**
      * VOX's open of [burst], the number the capture thread drew at its decision: IDLE to TALKING within this call, on
      * VOX's live record and the encoder built ahead, or one built here when the open overtook that build. The record is
-     * live already and the onset that opened VOX's gate cleared D3's busy rule, so nothing primes and no refractory
+     * live already, past its gate's warm-up (transmit's cold-SCO path), so nothing primes and no refractory
      * applies. With tones on the permit tone plays once TALKING, never pending: no frame waits for it, and its
      * completion, or none, changes nothing. Refused unless transmit is idle, the number is VOX's ([IDLE_TAG] and
      * above are not), it can talk in the foreground, it has an encoder and focus is granted, and quietly: nobody

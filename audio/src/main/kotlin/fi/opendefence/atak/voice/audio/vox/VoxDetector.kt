@@ -34,16 +34,13 @@ private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
  * and which answers closed; one that comes before the next run's first frame is still heard and counted with that
  * run, whose first frame then resets the gate. [onFrame] is synchronized: a stopped run's last read and the next run's
  * first frames come from two capture threads that can overlap, and the gate is not thread safe. Only a run's boundary
- * contends for it. Each frame is judged once, at its time on [now]'s clock, for [whose] audio may play in it: busy
- * frames decide no onset (VoxBusy).
+ * contends for it.
  *
- * It logs one numbers-only summary per armed run ([summary], on the audio thread), so a release build shows VOX
- * sending over audio that plays, or kept from sending by it: the run's frames and the all-zero ones; VOX's opens that
- * went on air and their time there in whole seconds ([onAir], from Vox); the frames those bursts sent while our audio
- * or another app's played; the samples of incoming voice playback drained unheard while they were on air, on the
- * half-duplex routes ([drained]); the onsets playback suppressed; and the opens Vox refused as the phone was locked on
- * a USB headset ([refusedLockedUsb]). In TIMING it adds the longest gap between frames, which the device check reads,
- * the gate's opens and open frames, which a silent dry run counts, and the busy frames.
+ * It logs one numbers-only summary per armed run ([summary], on the audio thread): the run's frames and the all-zero
+ * ones; VOX's opens that went on air and their time there in whole seconds ([onAir], from Vox); the samples of incoming
+ * voice playback drained unheard while they were on air, on the half-duplex routes ([drained]); and the opens Vox
+ * refused as the phone was locked on a USB headset ([refusedLockedUsb]). In TIMING it adds the longest gap between
+ * frames, which the device check reads, and the gate's opens and open frames, which a silent dry run counts.
  *
  * It keeps no frame. From what the gate shows around each frame it logs at INFO each open of the gate, with the opening
  * frame's level and the threshold, and each close, a new input's reset among them, with the time the gate stayed open;
@@ -55,16 +52,11 @@ internal class VoxDetector(
     private val now: () -> Long = System::nanoTime,
     // Each second's levels: with log.tag.ODVoice at DEBUG as the voice service starts, which Timing reads too.
     private val levels: Boolean = Log.isLoggable(TAG, Log.DEBUG),
-    private val whose: (at: Long) -> Int, // whose audio may play in a frame read at [at]: VoxBusy.whose's flags
 ) {
     private val frames = AtomicLong()
     private val zero = AtomicLong()
     private val opens = AtomicLong()
     private val openFrames = AtomicLong()
-    private val busyFrames = AtomicLong()
-    private val suppressed = AtomicLong()
-    private val sentOurs = AtomicLong() // frames VOX's bursts sent while our audio played
-    private val sentOthers = AtomicLong() // and while another app's did
     private val unheard = AtomicLong() // incoming voice samples drained while VOX's burst was on air
 
     /** The hold of the input [gate] hears, under [onFrame]'s lock like the gate. Holds count from 1. */
@@ -81,7 +73,7 @@ internal class VoxDetector(
 
     @Volatile private var longestGap = 0L
 
-    /** VOX's burst is on air: the audio thread's ([onAir]), read on the capture thread. */
+    /** VOX's burst is on air: the audio thread's ([onAir]), read on the writer's ([drained]). */
     @Volatile private var sending = false
 
     // The audio thread's, like summary(): VOX's opens on air, their time there so far, and its opens refused as locked
@@ -103,22 +95,15 @@ internal class VoxDetector(
             gate.reset()
             second = 0 // a new input's levels start a second of their own
         }
-        val t = now()
-        val playing = whose(t)
         val threshold = gate.threshold // what this frame must reach to be loud
-        val open = gate.frame(pcm, playing != 0)
+        val open = gate.frame(pcm)
         frames.incrementAndGet()
         if (gate.zero) zero.incrementAndGet()
-        if (gate.suppressed) suppressed.incrementAndGet()
-        if (playing != 0) busyFrames.incrementAndGet()
-        if (open && sending) { // a frame VOX's burst sends (CaptureLoop)
-            if ((playing and BUSY_OURS) != 0) sentOurs.incrementAndGet()
-            if ((playing and BUSY_OTHERS) != 0) sentOthers.incrementAndGet()
-        }
         if (open) openFrames.incrementAndGet()
         if (open && !was) opens.incrementAndGet()
         logLevels(open, was, threshold)
         if (Timing.on) {
+            val t = now()
             if (last != 0L) longestGap = maxOf(longestGap, t - last)
             last = t
         }
@@ -197,10 +182,6 @@ internal class VoxDetector(
         val z = zero.getAndSet(0)
         val o = opens.getAndSet(0)
         val f = openFrames.getAndSet(0)
-        val b = busyFrames.getAndSet(0)
-        val u = suppressed.getAndSet(0)
-        val ours = sentOurs.getAndSet(0)
-        val others = sentOthers.getAndSet(0)
         val d = unheard.getAndSet(0)
         if (sending) {
             val t = now()
@@ -217,11 +198,8 @@ internal class VoxDetector(
         last = 0L
         longestGap = 0L
         if (n == 0L) return
-        val sent =
-            "$a opens on air for $s s, $ours frames sent while ours played, $others while other apps' played, " +
-                "$d incoming voice samples drained unheard"
-        Log.i(TAG, "VOX armed run: $n frames, $z all zero, $sent, $u onsets suppressed, $l refused locked on USB")
+        val sent = "$a opens on air for $s s, $d incoming voice samples drained unheard"
+        Log.i(TAG, "VOX armed run: $n frames, $z all zero, $sent, $l refused locked on USB")
         Timing.event("vox.run frames=%d zero=%d gap=%d opens=%d open=%d", n, z, gap, o, f)
-        Timing.event("vox.busy frames=%d", b)
     }
 }

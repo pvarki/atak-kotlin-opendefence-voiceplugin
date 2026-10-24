@@ -77,10 +77,8 @@ internal interface OutTrack {
  *
  * After each write: the tone whose last sample it carried is done ([toneWritten]), played when the write took it
  * all into a track still attached, with the audio the track then held; a burst that played out in it is reported
- * through [ended]; an audible write into the attached track is reported through [audible], with the audio the track
- * then held and whether it is over SCO, so VOX hears no onset while it plays (VoxBusy); the buffer tuner runs; and the
- * track is reported idle through [idle] after [IDLE_WRITES] silent writes in a row, and again after each [IDLE_WRITES]
- * more.
+ * through [ended]; the buffer tuner runs; and the track is reported idle through [idle] after [IDLE_WRITES] silent
+ * writes in a row, and again after each [IDLE_WRITES] more.
  *
  * The tuner follows WebRTC's LowLatencyAudioBufferManager, in silence only: each track starts at the effective
  * buffer learned so far ([OUT_START_FRAMES] at first, kept for the service's life), which drops [OUT_STEP_FRAMES]
@@ -98,7 +96,6 @@ internal class Playout(
     private val idle: (track: Int) -> Unit,
     private val ended: (track: Int) -> Unit,
     private val failed: (track: Int) -> Unit,
-    private val audible: (pendingMs: Long, overSco: Boolean) -> Unit,
 ) {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
@@ -252,7 +249,6 @@ internal class Playout(
         }
         if (flags and PULLED_BURST_END != 0) ended(number)
         if (flags and PULLED_AUDIBLE != 0) {
-            audible(t.pendingMs(), !tuned)
             steady = 0
             quiet = 0
             return true
