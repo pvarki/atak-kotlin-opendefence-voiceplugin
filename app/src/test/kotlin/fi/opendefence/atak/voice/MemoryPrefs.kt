@@ -23,7 +23,7 @@ internal class MemoryPrefs : SharedPreferences {
     override fun getInt(
         key: String,
         defValue: Int,
-    ): Int = throw UnsupportedOperationException()
+    ): Int = values[key] as Int? ?: defValue
 
     override fun getLong(
         key: String,
@@ -65,7 +65,7 @@ internal class MemoryPrefs : SharedPreferences {
         override fun putInt(
             key: String,
             value: Int,
-        ) = throw UnsupportedOperationException()
+        ) = apply { puts[key] = value }
 
         override fun putLong(
             key: String,

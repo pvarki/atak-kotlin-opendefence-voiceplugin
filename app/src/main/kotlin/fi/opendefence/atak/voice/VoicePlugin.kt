@@ -443,6 +443,7 @@ class VoicePlugin(
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
                 prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
                 plant?.setTones(prefs?.tones == true)
+                plant?.setVoxSensitivity(voxSensitivity())
                 plant?.setVox(voxWanted()) // a replayed true never lifts a pause; the service keeps it
                 if (mapView?.hasWindowFocus() == true) arm()
                 if (!attached) {
@@ -466,6 +467,7 @@ class VoicePlugin(
     // from here on, and so is a missing microphone grant once the user has granted it.
     private fun arm() {
         plant?.arm()
+        plant?.setVoxSensitivity(voxSensitivity()) // as for the switch: any code under ATAK's UID can set it
         plant?.setVox(voxWanted()) // the stored wish again: a dropped switch-off or report converges at every focus
         val stale =
             fault == IVoiceListener.FAULT_NOT_FOREGROUND ||
@@ -599,12 +601,21 @@ class VoicePlugin(
         render()
     }
 
+    // VOX's sensitivity: stored, then sent; every attach and every focus sends the stored one again.
+    private fun setVoxSensitivity(position: Int) {
+        prefs?.voxSensitivity = position
+        plant?.setVoxSensitivity(position)
+        render()
+    }
+
     private fun faulted(code: Int) {
         fault = code
         render()
     }
 
     private fun voxWanted() = prefs?.vox == true
+
+    private fun voxSensitivity() = prefs?.voxSensitivity ?: IVoicePlant.VOX_SENSITIVITY_DEFAULT
 
     private fun voxChanged(state: Int) {
         voxState = state
@@ -719,6 +730,7 @@ class VoicePlugin(
             prefs?.voiceOff != true,
             prefs?.powerSaving == true,
             VoxUi(voxWanted(), voxState),
+            voxSensitivity(),
         )
     }
 
@@ -769,6 +781,7 @@ class VoicePlugin(
                         voiceSwitch = ::voiceSwitch,
                         powerSaving = ::setPowerSaving,
                         vox = ::setVox,
+                        voxSensitivity = ::setVoxSensitivity,
                     )
                 paneView = view
                 render()

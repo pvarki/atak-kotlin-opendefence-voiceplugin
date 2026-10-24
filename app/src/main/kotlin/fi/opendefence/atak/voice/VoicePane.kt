@@ -13,6 +13,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.atak.plugins.impl.PluginLayoutInflater
@@ -40,9 +41,10 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
  *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]) and VOX's switch ([vox]), off until the
- *   user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21); Server holds "Voice on"
- *   ([voiceSwitch]), which XVoice's Server tab had as Connect and Disconnect, and "Enable power-saving mode"
- *   ([powerSaving]).
+ *   user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21), and VOX's sensitivity, a
+ *   slider from Less to More with a Default that restores the default position ([voxSensitivity], when the thumb is
+ *   released or a key or TalkBack moves it); Server holds "Voice on" ([voiceSwitch]), which XVoice's Server tab had as
+ *   Connect and Disconnect, and "Enable power-saving mode" ([powerSaving]).
  *
  * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>". The pane opens
  * on Main every time ([home]).
@@ -66,6 +68,7 @@ internal class VoicePane(
     voiceSwitch: (on: Boolean) -> Unit,
     powerSaving: (on: Boolean) -> Unit,
     vox: (on: Boolean) -> Unit,
+    voxSensitivity: (position: Int) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val pages: Map<Page, View> =
@@ -105,6 +108,8 @@ internal class VoicePane(
     private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
     private val voxBox: CheckBox = view.findViewById(R.id.vox)
     private val voxStatus: TextView = view.findViewById(R.id.vox_status)
+    private val voxSensitivityBar: SeekBar = view.findViewById(R.id.vox_sensitivity)
+    private val voxDefault: Button = view.findViewById(R.id.vox_default)
     private var shownRows: List<NetRow>? = null
     private var shownMembers: Pair<String?, List<Pair<String, Boolean>>>? = null
     private var shownDevices: Pair<String?, List<PttDevice>>? = null
@@ -118,6 +123,7 @@ internal class VoicePane(
     private var scanned = false
     private var found = 0
     private var voiceShownOn = true
+    private var shownSensitivity = -1 // the stored position the slider last showed
 
     // The service stops a scan after PTT_SCAN_MS; the pane counts the same time.
     private val scanEnded =
@@ -159,6 +165,31 @@ internal class VoicePane(
         pttForget.onClick("ptt forget") { pickPtt(null) }
         pttTones.onClick("ptt tones") { tones(pttTones.isChecked) }
         voxBox.onClick("vox") { vox(voxBox.isChecked) }
+        voxSensitivityBar.max = IVoicePlant.VOX_SENSITIVITY_MAX
+        voxSensitivityBar.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                private var touched = false
+
+                override fun onProgressChanged(
+                    bar: SeekBar,
+                    progress: Int,
+                    fromUser: Boolean,
+                ) {
+                    // A key or TalkBack moves the thumb with no touch to release: each step goes at once.
+                    if (fromUser && !touched) guarded("vox sensitivity") { voxSensitivity(progress) }
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) {
+                    touched = true
+                }
+
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    touched = false
+                    guarded("vox sensitivity") { voxSensitivity(bar.progress) }
+                }
+            },
+        )
+        voxDefault.onClick("vox default") { voxSensitivity(IVoicePlant.VOX_SENSITIVITY_DEFAULT) }
         pttButton.setOnTouchListener(
             object : View.OnTouchListener {
                 override fun onTouch(
@@ -235,7 +266,7 @@ internal class VoicePane(
      * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
      * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
      * stored tone setting, [voiceOn] false while the user keeps voice off, [powerSavingOn] the stored power
-     * saving, and [vox] VOX's switch and state.
+     * saving, [vox] VOX's switch and state, and [voxSensitivity] its stored sensitivity.
      */
     fun render(
         voiceStatus: String,
@@ -251,6 +282,7 @@ internal class VoicePane(
         voiceOn: Boolean,
         powerSavingOn: Boolean,
         vox: VoxUi,
+        voxSensitivity: Int,
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
@@ -304,6 +336,12 @@ internal class VoicePane(
         voiceOnBox.isChecked = voiceOn
         powerSavingBox.isChecked = powerSavingOn
         voxBox.isChecked = voxChecked(vox)
+        // Only a change of the stored position moves the thumb: a render mid-drag leaves it under the finger.
+        if (voxSensitivity != shownSensitivity) {
+            shownSensitivity = voxSensitivity
+            voxSensitivityBar.progress = voxSensitivity
+        }
+        voxDefault.isEnabled = voxDefaultEnabled(voxSensitivity)
     }
 
     private fun voxTextOf(line: VoxLine): Int =

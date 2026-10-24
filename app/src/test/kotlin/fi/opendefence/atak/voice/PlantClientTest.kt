@@ -137,12 +137,14 @@ class PlantClientTest {
         val client = client()
         client.setTones(true) // unbound: dropped
         client.setVox(true)
+        client.setVoxSensitivity(70)
         client.bind()
         val plant = FakePlant()
         client.connect(plant)
         client.setTones(true)
         client.setVox(false)
-        assertEquals(listOf("attach", "tones true", "vox false"), plant.calls)
+        client.setVoxSensitivity(30)
+        assertEquals(listOf("attach", "tones true", "vox false", "sensitivity 30"), plant.calls)
     }
 
     @Test

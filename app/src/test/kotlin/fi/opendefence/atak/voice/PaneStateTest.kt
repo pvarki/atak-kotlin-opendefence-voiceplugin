@@ -17,6 +17,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_MIC
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_PAUSED_USER
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_WAITING_NET
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Net
 import fi.opendefence.atak.voice.core.VoiceState
@@ -180,6 +182,14 @@ class PaneStateTest {
         assertTrue(voxChecked(VoxUi(on = false, state = VOX_PAUSED_MIC)))
         assertFalse(voxChecked(VoxUi(on = false, state = VOX_OFF)))
         assertTrue(voxChecked(VoxUi(on = false, state = VOX_OPEN)), "a tap turns VOX off")
+    }
+
+    @Test
+    fun `Default restores the default sensitivity, so it is enabled anywhere but there`() {
+        assertFalse(voxDefaultEnabled(VOX_SENSITIVITY_DEFAULT))
+        for (position in listOf(0, VOX_SENSITIVITY_DEFAULT - 1, VOX_SENSITIVITY_DEFAULT + 1, VOX_SENSITIVITY_MAX)) {
+            assertTrue(voxDefaultEnabled(position), "at $position")
+        }
     }
 
     @Test

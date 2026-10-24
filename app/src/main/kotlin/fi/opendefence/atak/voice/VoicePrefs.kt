@@ -4,13 +4,15 @@ package fi.opendefence.atak.voice
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 
 /**
  * The plugin's only stored values (plan §11.7): the net the user joined, by full path, the selected PTT device's
- * address, whether the PTT tones play, whether voice is off, whether power saving is on, and whether VOX is on.
- * ATAK's clear content removes the net and the device ([clear]); the settings are no data and stay. The listen
- * toggles live in memory only. Thread safe: SharedPreferences is. The KTX `edit` is inline, so nothing of androidx
- * runs from the APK.
+ * address, whether the PTT tones play, whether voice is off, whether power saving is on, whether VOX is on, and VOX's
+ * sensitivity. ATAK's clear content removes the net and the device ([clear]); the settings are no data and stay. The
+ * listen toggles live in memory only. Thread safe: SharedPreferences is. The KTX `edit` is inline, so nothing of
+ * androidx runs from the APK.
  */
 internal class VoicePrefs(
     private val sp: SharedPreferences,
@@ -43,6 +45,11 @@ internal class VoicePrefs(
         get() = sp.getBoolean(VOX, false)
         set(value) = sp.edit { putBoolean(VOX, value) }
 
+    /** VOX's sensitivity: the default until the user moves it, and for a stored value outside 0 to VOX_SENSITIVITY_MAX. */
+    var voxSensitivity: Int
+        get() = sp.getInt(VOX_SENSITIVITY, VOX_SENSITIVITY_DEFAULT).takeIf { it in 0..VOX_SENSITIVITY_MAX } ?: VOX_SENSITIVITY_DEFAULT
+        set(value) = sp.edit { putInt(VOX_SENSITIVITY, value) }
+
     /** Whether the service's VOX [state] goes against the stored wish: another caller turned VOX on, or an off was lost. */
     fun voxStray(state: Int): Boolean = state != IVoiceListener.VOX_OFF && !vox
 
@@ -62,5 +69,6 @@ internal class VoicePrefs(
         private const val VOICE_OFF = "voice_off"
         private const val POWER_SAVING = "power_saving"
         private const val VOX = "vox"
+        private const val VOX_SENSITIVITY = "vox_sensitivity"
     }
 }

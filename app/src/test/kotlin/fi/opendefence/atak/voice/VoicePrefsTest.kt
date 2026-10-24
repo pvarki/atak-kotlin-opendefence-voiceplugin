@@ -2,6 +2,8 @@
 package fi.opendefence.atak.voice
 
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,6 +49,19 @@ class VoicePrefsTest {
     }
 
     @Test
+    fun `VOX's sensitivity is the default until moved, and a stored one out of range reads as the default`() {
+        assertEquals(VOX_SENSITIVITY_DEFAULT, prefs.voxSensitivity)
+        for (position in listOf(0, VOX_SENSITIVITY_MAX, VOX_SENSITIVITY_DEFAULT)) {
+            prefs.voxSensitivity = position
+            assertEquals(position, VoicePrefs(sp).voxSensitivity)
+        }
+        for (stray in listOf(-1, VOX_SENSITIVITY_MAX + 1)) {
+            sp.values["vox_sensitivity"] = stray
+            assertEquals(VOX_SENSITIVITY_DEFAULT, prefs.voxSensitivity, "$stray")
+        }
+    }
+
+    @Test
     fun `a running VOX against the stored switch is stray`() {
         assertTrue(prefs.voxStray(IVoiceListener.VOX_ARMED), "VOX runs unasked")
         assertFalse(prefs.voxStray(IVoiceListener.VOX_OFF))
@@ -63,12 +78,13 @@ class VoicePrefsTest {
         prefs.pttAddress = "AA:BB:CC:DD:EE:FF"
         prefs.tones = true
         prefs.vox = true
+        prefs.voxSensitivity = 70
         prefs.clear()
         assertNull(prefs.netPath)
         assertNull(prefs.pttAddress)
         assertTrue(prefs.tones, "a setting, not data")
         assertEquals(
-            mapOf<String, Any?>("someone_else" to "kept", "ptt_tones" to true, "vox" to true),
+            mapOf<String, Any?>("someone_else" to "kept", "ptt_tones" to true, "vox" to true, "vox_sensitivity" to 70),
             sp.values,
         )
         assertEquals(1, sp.commits)

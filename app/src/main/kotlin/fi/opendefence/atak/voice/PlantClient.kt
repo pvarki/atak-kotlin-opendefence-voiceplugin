@@ -165,6 +165,8 @@ internal class PlantClient(
 
     fun setVox(on: Boolean) = call { it.setVox(on) }
 
+    fun setVoxSensitivity(position: Int) = call { it.setVoxSensitivity(position) }
+
     /**
      * Main: VOX runs against the user's stored wish (VoicePlugin), so its switch goes off again, with AUDIT
      * `vox_stray_corrected`: any code under ATAK's UID can turn VOX on (plan P19), and a switch-off can be lost.

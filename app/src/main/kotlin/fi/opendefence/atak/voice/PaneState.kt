@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice
 
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 
@@ -168,6 +169,9 @@ internal fun voxLineOf(
 
 /** The Settings box: checked while VOX is wanted, or while the service says it runs, so a tap then turns it off. */
 internal fun voxChecked(vox: VoxUi): Boolean = vox.on || vox.state != IVoiceListener.VOX_OFF
+
+/** VOX sensitivity's Default, which restores the default position: enabled only while the stored [position] is not it. */
+internal fun voxDefaultEnabled(position: Int): Boolean = position != IVoicePlant.VOX_SENSITIVITY_DEFAULT
 
 private val VOX_LINES =
     mapOf(
