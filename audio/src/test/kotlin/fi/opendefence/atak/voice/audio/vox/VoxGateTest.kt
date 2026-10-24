@@ -245,6 +245,31 @@ class VoxGateTest {
     }
 
     @Test
+    fun `an onset that playback holds back is marked once a loud stretch, never on an open or a warming gate`() {
+        // The hold test's burst, 20 dB over -60 dBFS pink noise in frames 150 to 179, and a second in frames 200 to 209.
+        val one = Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES)
+        val two = one.put(Noise.PINK.of(-40.0, 0.2, 3), 200 * FRAME_SAMPLES)
+
+        fun suppressed(
+            x: DoubleArray,
+            busy: (Int) -> Boolean,
+        ): List<Int> {
+            val g = gate()
+            val marked = mutableListOf<Int>()
+            for ((i, f) in frames(x).withIndex()) {
+                g.frame(f, busy(i))
+                if (g.suppressed) marked += i
+            }
+            return marked
+        }
+        assertEquals(listOf(151), suppressed(one) { it in 140 until 190 }, "the onset's second frame")
+        assertEquals(listOf(151, 201), suppressed(two) { it in 140 until 260 }, "one a loud stretch")
+        assertEquals(emptyList(), suppressed(one) { false }, "nothing plays: the gate opens instead")
+        assertEquals(emptyList(), suppressed(one) { it >= 152 }, "playback once the gate is open")
+        assertEquals(emptyList(), suppressed(one) { it < 160 }, "busy from the start: no warm-up, so nothing is decided")
+    }
+
+    @Test
     fun `a noise step that opened is let go through recurring playback`() {
         // A +15 dB step at 4 s, with the longest hold: a busy frame leaves the loud run as it is, so the floor climbs
         // under the step between busy frames, as it does with none.

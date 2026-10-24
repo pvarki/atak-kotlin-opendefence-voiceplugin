@@ -44,6 +44,7 @@ class AudioPlaybackTest {
     private var concealed = 0
     private var concealNothing = false
     private var halfDuplex = false
+    private val drained = mutableListOf<Int>()
     private var preSkip = false
     private var lastInput: ByteArray? = null
     private var waitingAtDecode = -1 // what the last decode saw waiting, its own packet included
@@ -99,6 +100,7 @@ class AudioPlaybackTest {
             trackOpen = { trackOpen },
             demand = { demands++ },
             halfDuplex = { halfDuplex },
+            drained = { drained += it },
         )
 
     private fun packet(level: Int) = voice(level)
@@ -955,6 +957,7 @@ class AudioPlaybackTest {
                 schedule = thread.delayed(),
                 trackOpen = { false },
                 demand = {},
+                drained = {},
             )
         repeat(10_000) {
             slow.play(1, packet(1), false)
@@ -991,6 +994,7 @@ class AudioPlaybackTest {
                 schedule = play.delayed(),
                 trackOpen = { false }, // so no trim drops a sample the writer fell behind on
                 demand = {},
+                drained = {},
             )
         val taken = AtomicLong()
         val sent = AtomicBoolean()
@@ -1110,7 +1114,7 @@ class AudioPlaybackTest {
     }
 
     @Test
-    fun `half-duplex takes the speakers' audio and plays none of it, and a tone still plays`() {
+    fun `half-duplex takes the speakers' audio and plays none of it, telling how much, and a tone still plays`() {
         packets(4)
         scheduler.runUntilIdle()
         assertEquals(1000, pull())
@@ -1122,6 +1126,7 @@ class AudioPlaybackTest {
         assertEquals(7, pull())
         halfDuplex = false
         assertEquals(1000, pull())
+        assertEquals(listOf(PULL_SAMPLES, PULL_SAMPLES), drained, "each muted pull tells what it took, and only those")
     }
 
     @Test

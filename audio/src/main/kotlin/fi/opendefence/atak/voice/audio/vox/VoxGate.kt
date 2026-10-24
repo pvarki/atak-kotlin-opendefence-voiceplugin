@@ -113,7 +113,9 @@ private fun dbfs(
  * cannot open the gate on the room's noise when it returns. It leaves the loud run as it is, so the floor still climbs
  * under a noise step between busy frames, and a step that opened the gate is let go through recurring playback. An
  * open gate counts its hold as before, and a loud busy frame refreshes it, so the wearer's burst is not cut by incoming
- * voice; so can the net's echo over SCO, or another app's sound, keep a burst on air, up to transmit's cap.
+ * voice; so can the net's echo over SCO, or another app's sound, keep a burst on air, up to transmit's cap. A busy
+ * frame that would have decided an onset on a warm, closed gate is marked [suppressed], once a loud stretch: an armed
+ * run's summary counts the onsets that playback kept from going out (VoxDetector).
  *
  * It keeps two filter values and the floor, never a sample. A frame takes no lock and allocates nothing, but for the
  * close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose default SecureRandom
@@ -132,6 +134,8 @@ internal class VoxGate(
     private var loudRun = 0 // loud frames in a row, busy ones not counted
     private var hold = 0 // frames the gate stays open after this one, while nothing is loud
     private var nextHold = holdFrames(uniform()) // the next burst's
+    private var wasLoud = false // the last frame was loud, busy or not: a suppressed onset's first frame
+    private var heldBack = false // an onset was suppressed since the last frame that was not loud
 
     /** Whether the gate is open after the last frame. */
     var open = false
@@ -139,6 +143,10 @@ internal class VoxGate(
 
     /** Whether the last frame was all zero (M6a's counter). */
     var zero = false
+        private set
+
+    /** Whether the last frame was busy and would have decided an onset, but for the busy rule: once a loud stretch. */
+    var suppressed = false
         private set
 
     /** Whether the gate is open after [pcm], [busy] or not: one pass over it, then the decision and the floor's update. */
@@ -162,10 +170,13 @@ internal class VoxGate(
             if (i < half) e1 += y * y else e2 += y * y
         }
         zero = any == 0
+        suppressed = false
         if (zero) {
             s1 = 0.0
             s2 = 0.0
             prevLoud = false
+            wasLoud = false
+            heldBack = false
             loudRun = 0
             countDown()
             return open
@@ -173,9 +184,19 @@ internal class VoxGate(
         s1 = z1
         s2 = z2
         val level = dbfs(e1 + e2, pcm.size)
+        val threshold = floor + OPEN_DB
+        val loud = level >= threshold
+        val afterLoud = wasLoud
+        wasLoud = loud
+        if (!loud) heldBack = false
         if (busy) {
             prevLoud = false
-            if (open && level >= floor + OPEN_DB) hold = nextHold else countDown()
+            if (open) {
+                if (loud) hold = nextHold else countDown()
+            } else if (live >= warmFrames && afterLoud && loud && !heldBack && dbfs(e2, pcm.size - half) >= threshold) {
+                suppressed = true // the onset this frame would decide, were nothing playing
+                heldBack = true
+            }
             return open
         }
         if (live < warmFrames) {
@@ -183,8 +204,6 @@ internal class VoxGate(
             floor = maxOf(level, floor - FLOOR_DOWN_DB, FLOOR_MIN_DBFS)
             return false
         }
-        val threshold = floor + OPEN_DB
-        val loud = level >= threshold
         if (open) {
             if (loud) hold = nextHold else countDown()
         } else if (prevLoud && loud && dbfs(e2, pcm.size - half) >= threshold) {
@@ -210,6 +229,8 @@ internal class VoxGate(
         floor = FLOOR_MIN_DBFS
         live = 0
         prevLoud = false
+        wasLoud = false
+        heldBack = false
         loudRun = 0
         if (open) close()
     }

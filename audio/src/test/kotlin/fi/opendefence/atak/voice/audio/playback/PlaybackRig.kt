@@ -82,7 +82,7 @@ internal class PlaybackRig(
             onGiveBack = { clock.execute { sink.onFocusReturned() } },
             coolDownMs = { if (hfpOnly) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
         )
-    val playback = AudioPlayback({ Decoder() }, { clock.now }, clock.delayed(), { sink.playing }, { sink.demand() })
+    val playback = AudioPlayback({ Decoder() }, { clock.now }, clock.delayed(), { sink.playing }, { sink.demand() }, drained = {})
     val playout =
         Playout(
             threads = NO_THREAD,

@@ -45,7 +45,7 @@ class PlaybackTimingTest {
         val pulled = mutableListOf<List<Short>>()
         val out = ShortArray(PULL_SAMPLES)
         var open = false
-        val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { open }, {})
+        val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { open }, {}, drained = {})
 
         fun pullFor(ms: Long) =
             repeat((ms / 10).toInt()) {
@@ -119,7 +119,7 @@ class PlaybackTimingTest {
     fun `a burst's line counts the quiet audio dropped and the audio cut`() {
         Timing.on = true
         val scheduler = ManualScheduler()
-        val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { true }, {})
+        val playback = AudioPlayback({ decoder }, { scheduler.now }, scheduler.delayed(), { true }, {}, drained = {})
         val out = ShortArray(PULL_SAMPLES)
         repeat(4) { playback.play(1, voice(1), false) }
         scheduler.runUntilIdle()

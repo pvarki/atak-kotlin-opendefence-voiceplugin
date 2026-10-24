@@ -104,7 +104,8 @@ private const val COUNTS = 5
  * same time, Guard and the joined net among them, are summed sample by sample. A tone plays at once over the voice,
  * and is done once the write that carried its last sample returned ([toneWritten]). While [halfDuplex] holds
  * (transmitting on the fast track, which the call path's echo canceller does not see: D42), a pull takes the speakers'
- * audio as ever and plays none of it; the tone still plays.
+ * audio as ever and plays none of it, and tells [drained] how many samples it took, which VOX's armed-run summary
+ * counts; the tone still plays.
  *
  * The jitter buffer (D43) plays each speaker on a schedule. A speaker starts once it holds its level, the link's
  * cushion and one frame, or once the cushion's time passed since its burst's first audio came, whichever is first.
@@ -153,6 +154,7 @@ internal class AudioPlayback(
     private val trackOpen: () -> Boolean,
     private val demand: () -> Unit,
     private val halfDuplex: () -> Boolean = { false },
+    private val drained: (samples: Int) -> Unit, // no default, so the service cannot drop it unseen
 ) {
     private val pending = AtomicInteger()
     private val requests = ConcurrentLinkedQueue<Request>()
@@ -300,6 +302,7 @@ internal class AudioPlayback(
         val t = now()
         val silent = halfDuplex()
         if (silent) unheard.fill(0)
+        var muted = 0 // the samples a silent pull took
         synchronized(lock) {
             startCushion = cushionMs
             val level = level()
@@ -328,6 +331,7 @@ internal class AudioPlayback(
                 }
                 val n = s.takeInto(if (silent) unheard else sum)
                 if (n > 0) flags = flags or PULLED_AUDIBLE
+                if (silent) muted += n
                 if (s.queued == 0 && s.over) {
                     s.playing = false // its burst played out
                     burstEnded = true
@@ -369,6 +373,7 @@ internal class AudioPlayback(
                 ms(endedCounts[c + CUT]),
             )
         }
+        if (muted > 0) drained(muted)
         if (ask) submit(Request.Conceal)
         return flags
     }

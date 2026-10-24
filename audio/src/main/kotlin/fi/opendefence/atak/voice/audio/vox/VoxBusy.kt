@@ -9,6 +9,10 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
 /** A frame's length in ns: a read's first sample lies this far before the read. */
 private val FRAME_NS = MILLISECONDS.toNanos(FRAME_MS.toLong())
 
+/** [VoxBusy.whose]'s flags: audio of ours may play, and another app's may. */
+internal const val BUSY_OURS = 1
+internal const val BUSY_OTHERS = 2
+
 /**
  * D3's busy rule as amended (VOICE-ROADMAP §1.3, M6c): while audio plays that the microphone may hear, VOX's gate
  * decides no onset and its floor learns nothing (VoxGate), so neither the net's voice, our tones nor another app's sound
@@ -19,9 +23,10 @@ private val FRAME_NS = MILLISECONDS.toNanos(FRAME_MS.toLong())
  * app's active player keeps VOX busy while it plays and [TONE_TAIL_SCO_MS] after the last one stops ([others], from the
  * playback callback), whatever the route: its audio may be on SCO, and its buffer drains after its stop. A frame is
  * busy when its first sample, a frame before its read, lies before either deadline, or while another app plays.
+ * [whose] tells the two apart, so an armed run's summary counts the frames VOX sent over each (VoxDetector).
  *
  * Lock-free, on [now]'s clock (System.nanoTime, which the capture thread reads too): each field has one writer, and
- * [busy] reads only volatile fields, from any thread. The count of other players is never logged.
+ * [whose] reads only volatile fields, from any thread. The count of other players is never logged.
  */
 internal class VoxBusy(
     private val now: () -> Long = System::nanoTime,
@@ -47,8 +52,18 @@ internal class VoxBusy(
         othersPlaying = playing
     }
 
-    /** Whether a frame read at [at] may hold audio that plays, ours or another app's. The count is read first. */
-    fun busy(at: Long = now()): Boolean = othersPlaying > 0 || at - FRAME_NS < othersUntil || at - FRAME_NS < oursUntil
+    /**
+     * Whose audio may play in a frame read at [at]: [BUSY_OURS], [BUSY_OTHERS], both, or 0 for none. The count is read
+     * ahead of the deadline that [others] writes before it.
+     */
+    fun whose(at: Long = now()): Int {
+        val others = othersPlaying > 0 || at - FRAME_NS < othersUntil
+        val ours = at - FRAME_NS < oursUntil
+        return (if (ours) BUSY_OURS else 0) or (if (others) BUSY_OTHERS else 0)
+    }
+
+    /** Whether a frame read at [at] may hold audio that plays, ours or another app's. */
+    fun busy(at: Long = now()): Boolean = whose(at) != 0
 }
 
 /**

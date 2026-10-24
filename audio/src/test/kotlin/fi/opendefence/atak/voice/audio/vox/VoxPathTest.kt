@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.vox
 
+import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.capture.CaptureLoop
@@ -21,6 +22,7 @@ import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_OUT
 import org.junit.Rule
 import org.junit.rules.TestRule
 import java.io.File
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -31,10 +33,10 @@ import kotlin.test.fail
 /**
  * VOX's whole path (VOICE-ROADMAP M6c), from the armed record's reads to the packets: a real CaptureLoop with VOX's
  * detector and gate, a real Vox, a PttDispatcher with the service's cap and TxRig's TxController, wired as VoiceService
- * wires them, the capture thread's posts to the audio thread included. The test is the wired headset's microphone,
- * which hears a quiet room and two utterances ([sound]), and the clock: the audio thread runs a frame's time of its
- * tasks during each read, so it hears of each read a frame later. A gate of its own, given the same sound, says which
- * reads each burst may send.
+ * wires them, the capture thread's posts to the audio thread and VOX's reports to the detector's summary included. The
+ * test is the wired headset's microphone, which hears a quiet room and two utterances ([sound]), and the clock: the
+ * audio thread runs a frame's time of its tasks during each read, so it hears of each read a frame later. A gate of its
+ * own, given the same sound, says which reads each burst may send.
  */
 class VoxPathTest {
     @get:Rule
@@ -48,13 +50,14 @@ class VoxPathTest {
     private val reads = mutableListOf<ShortArray>() // every frame the record read, by identity
     private var queuedUntil = 0L // our voice waits to play until then, in ms: the open's busy rule (playback.queued())
     private val ids = AtomicInteger(IDLE_TAG) // VOX's numbers, which every run of the capture shares
+    private val detector = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }, now = { MILLISECONDS.toNanos(audio.now) }, whose = { 0 })
 
     private val loop: CaptureLoop =
         CaptureLoop(
             onFrame = { burst, pcm -> audio.execute { tx.onPcm(burst, pcm) } },
             onFault = { fail("capture fault $it") },
             onSilenced = { _, _ -> },
-            detect = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }, busy = { false })::onFrame,
+            detect = detector::onFrame,
             voxIds = ids,
             onVoxOpen = { burst -> audio.execute { vox.onOpen(burst) } },
             onVoxClose = { burst -> audio.execute { vox.onClose(burst) } },
@@ -91,7 +94,9 @@ class VoxPathTest {
             tagged = { loop.burst == it }, // AudioCapture.tagged: the live record is this loop's
             routed = { WIRED_IN },
             busy = { audio.now < queuedUntil },
-            refusedLockedUsb = {},
+            onAir = detector::onAir,
+            refusedBusy = detector::refusedBusy,
+            refusedLockedUsb = detector::refusedLockedUsb,
             now = { audio.now },
         ).also {
             rig.onCapture = it::capture
@@ -156,6 +161,12 @@ class VoxPathTest {
     /** The frames each encoder took, for the encoders that took any: one a burst. */
     private fun encoded(): List<List<ShortArray>> = rig.encoders.map { it.inputs }.filter { it.isNotEmpty() }
 
+    /** The armed run's release summary, as VOX's record stops. */
+    private fun summary(): String {
+        detector.summary()
+        return Log.lines.single { "armed run" in it }.substringAfter(": ")
+    }
+
     /** VOX's TIMING lines, the decision's time cut off. */
     private fun voxLines(): List<String> = timings().filter { it.startsWith("vox.") }.map { it.substringBefore(" dec=") }
 
@@ -182,6 +193,13 @@ class VoxPathTest {
             "VOX takes each open, and each burst ends at the gate's close",
         )
         assertEquals(IDLE_TAG, loop.burst)
+        assertEquals(
+            "VOX armed run: 450 frames, 0 all zero, 2 opens on air for 4 s, 0 frames sent while ours played, " +
+                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 0 refused busy, " +
+                "0 refused locked on USB",
+            summary(),
+            "each 1 s utterance on air from its take to its gate's close, 89 frames on",
+        )
     }
 
     @Test
@@ -233,6 +251,12 @@ class VoxPathTest {
             listOf("vox.open b=-2 f=151", "vox.take b=-2 why=3", "vox.open b=-3 f=301", "vox.take b=-3 why=0", "vox.end b=-3 by=0"),
             voxLines(),
             "refused as busy, and not tried again while the gate stayed open",
+        )
+        assertEquals(
+            "VOX armed run: 450 frames, 0 all zero, 1 opens on air for 2 s, 0 frames sent while ours played, " +
+                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 1 refused busy, " +
+                "0 refused locked on USB",
+            summary(),
         )
     }
 }

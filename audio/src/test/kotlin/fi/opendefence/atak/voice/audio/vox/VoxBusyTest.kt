@@ -56,6 +56,23 @@ class VoxBusyTest {
     }
 
     @Test
+    fun `whose audio may play tells ours from other apps', and busy is either`() {
+        assertEquals(0, busy.whose(), "nothing plays")
+        busy.heard(40, overSco = false)
+        assertEquals(BUSY_OURS, busy.whose())
+        busy.others(1)
+        assertEquals(BUSY_OURS or BUSY_OTHERS, busy.whose())
+        t += ms(1_000) // ours has played, with its tail
+        assertEquals(BUSY_OTHERS, busy.whose())
+        busy.others(0)
+        assertEquals(BUSY_OTHERS, busy.whose(), "for 450 ms after the last one stops")
+        assertTrue(busy.busy())
+        t += ms(1_000)
+        assertEquals(0, busy.whose())
+        assertFalse(busy.busy())
+    }
+
+    @Test
     fun `our open track's player is told apart by its usage alone`() {
         assertEquals(0, othersAmong(listOf(USAGE_GAME), USAGE_GAME))
         assertEquals(1, othersAmong(listOf(USAGE_GAME, USAGE_GAME), USAGE_GAME), "another app's with our track's usage")

@@ -98,7 +98,8 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  * record stops or arms again, and transmit sends the terminator, with no DENIED or tone. Or it ends within transmit (an
  * abort, or a press, for which the dispatcher ends it first), which VOX hears at the capture's end and forgets its id
  * for ([forget]), with no stop. Every end gives the record back to the detector alone by its tag ([untag]), with no
- * hold, so no warm-up.
+ * hold, so no warm-up. Each burst's span on air ([onAir]) and each open refused as busy ([refusedBusy]) go to the armed
+ * run's summary, which the detector logs.
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
  * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
@@ -144,6 +145,8 @@ internal class Vox(
     private val routed: () -> Port? = { null }, // the live record's routed input; null when unknown
     private val busy: () -> Boolean = { true }, // anything of ours audible, waiting or queued to play, or another app's
     // The armed run's summary, with no defaults: a caller that leaves one out does not compile.
+    private val onAir: (on: Boolean) -> Unit, // VOX's burst went on air or came off it, for its run's summary
+    private val refusedBusy: () -> Unit, // an open refused as [busy], for its run's summary
     private val refusedLockedUsb: () -> Unit, // an open refused as locked on a USB headset, for its run's summary
     private val now: () -> Long = SystemClock::elapsedRealtime, // the duty cycle's clock, in ms
     private val bluetooth: Boolean = VOX_BLUETOOTH,
@@ -261,6 +264,7 @@ internal class Vox(
     fun onOpen(burst: Int) {
         val why = take(burst)
         if (why == TAKEN) audio.execute { publish() } else untag(burst)
+        if (why == BUSY) refusedBusy()
         if (why == LOCKED_USB) {
             refusedLockedUsb()
             if (!lockAudited) lockedUsbOpen()
@@ -377,6 +381,7 @@ internal class Vox(
         opening = 0
         if (!began) return REFUSED
         duty.open(now())
+        onAir(true)
         checkDuty()
         return TAKEN
     }
@@ -422,6 +427,7 @@ internal class Vox(
         voxBurst = 0
         forget()
         duty.close(now())
+        onAir(false)
         dutyCheck?.cancel(false)
         dutyCheck = null
         untag(burst)

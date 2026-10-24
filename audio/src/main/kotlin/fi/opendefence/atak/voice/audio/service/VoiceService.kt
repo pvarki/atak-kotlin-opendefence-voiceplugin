@@ -149,7 +149,7 @@ class VoiceService : Service() {
     private lateinit var tx: TxController
     private lateinit var vox: Vox
     private val voxBusy = VoxBusy()
-    private val detector = VoxDetector(busy = voxBusy::busy)
+    private val detector = VoxDetector(whose = voxBusy::whose)
     private lateinit var dispatcher: PttDispatcher
     private lateinit var scanner: BlePttScanner
     private lateinit var gate: CallerGate
@@ -309,6 +309,7 @@ class VoiceService : Service() {
                 trackOpen = { sink.playing },
                 demand = { sink.demand() },
                 halfDuplex = { capturing && track.fast }, // off the call path's echo canceller (D42)
+                drained = detector::drained,
             )
         playout =
             Playout(
@@ -386,6 +387,8 @@ class VoiceService : Service() {
                 // the jitter cushion or a track still opening, or a burst stalled with its terminator still to come,
                 // which half-duplex would mute for VOX's whole burst.
                 busy = { voxBusy.busy() || playback.waiting > 0 || playback.queued() > 0 || playback.talking() },
+                onAir = detector::onAir,
+                refusedBusy = detector::refusedBusy,
                 refusedLockedUsb = detector::refusedLockedUsb,
             )
         // The cap: VOX's own burst pauses VOX first, its mark written before its record closes; the abort then ends it.

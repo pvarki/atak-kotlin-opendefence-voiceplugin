@@ -851,6 +851,23 @@ class VoxTest {
         assertEquals(listOf(PAUSED_DUTY, ARMED, OPEN, ARMED), rig.reports.takeLast(4), "no second pause")
     }
 
+    @Test
+    fun `VOX tells its run's summary of each burst's span on air, by whatever end, and each open refused as busy`() {
+        rig.armWired()
+        opened()
+        rig.vox.onClose(VOX) // the gate's close
+        rig.scheduler.runUntilIdle()
+        opened(burst = VOX - 1)
+        rig.vox.capture(null) // transmit's own end
+        rig.scheduler.runUntilIdle()
+        rig.busy = true
+        rig.vox.onOpen(VOX - 2)
+        rig.busy = false
+        rig.transmitting = true
+        rig.vox.onOpen(VOX - 3) // refused for transmit, not as busy
+        assertEquals(listOf("on air", "off air", "on air", "off air", "refused busy"), rig.sends)
+    }
+
     private companion object {
         /** VOX's first number, as the capture thread draws it. */
         const val VOX = -2

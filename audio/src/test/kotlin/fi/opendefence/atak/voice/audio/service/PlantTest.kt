@@ -154,6 +154,8 @@ class PlantTest {
             lockedConnect = {},
             lockedUsbOpen = {},
             release = {},
+            onAir = {},
+            refusedBusy = {},
             refusedLockedUsb = {},
         )
     private val plant: Plant =
