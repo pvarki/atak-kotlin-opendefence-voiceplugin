@@ -64,6 +64,7 @@ class VoxSendTest {
             holdMode = {},
             report = { reports += it },
             lockedConnect = {},
+            lockedUsbOpen = {},
             press = { dispatcher.down(INPUT_VOX, it) },
             release = { dispatcher.up(INPUT_VOX) },
             forget = { dispatcher.forgetVox() },
@@ -71,6 +72,7 @@ class VoxSendTest {
             tagged = { true }, // the record carries each number the test posts an open for
             routed = { WIRED_IN },
             busy = { false },
+            refusedLockedUsb = {},
             now = { rig.scheduler.now },
         ).also {
             rig.onCapture = it::capture

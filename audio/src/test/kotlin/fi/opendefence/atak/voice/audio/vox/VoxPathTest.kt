@@ -83,6 +83,7 @@ class VoxPathTest {
             holdMode = {},
             report = { reports += it },
             lockedConnect = {},
+            lockedUsbOpen = {},
             press = { dispatcher.down(INPUT_VOX, it) },
             release = { dispatcher.up(INPUT_VOX) },
             forget = { dispatcher.forgetVox() },
@@ -90,6 +91,7 @@ class VoxPathTest {
             tagged = { loop.burst == it }, // AudioCapture.tagged: the live record is this loop's
             routed = { WIRED_IN },
             busy = { audio.now < queuedUntil },
+            refusedLockedUsb = {},
             now = { audio.now },
         ).also {
             rig.onCapture = it::capture

@@ -41,16 +41,16 @@ class VoxDetectorTest {
         burst.summary()
         assertEquals(
             listOf(
-                "VOX armed run: 2 frames, 1 all zero",
+                "VOX armed run: 2 frames, 1 all zero, 0 refused locked on USB",
                 "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
                 "TIMING vox.busy frames=0",
-                "VOX armed run: 500 frames, 0 all zero",
+                "VOX armed run: 500 frames, 0 all zero, 0 refused locked on USB",
                 "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=69",
                 "TIMING vox.busy frames=0",
             ),
             Log.lines.map { it.substringAfter(": ").substringBefore(" t=") },
         )
-        val release = Regex("""^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero$""")
+        val release = Regex("""^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero, \d+ refused locked on USB$""")
         val timing = Regex("""^D/ODVoice: TIMING vox\.(run( (frames|zero|gap|opens|open)=\d+)+|busy frames=\d+) t=\d+$""")
         for (line in Log.lines) assertTrue(release.matches(line) || timing.matches(line), "not numbers only: $line")
     }
@@ -83,7 +83,26 @@ class VoxDetectorTest {
         assertFalse(detector.onFrame(ShortArray(FRAME_SAMPLES), 1))
         assertTrue(gate.open)
         detector.summary()
-        assertEquals(listOf("I/ODVoice: VOX armed run: 225 frames, 0 all zero"), Log.lines)
+        assertEquals(listOf("I/ODVoice: VOX armed run: 225 frames, 0 all zero, 0 refused locked on USB"), Log.lines)
+    }
+
+    @Test
+    fun `the summary counts the opens Vox refused as locked on a USB headset, each run its own`() {
+        Timing.on = false // the release line alone
+        val detector = VoxDetector(busy = { false })
+        detector.onFrame(ShortArray(FRAME_SAMPLES), 1)
+        detector.refusedLockedUsb()
+        detector.refusedLockedUsb()
+        detector.summary()
+        detector.onFrame(ShortArray(FRAME_SAMPLES), 2)
+        detector.summary()
+        assertEquals(
+            listOf(
+                "I/ODVoice: VOX armed run: 1 frames, 1 all zero, 2 refused locked on USB",
+                "I/ODVoice: VOX armed run: 1 frames, 1 all zero, 0 refused locked on USB",
+            ),
+            Log.lines,
+        )
     }
 
     @Test

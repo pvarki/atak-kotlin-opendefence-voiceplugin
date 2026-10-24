@@ -561,6 +561,11 @@ class VoxTest {
         refused(4, "stop", report = NO_HEADSET) { recordInput = MIC } // a new input, ahead of its routing callback
         refused(4, "stop", report = NO_HEADSET) { recordInput = WIRED_IN.copy(address = "card=9;device=0") } // its address alone
         refused(5, "down vox -3") { takesPress = false } // an input held or locked out, or transmit's quiet refusal
+        refused(6) {
+            plugUsb()
+            routed(USB_IN)
+            locked = true // a USB headset, trusted while unlocked (D2, plan P17)
+        }
     }
 
     @Test
@@ -570,6 +575,73 @@ class VoxTest {
         rig.calls.clear()
         rig.vox.onOpen(VOX)
         assertEquals(listOf("down vox -2"), rig.calls)
+    }
+
+    @Test
+    fun `while the phone is locked, VOX's opens on a USB headset are refused, and those on wired and Bluetooth taken`() {
+        Timing.on = true
+
+        fun lockedOpen(arm: VoxRig.() -> Unit): VoxRig {
+            val r = caseRig()
+            r.arm()
+            r.locked = true // the headset was trusted while unlocked
+            r.calls.clear()
+            r.vox.onOpen(VOX)
+            r.scheduler.runUntilIdle()
+            return r
+        }
+        val usb =
+            lockedOpen {
+                plugUsb()
+                vox.setSwitch(true)
+                routed(USB_IN)
+            }
+        assertEquals(listOf("untag -2"), usb.calls, "no press")
+        assertEquals(listOf("refused locked on USB"), usb.sends)
+        assertEquals(ARMED, usb.reports.last(), "VOX listens on: only its opens are refused")
+        usb.locked = false
+        usb.vox.onOpen(VOX - 1)
+        usb.scheduler.runUntilIdle()
+        assertEquals(OPEN, usb.reports.last(), "unlocked, the next open is taken")
+        assertEquals(OPEN, lockedOpen { armWired() }.reports.last(), "a wired headset")
+        val earbuds =
+            lockedOpen {
+                connectEarbuds()
+                vox.setSwitch(true)
+                sco.comeUp()
+                routed(EARBUDS_IN)
+            }
+        assertEquals(OPEN, earbuds.reports.last(), "a Bluetooth headset")
+        assertEquals(
+            listOf("b=-2 why=6", "b=-3 why=0", "b=-2 why=0", "b=-2 why=0").map { "vox.take $it" },
+            timings().filter { it.startsWith("vox.take") },
+        )
+    }
+
+    @Test
+    fun `the first open refused as locked on USB after each lock goes to its AUDIT line, and each refusal to the summary`() {
+        rig.plugUsb()
+        rig.vox.setSwitch(true)
+        rig.routed(USB_IN) // trusted while unlocked
+        rig.locked = true
+        rig.vox.onOpen(VOX)
+        rig.vox.onOpen(VOX - 1)
+        rig.vox.evaluate() // a locked read ends no lock
+        rig.vox.onOpen(VOX - 2)
+        assertEquals(1, rig.lockedUsbOpens, "one lock, one line")
+        rig.locked = false
+        rig.vox.evaluate() // an unlocked read: ATAK's focus, a press, the devices
+        rig.locked = true
+        rig.vox.onOpen(VOX - 3)
+        assertEquals(2, rig.lockedUsbOpens, "a new lock")
+        rig.locked = false
+        opened(burst = VOX - 4) // an open on USB reads the lock too
+        rig.vox.onClose(VOX - 4)
+        rig.scheduler.runUntilIdle()
+        rig.locked = true
+        rig.vox.onOpen(VOX - 5)
+        assertEquals(3, rig.lockedUsbOpens)
+        assertEquals(5, rig.sends.count { it == "refused locked on USB" })
     }
 
     @Test

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.vox
 
+import android.media.AudioDeviceInfo
 import android.os.SystemClock
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
@@ -24,6 +25,7 @@ private const val TRANSMIT_BUSY = 2
 private const val BUSY = 3
 private const val INPUT_MOVED = 4
 private const val REFUSED = 5
+private const val LOCKED_USB = 6 // checked ahead of REFUSED's press, but numbered last: the earlier codes keep theirs
 
 // TIMING's vox.end: what ended VOX's burst.
 private const val BY_GATE = 0 // the capture thread: the gate's close, a hold or a reopen of the record
@@ -129,6 +131,7 @@ internal class Vox(
     private val holdMode: (on: Boolean) -> Unit,
     private val report: (VoxState) -> Unit,
     private val lockedConnect: () -> Unit,
+    private val lockedUsbOpen: () -> Unit, // the first open refused as locked on USB after each lock, for its AUDIT line
     // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air until the dispatcher's cap.
     // The defaults left fail closed: press, tagged, routed and busy refuse every open, so VOX never opens; forget
     // leaves INPUT_VOX with the dispatcher, which then refuses VOX's opens; untag leaves an ended or refused number on
@@ -140,6 +143,8 @@ internal class Vox(
     private val tagged: (burst: Int) -> Boolean = { false }, // whether the live record's frames carry [burst]
     private val routed: () -> Port? = { null }, // the live record's routed input; null when unknown
     private val busy: () -> Boolean = { true }, // anything of ours audible, waiting or queued to play, or another app's
+    // The armed run's summary, with no defaults: a caller that leaves one out does not compile.
+    private val refusedLockedUsb: () -> Unit, // an open refused as locked on a USB headset, for its run's summary
     private val now: () -> Long = SystemClock::elapsedRealtime, // the duty cycle's clock, in ms
     private val bluetooth: Boolean = VOX_BLUETOOTH,
 ) {
@@ -153,6 +158,7 @@ internal class Vox(
     private var checked: Pair<Int?, Int?>? = null // the output type and the Bluetooth class last logged
     private val trusted = HashSet<Port>() // inputs listed at an unlocked evaluation, while still listed
     private val rejected = HashSet<Port>()
+    private var lockAudited = false // [lockedUsbOpen] heard of this lock's first refused USB open; an unlocked read clears it
     private var link = Link.NONE
     private var scoDeferred = false // VOX wants SCO, and waits for transmit to end
     private var record = Record.NONE // VOX's, its own bursts' too; never a press's
@@ -215,7 +221,7 @@ internal class Vox(
         val s = devices()
         val listed = s.inputs.toHashSet()
         trusted.retainAll(listed)
-        if (!locked()) trusted += listed
+        if (!lockedNow()) trusted += listed
         val v = HeadsetRoute.classify(s, bluetooth)
         val changed = v != verdict
         val seen = s.output?.type to s.scoClass
@@ -241,15 +247,25 @@ internal class Vox(
      * an open too, and an arm's retag can drop the number; transmit is idle; nothing is [busy], as the capture thread
      * judged a snapshot and voice already queued is about to play; the record is still on the checked headset's own
      * input ([routed]), as frames from a new input can reach the gate ahead of the routing callback (one routed
-     * elsewhere is rejected as in [onRoute]; an unknown one only refuses); and its press of INPUT_VOX ([press]) began
-     * the burst, which the dispatcher refuses while any input is held or locked out, and transmit quietly. A refusal
-     * gives the record's tag back ([untag]) with no hold, and is not retried while the gate stays open: VOX hears the
-     * next onset once the gate closed, so it fails closed. A refused number never begins a burst later, so transmit
-     * drops its frames.
+     * elsewhere is rejected as in [onRoute]; an unknown one only refuses); the phone is not [locked] when that input is
+     * a USB headset's (D2, plan P17), as a USB audio interface can stay connected with nothing in its jack, keeping its
+     * trust, and a headset plugged into it raises no device event: USB VOX opens only while unlocked; and its press of
+     * INPUT_VOX ([press]) began the burst, which the dispatcher refuses while any input is held or locked out, and
+     * transmit quietly. A refusal gives the record's tag back ([untag]) with no hold, and is not retried while the gate
+     * stays open: VOX hears the next onset once the gate closed, so it fails closed. A refused number never begins a
+     * burst later, so transmit drops its frames. Each open refused as locked on USB goes to the armed run's summary
+     * ([refusedLockedUsb]), and the first after each lock to [lockedUsbOpen] too, for its AUDIT line: a refusal cannot
+     * tell the wearer from someone else holding the phone, so one line a lock records the attempt without one per
+     * utterance. A lock ends at VOX's next read of the phone unlocked, at an evaluation or an open on USB.
      */
     fun onOpen(burst: Int) {
         val why = take(burst)
         if (why == TAKEN) audio.execute { publish() } else untag(burst)
+        if (why == LOCKED_USB) {
+            refusedLockedUsb()
+            if (!lockAudited) lockedUsbOpen()
+            lockAudited = true
+        }
         Timing.event("vox.take b=%d why=%d", burst.toLong(), why.toLong())
     }
 
@@ -340,6 +356,9 @@ internal class Vox(
         dutyCheck = null
     }
 
+    /** Reads [locked]. A read of the phone unlocked ends the lock: the next lock's first refused USB open is audited. */
+    private fun lockedNow(): Boolean = locked().also { if (!it) lockAudited = false }
+
     /** Why the open of [burst] is refused, by the first check that fails (see [onOpen]), or [TAKEN] once it began. */
     private fun take(burst: Int): Int {
         if (record != Record.LIVE || inBurst || voxBurst != 0 || !tagged(burst)) return NOT_LISTENING
@@ -352,6 +371,7 @@ internal class Vox(
             reject()
             return INPUT_MOVED
         }
+        if (input.type == AudioDeviceInfo.TYPE_USB_HEADSET && lockedNow()) return LOCKED_USB
         opening = burst
         val began = press(burst) // transmit's capture of the burst comes back in here, within the press
         opening = 0

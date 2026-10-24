@@ -152,7 +152,9 @@ class PlantTest {
             holdMode = {},
             report = { plant.vox(it.code) },
             lockedConnect = {},
+            lockedUsbOpen = {},
             release = {},
+            refusedLockedUsb = {},
         )
     private val plant: Plant =
         Plant(

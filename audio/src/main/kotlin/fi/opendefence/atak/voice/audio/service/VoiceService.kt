@@ -88,6 +88,7 @@ private const val VOX_PAUSE_FILE = "vox-pause"
  * a work profile that has its own challenge, unlocking the personal side lowers it while ATAK stays locked, and a
  * headset connected then would be trusted. [deviceLocked] is the lock of the user this process runs as, ATAK's, its own
  * challenge included; alone, it reads a lock screen that Smart Lock keeps unlocked, or one with no PIN, as unlocked.
+ * VOX opens nothing on a USB headset while this says locked.
  */
 internal fun voxLocked(
     keyguardLocked: Boolean?,
@@ -373,6 +374,7 @@ class VoiceService : Service() {
                     showVox(state)
                 },
                 lockedConnect = { voxLockedConnects.hit()?.let { auditMark.write("vox_locked_connect", it) } },
+                lockedUsbOpen = { voxLockedUsbOpens.hit()?.let { auditMark.write("vox_locked_usb", it) } },
                 press = { burst -> dispatcher.down(INPUT_VOX, burst) },
                 release = { dispatcher.up(INPUT_VOX) },
                 forget = { dispatcher.forgetVox() },
@@ -383,6 +385,7 @@ class VoiceService : Service() {
                 // the jitter cushion or a track still opening, or a burst stalled with its terminator still to come,
                 // which half-duplex would mute for VOX's whole burst.
                 busy = { voxBusy.busy() || playback.waiting > 0 || playback.queued() > 0 || playback.talking() },
+                refusedLockedUsb = detector::refusedLockedUsb,
             )
         // The cap: VOX's own burst pauses VOX first, its mark written before its record closes; the abort then ends it.
         dispatcher =
@@ -628,6 +631,7 @@ class VoiceService : Service() {
         lateinit var rejections: RejectionLog
         lateinit var foreignStarts: AuditLimiter
         lateinit var voxLockedConnects: AuditLimiter
+        lateinit var voxLockedUsbOpens: AuditLimiter
 
         /** Main thread, from onCreate: the process's first service instance builds the limits, later ones keep them. */
         fun initAudit(context: Context) {
@@ -637,6 +641,7 @@ class VoiceService : Service() {
             rejections = RejectionLog(now, auditMark.primedAt, auditMark::write)
             foreignStarts = AuditLimiter(now, auditMark.primedAt)
             voxLockedConnects = AuditLimiter(now, auditMark.primedAt)
+            voxLockedUsbOpens = AuditLimiter(now, auditMark.primedAt)
         }
     }
 

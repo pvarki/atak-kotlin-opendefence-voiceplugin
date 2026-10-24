@@ -25,7 +25,8 @@ import kotlin.io.path.createTempDirectory
  * VOX's id in the dispatcher records in [calls] too: "down vox b", which transmit takes ([takesPress]) with its capture
  * of b, "up vox" (in [order] as well), which stops transmit, whose capture then ends, and "forget vox". The record's
  * routed input ([recordInput]) is the last one it reported, [carries] says whether its frames carry the open's number,
- * and [busy] stands for D3's busy rule.
+ * and [busy] stands for D3's busy rule. What VOX tells its run's summary records in [sends]: "refused locked on USB";
+ * the first such refusal after each lock, for its AUDIT line, counts in [lockedUsbOpens].
  */
 internal class VoxRig(
     private val bluetooth: Boolean = true, // VOX_BLUETOOTH's production value aside: HeadsetRouteTest pins that
@@ -60,10 +61,13 @@ internal class VoxRig(
 
     val calls = mutableListOf<String>()
     val order = mutableListOf<String>()
+    val sends = mutableListOf<String>()
     var generation = 0 // the last hold's
         private set
     val reports = mutableListOf<VoxState>()
     var lockedConnects = 0
+        private set
+    var lockedUsbOpens = 0
         private set
 
     var vox: Vox = newVox()
@@ -95,6 +99,7 @@ internal class VoxRig(
             },
             report = { reports += it },
             lockedConnect = { lockedConnects++ },
+            lockedUsbOpen = { lockedUsbOpens++ },
             press = { b ->
                 calls += "down vox $b"
                 if (takesPress) vox.capture(b) // transmit's start, within the dispatcher's down
@@ -110,6 +115,7 @@ internal class VoxRig(
             tagged = { carries },
             routed = { recordInput },
             busy = { busy },
+            refusedLockedUsb = { sends += "refused locked on USB" },
             now = { scheduler.now },
             bluetooth = bluetooth,
         )

@@ -30,8 +30,9 @@ internal const val VOX_WARM_FRAMES = ((PRIME_ALIVE_COLD_MS + COLD_SCO_HOLD_MS) /
  * (VoxBusy).
  *
  * It logs one numbers-only summary per armed run ([summary], on the audio thread): its frames and the all-zero ones,
- * and in TIMING the longest gap between frames, which the device check reads, the gate's opens and open frames, which a
- * silent dry run counts, and the busy frames. It keeps no frame and logs no level, floor or time of an open.
+ * and the opens Vox refused as the phone was locked on a USB headset ([refusedLockedUsb]); and in TIMING the longest
+ * gap between frames, which the device check reads, the gate's opens and open frames, which a silent dry run counts,
+ * and the busy frames. It keeps no frame and logs no level, floor or time of an open.
  */
 internal class VoxDetector(
     private val gate: VoxGate = VoxGate(VOX_WARM_FRAMES),
@@ -50,6 +51,8 @@ internal class VoxDetector(
     @Volatile private var last = 0L
 
     @Volatile private var longestGap = 0L
+
+    private var lockedUsb = 0L // the audio thread's, like summary()
 
     /** A frame released under [hold]: the gate decides on it, and the decision is counted. True while the gate is open. */
     @Synchronized fun onFrame(
@@ -77,6 +80,11 @@ internal class VoxDetector(
         return open
     }
 
+    /** Vox refused an open as the phone was locked on a USB headset (on the audio thread). */
+    fun refusedLockedUsb() {
+        lockedUsb++
+    }
+
     /** An armed run ended: its numbers, once. The gate stays as it is, as the next run's first frame resets it. */
     fun summary() {
         val n = frames.getAndSet(0)
@@ -84,11 +92,13 @@ internal class VoxDetector(
         val o = opens.getAndSet(0)
         val f = openFrames.getAndSet(0)
         val b = busyFrames.getAndSet(0)
+        val l = lockedUsb
+        lockedUsb = 0L
         val gap = longestGap
         last = 0L
         longestGap = 0L
         if (n == 0L) return
-        Log.i(TAG, "VOX armed run: $n frames, $z all zero")
+        Log.i(TAG, "VOX armed run: $n frames, $z all zero, $l refused locked on USB")
         Timing.event("vox.run frames=%d zero=%d gap=%d opens=%d open=%d", n, z, gap, o, f)
         Timing.event("vox.busy frames=%d", b)
     }
