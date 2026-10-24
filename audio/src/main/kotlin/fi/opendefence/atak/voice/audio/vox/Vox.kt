@@ -2,12 +2,9 @@
 package fi.opendefence.atak.voice.audio.vox
 
 import android.media.AudioDeviceInfo
-import android.os.SystemClock
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
-import fi.opendefence.atak.voice.audio.after
-import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.route.HeadsetRoute
 import fi.opendefence.atak.voice.audio.route.HeadsetVerdict
@@ -15,8 +12,7 @@ import fi.opendefence.atak.voice.audio.route.Port
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.route.VOX_BLUETOOTH
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.Executor
 
 // TIMING's vox.take: the first of onOpen's checks that refused the open, or TAKEN.
 private const val TAKEN = 0
@@ -46,7 +42,6 @@ internal enum class VoxState(
     PAUSED_MIC(IVoiceListener.VOX_PAUSED_MIC, VoxNotice.PAUSED),
     PAUSED_USER(IVoiceListener.VOX_PAUSED_USER, VoxNotice.PAUSED),
     PAUSED_CAP(IVoiceListener.VOX_PAUSED_CAP, VoxNotice.PAUSED),
-    PAUSED_DUTY(IVoiceListener.VOX_PAUSED_DUTY, VoxNotice.PAUSED),
     NO_HEADSET(IVoiceListener.VOX_NO_HEADSET, VoxNotice.NONE),
     NOT_ARMED(IVoiceListener.VOX_NOT_ARMED, VoxNotice.NONE),
     WAITING_NET(IVoiceListener.VOX_WAITING_NET, VoxNotice.NONE),
@@ -106,12 +101,9 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
  * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
- * on, ARMED, HELD_BACK or OPEN (USER); the dispatcher's 30 s cap on VOX's own burst ([capped], CAP); more than
- * [DUTY_MAX_MS] on air within any [DUTY_WINDOW_MS] (D3, DUTY), which a timer checks at the soonest the running burst
- * can pass it, a frame after, so a burst is cut within a frame of it, and a burst that ended past it inside that frame
- * pauses VOX at its end. The first reason latches and is written to [mark] before the record closes, so it outlives
- * re-attaches and restarts. Only a manual press ([pressed]) or the switch going off lifts it, and only a lift clears
- * the time on air, which [now] times and only memory keeps: a restart starts it empty.
+ * on, ARMED, HELD_BACK or OPEN (USER); the dispatcher's 30 s cap on VOX's own burst ([capped], CAP). The first reason
+ * latches and is written to [mark] before the record closes, so it outlives re-attaches and restarts. Only a manual
+ * press ([pressed]) or the switch going off lifts it.
  *
  * [report] hears each change once, and the state again at each attach ([attached]) and each switch call, by
  * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), OPEN
@@ -123,7 +115,7 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  * queued behind it. Other apps' players, and the end of their tail, have the report checked again ([othersChanged]).
  */
 internal class Vox(
-    private val audio: ScheduledExecutorService,
+    private val audio: Executor,
     private val scoLink: ScoLink,
     private val mark: VoxPauseMark,
     private val devices: () -> RouteSnapshot,
@@ -158,7 +150,6 @@ internal class Vox(
     private val onAir: (on: Boolean) -> Unit, // VOX's burst went on air or came off it, for its run's summary
     private val refusedBusy: () -> Unit, // an open refused as [busy], for its run's summary
     private val refusedLockedUsb: () -> Unit, // an open refused as locked on a USB headset, for its run's summary
-    private val now: () -> Long = SystemClock::elapsedRealtime, // the duty cycle's clock, in ms
     private val bluetooth: Boolean = VOX_BLUETOOTH,
 ) {
     private enum class Link { NONE, ACQUIRING, UP }
@@ -181,8 +172,6 @@ internal class Vox(
     private var voxBurst = 0 // VOX's running burst, 0 for none: VOX holds INPUT_VOX exactly while it is set
     private var opening = 0 // the burst [onOpen] presses for, while it does: transmit's capture of it is VOX's own
     private var ending = BY_TRANSMIT // what ends the running burst, for TIMING: transmit, unless VOX ends it
-    private val duty = VoxDuty()
-    private var dutyCheck: ScheduledFuture<*>? = null // the running burst's
     private var reported = VoxState.OFF
     private var heard = false // the attached listener heard [reported]
 
@@ -380,8 +369,6 @@ internal class Vox(
         link = Link.NONE
         record = Record.NONE
         voxBurst = 0
-        dutyCheck?.cancel(false)
-        dutyCheck = null
     }
 
     /** Reads [locked]. A read of the phone unlocked ends the lock: the next lock's first refused USB open is audited. */
@@ -404,27 +391,8 @@ internal class Vox(
         val began = press(burst) // transmit's capture of the burst comes back in here, within the press
         opening = 0
         if (!began) return REFUSED
-        duty.open(now())
         onAir(true)
-        checkDuty()
         return TAKEN
-    }
-
-    /**
-     * The running burst's duty check, at the soonest its time on air can pass [DUTY_MAX_MS], a frame after it. Spans
-     * that slid out of the window meanwhile only put the crossing off, so the check is set again for it: none is late.
-     */
-    private fun checkDuty() {
-        val due = (DUTY_MAX_MS - duty.usedMs(now())).coerceAtLeast(0) + FRAME_MS
-        dutyCheck =
-            audio.after(due) {
-                dutyCheck = null
-                when {
-                    voxBurst == 0 -> Unit
-                    duty.usedMs(now()) > DUTY_MAX_MS -> pauseFor(VoxPause.DUTY)
-                    else -> checkDuty()
-                }
-            }
     }
 
     /**
@@ -442,25 +410,17 @@ internal class Vox(
      * VOX's burst ended, whatever ended it: transmit is inside its stop or abort, past the burst's capture. The id is
      * forgotten, never released, as a release from in here would stop transmit again and send a second terminator; the
      * record, VOX's again if it still runs, is untagged with no hold, so the detector hears it on with no warm-up (M6b
-     * §11). The report follows once the task that ended the burst is done, and so does a DUTY pause if the burst ended
-     * past the limit inside its check's frame: from in here, the pause's close and mark would come ahead of the
-     * terminator.
+     * §11). The report follows once the task that ended the burst is done.
      */
     private fun ended() {
         val burst = voxBurst
         voxBurst = 0
         forget()
-        duty.close(now())
         onAir(false)
-        dutyCheck?.cancel(false)
-        dutyCheck = null
         untag(burst)
         Timing.event("vox.end b=%d by=%d", burst.toLong(), ending.toLong())
         ending = BY_TRANSMIT
-        audio.execute {
-            if (duty.usedMs(now()) > DUTY_MAX_MS) pauseFor(VoxPause.DUTY) // a press that ended it, too: it lifted nothing
-            publish()
-        }
+        audio.execute { publish() }
     }
 
     /** The record routed off the checked headset: it closes, and the headset stays rejected until the devices change. */
@@ -558,15 +518,12 @@ internal class Vox(
     }
 
     /**
-     * Lifts the pause in force, and clears the time on air with it. With none in force a press or the switch going off
-     * keeps the time, so D3 counts across presses: one now and then never starts it over. Each lift goes to [lifted]
-     * with its reason and what lifted it, a press ([byPress]) or the switch, for its AUDIT line: VOX may send again,
-     * and any code under ATAK's UID can press or switch (plan P19). A pause a start reads from [mark] shows only in its
-     * lift.
+     * Lifts the pause in force. Each lift goes to [lifted] with its reason and what lifted it, a press ([byPress]) or
+     * the switch, for its AUDIT line: VOX may send again, and any code under ATAK's UID can press or switch
+     * (plan P19). A pause a start reads from [mark] shows only in its lift.
      */
     private fun lift(byPress: Boolean) {
         val reason = pause ?: return
-        duty.clear()
         pause = null
         mark.erase()
         lifted(reason, byPress)
@@ -604,5 +561,4 @@ private val VoxPause.state: VoxState
             VoxPause.MIC -> VoxState.PAUSED_MIC
             VoxPause.USER -> VoxState.PAUSED_USER
             VoxPause.CAP -> VoxState.PAUSED_CAP
-            VoxPause.DUTY -> VoxState.PAUSED_DUTY
         }

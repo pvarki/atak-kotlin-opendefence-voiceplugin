@@ -129,7 +129,6 @@ internal class VoxRig(
             onAir = { on -> sends += if (on) "on air" else "off air" },
             refusedBusy = { sends += "refused busy" },
             refusedLockedUsb = { sends += "refused locked on USB" },
-            now = { scheduler.now },
             bluetooth = bluetooth,
         )
 

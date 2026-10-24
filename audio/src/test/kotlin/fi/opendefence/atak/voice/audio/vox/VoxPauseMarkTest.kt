@@ -43,7 +43,7 @@ class VoxPauseMarkTest {
     }
 
     @Test
-    fun `every reason, the cap's and the duty limit's too, is found by a new process`() {
+    fun `every reason, the cap's too, is found by a new process`() {
         for (pause in VoxPause.entries) {
             VoxPauseMark(file).erase()
             VoxPauseMark(file).write(pause)

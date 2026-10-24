@@ -78,7 +78,6 @@ class VoxSendTest {
             onAir = {},
             refusedBusy = {},
             refusedLockedUsb = {},
-            now = { rig.scheduler.now },
         ).also {
             rig.onCapture = it::capture
             rig.onPttAlso = { state -> if (state == PTT_IDLE) rig.scheduler.execute { it.evaluate() } }

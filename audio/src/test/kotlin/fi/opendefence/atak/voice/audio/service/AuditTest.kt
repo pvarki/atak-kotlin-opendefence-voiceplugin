@@ -94,13 +94,13 @@ class AuditTest {
     fun `VOX's lifts log each reason and lifter as a stream of its own, so no count mixes two`() {
         now = 0
         val log = VoxLiftLog({ now }, null, ::audit)
-        log.lifted(VoxPause.DUTY, byPress = true)
-        log.lifted(VoxPause.DUTY, byPress = false)
+        log.lifted(VoxPause.USER, byPress = true)
+        log.lifted(VoxPause.USER, byPress = false)
         log.lifted(VoxPause.MIC, byPress = false)
-        repeat(3) { log.lifted(VoxPause.DUTY, byPress = true) }
+        repeat(3) { log.lifted(VoxPause.USER, byPress = true) }
         now = REJECT_LOG_EVERY_MS
-        log.lifted(VoxPause.DUTY, byPress = true)
-        val lines = listOf("DUTY by=press", "DUTY by=switch", "MIC by=switch", "DUTY by=press count=4")
+        log.lifted(VoxPause.USER, byPress = true)
+        val lines = listOf("USER by=press", "USER by=switch", "MIC by=switch", "USER by=press count=4")
         assertEquals(lines.map { "AUDIT vox_pause_lifted reason=$it" }, audits())
     }
 

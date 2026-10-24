@@ -26,7 +26,6 @@ import fi.opendefence.atak.voice.audio.vox.VoxState.NO_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.OFF
 import fi.opendefence.atak.voice.audio.vox.VoxState.OPEN
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_CAP
-import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_DUTY
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_MIC
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_USER
@@ -481,7 +480,7 @@ class VoxTest {
         assertEquals(
             mapOf(
                 VoxNotice.ON to setOf(ARMED, OPEN, HELD_BACK),
-                VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, PAUSED_CAP, PAUSED_DUTY),
+                VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, PAUSED_CAP),
                 VoxNotice.NONE to setOf(OFF, NO_HEADSET, NOT_ARMED, WAITING_NET),
             ),
             VoxState.entries.groupBy { it.notice }.mapValues { it.value.toSet() },
@@ -774,98 +773,6 @@ class VoxTest {
         rig.vox.pressed()
         assertNull(rig.mark.read())
         assertEquals("arm", rig.calls.last())
-    }
-
-    /** VOX's own burst [burst], on air for [ms] from its open to its gate's close. */
-    private fun onAir(
-        burst: Int,
-        ms: Long,
-    ) {
-        rig.vox.onOpen(burst)
-        rig.scheduler.advance(ms)
-        rig.vox.onClose(burst)
-    }
-
-    @Test
-    fun `more than 60 s on air within 2 minutes pauses VOX mid-burst, within a frame of the crossing`() {
-        rig.armWired()
-        onAir(VOX, 29_000)
-        rig.scheduler.advance(1_000)
-        onAir(VOX - 1, 29_000)
-        rig.scheduler.advance(1_000)
-        rig.vox.onOpen(VOX - 2)
-        rig.scheduler.advance(2_000 + FRAME_MS - 1L) // 60 s on air, then a frame less 1 ms
-        assertEquals(OPEN, rig.reports.last())
-        rig.calls.clear()
-        rig.scheduler.advance(1)
-        assertEquals(PAUSED_DUTY, rig.reports.last())
-        assertEquals(listOf("up vox", "forget vox", "untag -4", "stop"), rig.calls, "an orderly end")
-    }
-
-    @Test
-    fun `a burst that ends past 60 s on air inside its check's frame pauses VOX at its end`() {
-        rig.armWired()
-        onAir(VOX, 29_000)
-        rig.scheduler.advance(1_000)
-        onAir(VOX - 1, 29_000)
-        rig.scheduler.advance(1_000)
-        onAir(VOX - 2, 2_010) // 60.01 s on air, ended 10 ms ahead of its check
-        assertEquals(OPEN, rig.reports.last(), "until the task that ended the burst is done")
-        rig.calls.clear()
-        rig.scheduler.runUntilIdle()
-        assertEquals(PAUSED_DUTY, rig.reports.last())
-        assertEquals(VoxPause.DUTY, rig.mark.read())
-        assertEquals(listOf("stop"), rig.calls)
-        rig.vox.onOpen(VOX - 3)
-        assertEquals(listOf("stop", "untag -5"), rig.calls, "the next onset is refused")
-    }
-
-    @Test
-    fun `exactly 60 s on air does not pause VOX, while older time slides out under a running burst as fast as it adds up`() {
-        rig.armWired()
-        onAir(VOX, 60_000)
-        rig.scheduler.advance(60_000)
-        rig.vox.onOpen(VOX - 1)
-        rig.scheduler.advance(60_000) // 60 s on air in the window throughout, checked again a frame at a time
-        assertEquals(OPEN, rig.reports.last())
-        rig.scheduler.advance(FRAME_MS.toLong())
-        assertEquals(PAUSED_DUTY, rig.reports.last())
-    }
-
-    @Test
-    fun `a press with no pause in force keeps the time on air, so D3 counts across presses`() {
-        rig.armWired()
-        onAir(VOX, 29_000)
-        rig.scheduler.advance(1_000)
-        rig.vox.onOpen(VOX - 1)
-        rig.scheduler.advance(29_000)
-        rig.vox.capture(null) // a press: the dispatcher ends VOX's burst within transmit, 58 s on air in all,
-        rig.vox.capture(4) // and begins the press's own,
-        rig.vox.pressed() // with no pause in force: nothing to lift
-        rig.vox.capture(null)
-        rig.routed(WIRED_IN)
-        rig.scheduler.advance(1_000)
-        assertEquals(ARMED, rig.reports.last())
-        rig.vox.onOpen(VOX - 2)
-        rig.scheduler.advance(2_000 + FRAME_MS.toLong()) // 60 s on air in the window, and a frame
-        assertEquals(PAUSED_DUTY, rig.reports.last())
-    }
-
-    @Test
-    fun `time on air slides out of the window, and a press that lifts a pause clears it`() {
-        rig.armWired()
-        onAir(VOX, 50_000)
-        rig.scheduler.advance(75_000)
-        onAir(VOX - 1, 50_000) // at most 50 s on air in any 2 minutes
-        assertFalse(PAUSED_DUTY in rig.reports)
-        rig.vox.onOpen(VOX - 2)
-        rig.scheduler.advance(10_000 + FRAME_MS.toLong()) // the second burst's 50 s, and 10 s more
-        assertEquals(PAUSED_DUTY, rig.reports.last())
-        rig.vox.pressed()
-        rig.routed(WIRED_IN)
-        onAir(VOX - 3, 20_000)
-        rig.scheduler.advance(DUTY_WINDOW_MS)
-        assertEquals(listOf(PAUSED_DUTY, ARMED, OPEN, ARMED), rig.reports.takeLast(4), "no second pause")
     }
 
     @Test

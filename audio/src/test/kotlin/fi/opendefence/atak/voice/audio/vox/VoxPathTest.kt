@@ -100,7 +100,6 @@ class VoxPathTest {
             onAir = detector::onAir,
             refusedBusy = detector::refusedBusy,
             refusedLockedUsb = detector::refusedLockedUsb,
-            now = { audio.now },
         ).also {
             rig.onCapture = it::capture
             rig.onPttAlso = { state -> if (state == PTT_IDLE) audio.execute { it.evaluate() } } // as Plant does
