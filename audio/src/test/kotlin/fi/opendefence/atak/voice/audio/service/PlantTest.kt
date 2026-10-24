@@ -218,12 +218,12 @@ class PlantTest {
         voxDir.deleteRecursively()
     }
 
-    /** VOX armed on a wired headset and then paused by a silenced record: what only a manual press lifts. */
+    /** VOX armed on a wired headset and then paused by a fault on its record: what only a manual press lifts. */
     private fun pauseVox() {
         plant.setVox(true)
         scheduler.runUntilIdle()
         vox.onRoute(WIRED_IN, voxArms)
-        vox.onSilenced(true)
+        vox.onFault()
         assertEquals(VoxPause.MIC, voxMark.read())
     }
 

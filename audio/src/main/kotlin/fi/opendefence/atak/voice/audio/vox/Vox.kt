@@ -94,9 +94,10 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  * hold, so no warm-up. Each burst's span on air ([onAir]) goes to the armed run's summary, which the detector logs.
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
- * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
- * on, ARMED or OPEN (USER). The first reason latches and is written to [mark] before the record closes, so it outlives
- * re-attaches and restarts. Only a manual press ([pressed]) or the switch going off lifts it.
+ * waits for transmit to end (HEADSET); VOX's record failed (MIC); the notification's Pause, while VOX is on, ARMED or
+ * OPEN (USER). The first reason latches and is written to [mark] before the record closes, so it outlives re-attaches
+ * and restarts. Only a manual press ([pressed]) or the switch going off lifts it. A record the platform silences is no
+ * pause: it records on, as Mumla's does, and nothing gets its zeros (CaptureLoop).
  *
  * [report] hears each change once, and the state again at each attach ([attached]) and each switch call, by
  * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), OPEN
@@ -314,11 +315,6 @@ internal class Vox(
             return
         }
         reject()
-    }
-
-    /** The platform silences the live record, or lets go: silencing VOX's record pauses VOX. */
-    fun onSilenced(silenced: Boolean) {
-        if (silenced && record != Record.NONE) pauseFor(VoxPause.MIC)
     }
 
     /** A capture fault: one on VOX's record pauses VOX. True when the record was VOX's, so no burst is to end. */

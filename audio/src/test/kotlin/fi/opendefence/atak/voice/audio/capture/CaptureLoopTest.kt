@@ -355,6 +355,19 @@ class CaptureLoopTest {
     }
 
     @Test
+    fun `a silencing ends a VOX burst at its first silenced frame, even one that lands on the onset`() {
+        val vox = VoxLoop { it >= 5 }
+        vox.pump(8) { if (it == 7) vox.loop.reportSilenced(true) } // the platform silences the record under the burst
+        assertEquals(opened + listOf("detect f6", "frame -2 f6", "close -2"), vox.events)
+        // The main thread silences the record while the capture thread decides the open: the onset still goes out.
+        val raced = VoxLoop { it >= 5 }
+        raced.inDetect = { if (it == 5) raced.loop.reportSilenced(true) }
+        raced.pump(500) // 10 s silenced
+        assertEquals(opened + "close -2", raced.events, "the first silenced frame ends the burst")
+        assertEquals(IDLE_TAG, raced.loop.burst)
+    }
+
+    @Test
     fun `a restart ends a VOX burst, and no ring spans two records`() {
         val vox = VoxLoop { it >= 5 }
         vox.pump(10) { if (it == 7) vox.loop.requestRestart() } // the record reopens in place after read 7

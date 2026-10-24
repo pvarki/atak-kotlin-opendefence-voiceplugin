@@ -127,9 +127,9 @@ class VoxTest {
     }
 
     @Test
-    fun `a silenced record pauses VOX, the first reason latches, and the pause outlives a restart until a press`() {
+    fun `a fault pauses VOX, the first reason latches, and the pause outlives a restart until a press`() {
         rig.armWired()
-        rig.vox.onSilenced(true)
+        assertTrue(rig.vox.onFault())
         assertEquals("stop", rig.calls.last())
         assertFalse(rig.vox.onFault(), "no record left: a later fault takes today's path")
         rig.vox.setSwitch(true) // a replayed switch never lifts a pause
@@ -144,10 +144,10 @@ class VoxTest {
     }
 
     @Test
-    fun `a record silenced from its start pauses VOX before its input checks out`() {
+    fun `a record that fails at its start pauses VOX before its input checks out`() {
         rig.plugWired()
         rig.vox.setSwitch(true)
-        rig.vox.onSilenced(true) // another app records, or the privacy toggle is on
+        rig.vox.onFault() // it did not start
         rig.routed(WIRED_IN) // a report the close overtook
         assertEquals(listOf("arm", "stop"), rig.calls)
         assertEquals(listOf(OFF, OFF, PAUSED_MIC), rig.reports)
@@ -235,7 +235,7 @@ class VoxTest {
         rig.vox.setSwitch(true)
         rig.sco.comeUp()
         rig.routed(EARBUDS_IN)
-        rig.vox.onSilenced(true)
+        rig.vox.onFault()
         assertEquals(PAUSED_MIC, rig.reports.last())
         assertEquals(listOf("mode on", "stop", "mode off"), rig.order)
     }
@@ -704,7 +704,6 @@ class VoxTest {
         ends(PAUSED_USER) { vox.pauseByUser() }
         ends(OFF) { vox.setSwitch(false) }
         ends(NO_HEADSET) { unplug() }
-        ends(PAUSED_MIC) { vox.onSilenced(true) }
         ends(PAUSED_MIC) { assertTrue(vox.onFault()) }
         ends(ARMED, then = "arm") { plugUsb() } // a re-check: never OPEN once its burst ended
     }
@@ -768,7 +767,7 @@ class VoxTest {
         rig.vox.pauseByUser()
         rig.vox.pressed()
         rig.routed(WIRED_IN)
-        rig.vox.onSilenced(true)
+        rig.vox.onFault()
         rig.vox.setSwitch(false)
         rig.vox.setSwitch(false) // nothing left to lift
         assertEquals(listOf("I/ODVoice: VOX paused: USER", "I/ODVoice: VOX paused: MIC"), Log.lines)

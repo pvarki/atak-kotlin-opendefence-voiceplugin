@@ -237,12 +237,7 @@ class VoiceService : Service() {
                         }
                     }
                 },
-                onSilenced = { burst, silenced ->
-                    onAudio {
-                        vox.onSilenced(silenced) // VOX pauses first, so the abort's capture(null) closes its record
-                        tx.onCaptureSilenced(burst, silenced)
-                    }
-                },
+                onSilenced = { burst, silenced -> onAudio { tx.onCaptureSilenced(burst, silenced) } },
                 detect = detector::onFrame,
                 onVoxOpen = { burst -> onAudio { vox.onOpen(burst) } },
                 onVoxClose = { burst -> onAudio { vox.onClose(burst) } },

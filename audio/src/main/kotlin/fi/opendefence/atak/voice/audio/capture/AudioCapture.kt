@@ -258,6 +258,7 @@ internal class CaptureLoop(
         when {
             silenced -> {
                 prev = null // a silenced record reads zeros, which nothing gets
+                endVox(b) // as a held frame does: a silencing that lands on VOX's onset leaves no burst on air
             }
 
             pressTag(b) -> {
