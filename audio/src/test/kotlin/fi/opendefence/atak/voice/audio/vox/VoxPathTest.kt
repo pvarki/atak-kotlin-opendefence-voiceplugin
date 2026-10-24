@@ -51,7 +51,7 @@ class VoxPathTest {
     private val reads = mutableListOf<ShortArray>() // every frame the record read, by identity
     private var queuedUntil = 0L // our voice waits to play until then, in ms: the open's busy rule (playback.queued())
     private val ids = AtomicInteger(IDLE_TAG) // VOX's numbers, which every run of the capture shares
-    private val detector = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }, now = { MILLISECONDS.toNanos(audio.now) }, whose = { 0 })
+    private val detector = VoxDetector(now = { MILLISECONDS.toNanos(audio.now) }, whose = { 0 })
 
     private val loop: CaptureLoop =
         CaptureLoop(
@@ -147,7 +147,7 @@ class VoxPathTest {
             reopen = { fail("a reopen") },
         )
         audio.runUntilIdle()
-        return VoxGate(VOX_WARM_FRAMES) { 0.0 }.decide(sound)
+        return VoxGate(VOX_WARM_FRAMES).decide(sound)
     }
 
     /**
@@ -194,11 +194,11 @@ class VoxPathTest {
         )
         assertEquals(IDLE_TAG, loop.burst)
         assertEquals(
-            "VOX armed run: 450 frames, 0 all zero, 2 opens on air for 4 s, 0 frames sent while ours played, " +
+            "VOX armed run: 450 frames, 0 all zero, 2 opens on air for 2 s, 0 frames sent while ours played, " +
                 "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 0 refused busy, " +
                 "0 refused locked on USB",
             summary(),
-            "each 1 s utterance on air from its take to its gate's close, 89 frames on",
+            "each 1 s utterance on air from its take to its gate's close, 62 frames on",
         )
     }
 
@@ -253,7 +253,7 @@ class VoxPathTest {
             "refused as busy, and not tried again while the gate stayed open",
         )
         assertEquals(
-            "VOX armed run: 450 frames, 0 all zero, 1 opens on air for 2 s, 0 frames sent while ours played, " +
+            "VOX armed run: 450 frames, 0 all zero, 1 opens on air for 1 s, 0 frames sent while ours played, " +
                 "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 1 refused busy, " +
                 "0 refused locked on USB",
             summary(),

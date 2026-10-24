@@ -15,8 +15,7 @@ internal const val BUSY_OTHERS = 2
 
 /**
  * D3's busy rule as amended (VOICE-ROADMAP §1.3, M6c): while audio plays that the microphone may hear, VOX's gate
- * decides no onset and its floor learns nothing (VoxGate), so neither the net's voice, our tones nor another app's sound
- * opens VOX, and a floor the echo canceller pulled down under the playback does not open it on the room's own noise
+ * decides no onset (VoxGate), so neither the net's voice, our tones nor another app's sound opens VOX while it plays or
  * afterwards. Our audio is busy until what the track held after its last audible write has played, plus transmit's tone
  * tail, [TONE_TAIL_MS] or [TONE_TAIL_SCO_MS] over SCO, which stand for the same thing: audio that left the track can still
  * reach the microphone. Only audible writes count ([heard], from the writer), never the warm track's silence. Another

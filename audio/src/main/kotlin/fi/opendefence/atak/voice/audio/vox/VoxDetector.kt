@@ -47,8 +47,8 @@ private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
  *
  * It keeps no frame. From what the gate shows around each frame it logs at INFO each open of the gate, with the opening
  * frame's level and the threshold, and each close, a new input's reset among them, with the time the gate stayed open;
- * and with [levels], at DEBUG, for each second of an input's frames the highest and lowest frame level, the floor, the
- * threshold and the loud frames. Levels are in dBFS and times in seconds, to a tenth; no line is logged per frame.
+ * and with [levels], at DEBUG, for each second of an input's frames the highest and lowest frame level, the gate's two
+ * thresholds and the loud frames. Levels are in dBFS and times in seconds, to a tenth; no line is logged per frame.
  */
 internal class VoxDetector(
     private val gate: VoxGate = VoxGate(VOX_WARM_FRAMES),
@@ -155,8 +155,8 @@ internal class VoxDetector(
         second = 0
         Log.d(
             TAG,
-            "VOX levels: max ${tenths(top)} dBFS, min ${tenths(bottom)} dBFS, floor ${tenths(gate.floor)} dBFS, " +
-                "threshold ${tenths(gate.threshold)} dBFS, $loud loud frames",
+            "VOX levels: max ${tenths(top)} dBFS, min ${tenths(bottom)} dBFS, start ${tenths(gate.start)} dBFS, " +
+                "continue ${tenths(gate.keep)} dBFS, $loud loud frames",
         )
     }
 

@@ -103,9 +103,9 @@ private class Clip(
 /**
  * VOX's gate on recorded speech (VOICE-ROADMAP M6b, the acceptance as tested): the regression set in resources/vox,
  * whose SOURCES.md gives each clip's source, reader, text and cut. Each clip is upsampled to 48 kHz, its active level
- * after the reference high-pass set to -26 or -40 dBFS, and laid over seeded white, pink or brown noise at SNR 30, 20 or
- * 15 dB, after 2 s of the noise alone and with 3 s after it: 216 trials, on the shortest hold, the worst case for a
- * clipped ending. The labels come from the clean clip, so no label file exists.
+ * after the reference high-pass set to -26 or -40 dBFS, and laid over seeded white, pink or brown noise at -70, -60 or
+ * -55 dBFS, under the continue threshold as any noise over the start one opens the gate, after 2 s of the noise alone
+ * and with 3 s after it: 216 trials. The labels come from the clean clip, so no label file exists.
  */
 class VoxRegressionTest {
     @Test
@@ -122,10 +122,10 @@ class VoxRegressionTest {
 
     /**
      * The detectable onset is the first 10 ms block from which four blocks in a row of speech plus the mean noise power
-     * are each 13 dB or more over the noise; the end is the last block whose clean level is at or over both the noise
-     * and the active level less 30 dB. Nothing opens in the lead-in; at least 98 % of trials open; and each that opens
-     * does so once up to 1 s after its end, decides at most 60 ms after its detectable onset where it has one, and stays
-     * open from the decision through its end.
+     * are each 1 dB or more over the start threshold; the end is the last block whose clean level is at or over both
+     * the noise and the active level less 30 dB. Nothing opens in the lead-in; at least 98 % of trials open; and each
+     * that opens does so once up to 1 s after its end, decides at most 60 ms after its detectable onset where it has
+     * one, and stays open from the decision through its end.
      */
     @Test
     fun `recorded speech opens once, on time, and stays open to its end`() {
@@ -138,10 +138,10 @@ class VoxRegressionTest {
             for (noise in listOf(Noise.WHITE, Noise.PINK, Noise.BROWN)) {
                 val unit = noise.of(0.0, size.toDouble() / SAMPLE_RATE_HZ, 100L * c + noise.ordinal)
                 for (level in listOf(-26.0, -40.0)) {
-                    for (snr in listOf(30.0, 20.0, 15.0)) {
+                    for (under in listOf(-70.0, -60.0, -55.0)) {
                         trials++
-                        val trial = "$name in $noise noise at SNR $snr dB, speech at $level dBFS"
-                        val broken = broken(clip, unit, level, snr)
+                        val trial = "$name in $noise noise at $under dBFS, speech at $level dBFS"
+                        val broken = broken(clip, unit, level, under)
                         if (broken == null) missed += trial else failures += broken.map { "$trial: $it" }
                     }
                 }
@@ -154,22 +154,22 @@ class VoxRegressionTest {
 
     /**
      * The rules one trial breaks, or null when the gate never opens: [clip] at [level] dBFS over [unit], a 0 dBFS noise,
-     * at [snr] dB under it.
+     * brought to [under] dBFS.
      */
     private fun broken(
         clip: Clip,
         unit: DoubleArray,
         level: Double,
-        snr: Double,
+        under: Double,
     ): List<String>? {
         val gain = sqrt(power(level) / clip.active)
-        val noise = power(level - snr)
+        val noise = power(under)
         val noiseGain = sqrt(noise / power(0.0))
         val x = DoubleArray(unit.size) { unit[it] * noiseGain }
         for (i in clip.speech.indices) x[LEAD + i] += gain * clip.speech[i]
-        val open = VoxGate(VOX_WARM_FRAMES) { 0.0 }.decide(x)
+        val open = VoxGate(VOX_WARM_FRAMES).decide(x)
         val s = DoubleArray(clip.clean.size) { clip.clean[it] * gain * gain }
-        val detectable = noise * 10.0.pow(1.3) // 13 dB over the noise
+        val detectable = power(-47.0) // 1 dB over the default start threshold
         val onset = (0..s.size - 4).firstOrNull { b -> (b until b + 4).all { s[it] + noise >= detectable } }
         val end = LEAD + (s.indices.last { s[it] >= maxOf(noise, power(level - 30)) } + 1) * BLOCK
         val broken = mutableListOf<String>()

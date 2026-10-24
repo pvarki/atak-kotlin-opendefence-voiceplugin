@@ -2,14 +2,9 @@
 package fi.opendefence.atak.voice.audio.vox
 
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
-import java.security.SecureRandom
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.log10
-import kotlin.math.log2
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -20,62 +15,17 @@ import kotlin.math.sqrt
  */
 private const val HPF_HZ = 150.0
 
-/**
- * A frame this far over the floor is loud (VOICE-ROADMAP §1.3). Stationary noise's 99.9th-percentile frame lies up to
- * 5.1 dB over its mean (an 80 Hz-wide whine; white noise 0.6), and the floor settles 0 to 1.9 dB under the mean, which
- * leaves about 5 dB of margin.
- */
-private const val OPEN_DB = 12.0
+/** The default start threshold, -48 dBFS: Mumla's default detection threshold, 50 of 100 on a 1 + dB/96 scale. */
+private const val START_DBFS = -48.0
+
+/** The hold after the last frame at or over the continue threshold: Mumla's 250 ms, in 20 ms frames rounded up. */
+private const val HOLD_FRAMES = 13
 
 /**
- * The floor's lower clamp, so the threshold never drops under -60 dBFS. Under the call mode's noise suppression the
- * floor sits near -110 dBFS (D51), where 12 dB more opens on any faint sound. -60 dBFS is 16 dB from each of transmit's
- * tuned levels (PRIME_RMS_FLOOR, -76 dBFS; PRIME_RMS_FLOOR_COLD, -44) and 34 dB under -26 dBFS speech. The floor is
- * clamped, not the threshold, so a quiet room re-adapts from -72 dBFS, not from -110.
+ * The continue threshold for a start threshold of [start], both in dBFS: Mumble's own pair, as its Audio Wizard sets
+ * the lower threshold to 0.9 times the upper on its 1 + dB/96 scale. That is 0.9 × [start] - 9.6 dB: -52.8 at -48.
  */
-private const val FLOOR_MIN_DBFS = -72.0
-
-/**
- * The floor's fall a frame, 50 dB/s: it follows a real fall in noise within a second. A near-silent dropout pulls it
- * down as fast, so the noise's return can open the gate once, the more readily the narrower the noise: in 300 trials
- * each, 10 frames (200 ms) never opened in white or pink noise, but opened 6 % of the time in brown noise and 30 to
- * 40 % in a drone or a whine. There 8 frames opened 1 to 3 %, and 6 frames opened the whine once in 2,000 trials.
- */
-private const val FLOOR_DOWN_DB = 1.0
-
-/**
- * The floor's rise a frame, 10 dB/s: it outruns an AGC that raises its gain in silence. WebRTC's AGC2 caps its gain
- * changes at 6 dB/s (max_gain_change_db_per_second, api/audio/audio_processing.h), and ramps of up to 12 dB/s opened
- * nothing.
- */
-private const val FLOOR_UP_DB = 0.2
-
-/**
- * Loud frames in a row (1 s) that leave the floor alone. Speech dips under the threshold within a second and a noise
- * step does not, so the floor climbs under the step, and a step that opened the gate is let go in 2.3 to 7.9 s.
- */
-private const val SUSTAIN_FRAMES = 50
-
-/** The hold's fixed part, 800 ms after the last loud frame (D3). */
-private const val HOLD_FRAMES = 40
-
-/** The half-life of the hold's random tail, 250 ms (VOICE-ROADMAP §1.3; RFC 6562 §4). */
-private const val TAIL_HALF_LIFE_FRAMES = 12.5
-
-/**
- * The whole hold's cap, 2 s: the roadmap's "capped at 2 s", read as a cap on the hold rather than on its tail (owner
- * question 1), so the tail is at most 60 frames.
- */
-private const val HOLD_MAX_FRAMES = 100
-
-/**
- * The frames the gate stays open after a burst's last loud frame, for a uniform [u] in [0, 1): [HOLD_FRAMES] and an
- * exponential tail, P(tail >= k frames) = 2^(-k/12.5) up to [HOLD_MAX_FRAMES] in all. The tail's median is 12 frames
- * (240 ms) and its mean 338 ms, and 3.6 % of tails reach the cap. Drawn once a burst, as RFC 6562's per-talkspurt
- * overhang (P16): where a burst ends does not mark where its speech ended.
- */
-internal fun holdFrames(u: Double): Int =
-    HOLD_FRAMES + minOf(HOLD_MAX_FRAMES - HOLD_FRAMES, floor(-TAIL_HALF_LIFE_FRAMES * log2(1 - u)).toInt())
+internal fun keepFor(start: Double): Double = 0.9 * start - 9.6
 
 /** A level of 0 dBFS: a full-scale square wave's, whose mean square is 32768². */
 private val FULL_SCALE_DB = 20 * log10(32768.0)
@@ -97,42 +47,37 @@ private fun dbfs(
 
 /**
  * VOX's level gate (VOICE-ROADMAP §1.3, M6b), fed the armed record's frames one at a time ([frame]). A frame's level is
- * taken after a [HPF_HZ] high-pass, and the floor follows the noise under it. Two frames in a row [OPEN_DB] over the
- * floor open the gate, the second one's last 10 ms as well, which keeps clicks out; it then stays open for [holdFrames]
- * frames after the last loud one, drawn from [uniform] at construction and at each close, so an open draws nothing. An
+ * taken after a [HPF_HZ] high-pass, and the gate detects speech as Mumble's clients do, by that level against two fixed
+ * thresholds, with no noise floor. A frame is loud at or over [threshold]: the start threshold ([start]) while the gate
+ * is closed, the lower continue threshold ([keep]) while it is open. Two loud frames in a row open the gate, the second
+ * one's last 10 ms as well, which keeps clicks out; it then stays open for [HOLD_FRAMES] frames after the last loud
+ * one, as Mumble's desktop client keeps talking over the lower of its two thresholds and Mumla holds for 250 ms. An
  * all-zero frame (a silenced, dead or not yet live input) restarts the filter and only counts the hold down: neither the
- * floor nor the warm-up hears it.
+ * warm-up nor an onset counts it.
  *
- * For its first [warmFrames] live frames after construction and each [reset] the gate decides nothing, and the floor
- * takes any rise at once while falling [FLOOR_DOWN_DB] a frame. This fails closed: a cold chipset's hiss, a settling AGC
- * or speech in the warm-up leaves the floor at or above the input, which costs a missed onset, never an open.
+ * For its first [warmFrames] live frames after construction and each [reset] the gate decides nothing, so a new input's
+ * cold start opens nothing: a cold SCO chipset's hiss and its uplink's underruns, which transmit's cold-SCO path waits
+ * out too (VOX_WARM_FRAMES). This costs an onset in that time, never an open.
  *
  * A busy frame, one that may hold audio playing (VoxBusy, D3), still runs the filter, so its state stays continuous, but
- * earns no warm-up credit, moves no floor, decides no onset and leaves no loud frame for the next one to pair with: an
- * onset's two frames both come after the busy window (P18), and a floor the echo canceller pulled down under playback
- * cannot open the gate on the room's noise when it returns. It leaves the loud run as it is, so the floor still climbs
- * under a noise step between busy frames, and a step that opened the gate is let go through recurring playback. An
- * open gate counts its hold as before, and a loud busy frame refreshes it, so the wearer's burst is not cut by incoming
- * voice; so can the net's echo over SCO, or another app's sound, keep a burst on air. A busy frame that would have
- * decided an onset on a warm, closed gate is marked [suppressed], once a loud stretch: an armed run's summary counts
- * the onsets that playback kept from going out (VoxDetector).
+ * earns no warm-up credit, decides no onset and leaves no loud frame for the next one to pair with: an onset's two
+ * frames both come after the busy window (P18). An open gate counts its hold as before, and a loud busy frame refreshes
+ * it, so the wearer's burst is not cut by incoming voice; so can the net's echo over SCO, or another app's sound, keep
+ * a burst on air. A busy frame that would have decided an onset on a warm, closed gate is marked [suppressed], once a
+ * loud stretch: an armed run's summary counts the onsets that playback kept from going out (VoxDetector).
  *
- * It keeps two filter values, the floor and the last frame's level, never a sample. A frame takes no lock and allocates
- * nothing, but for the close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose
- * default SecureRandom locks and allocates. It is not thread safe: VoxDetector serializes the capture threads of
- * successive runs, whose last and first reads can overlap.
+ * It keeps two filter values, the thresholds and the last frame's level, never a sample. A frame takes no lock and
+ * allocates nothing. It is not thread safe: VoxDetector serializes the capture threads of successive runs, whose last
+ * and first reads can overlap.
  */
 internal class VoxGate(
     private val warmFrames: Int,
-    private val uniform: () -> Double = SecureRandom()::nextDouble, // the tail's source; tests pass fixed values
 ) {
     private var s1 = 0.0 // the high-pass's state, in transposed direct form II
     private var s2 = 0.0
     private var live = 0 // warm-up frames so far
     private var prevLoud = false
-    private var loudRun = 0 // loud frames in a row, busy ones not counted
     private var hold = 0 // frames the gate stays open after this one, while nothing is loud
-    private var nextHold = holdFrames(uniform()) // the next burst's
     private var wasLoud = false // the last frame was loud, busy or not: a suppressed onset's first frame
     private var heldBack = false // an onset was suppressed since the last frame that was not loud
 
@@ -152,15 +97,25 @@ internal class VoxGate(
     var level = Double.NEGATIVE_INFINITY
         private set
 
-    /** The noise floor, in dBFS. */
-    var floor = FLOOR_MIN_DBFS
+    /** The start threshold, in dBFS: two frames in a row at or over it open a closed gate. */
+    var start = START_DBFS
         private set
 
-    /** The level that makes the next frame loud: [OPEN_DB] over the floor, in dBFS. */
-    val threshold: Double
-        get() = floor + OPEN_DB
+    /** The continue threshold, in dBFS: each frame at or over it refreshes an open gate's hold. */
+    var keep = keepFor(START_DBFS)
+        private set
 
-    /** Whether the gate is open after [pcm], [busy] or not: one pass over it, then the decision and the floor's update. */
+    /** The level that makes the next frame loud, in dBFS: [start] while the gate is closed, [keep] while it is open. */
+    val threshold: Double
+        get() = if (open) keep else start
+
+    /** The start threshold becomes [dbfs], and the continue threshold the one that goes with it ([keepFor]). */
+    fun startAt(dbfs: Double) {
+        start = dbfs
+        keep = keepFor(dbfs)
+    }
+
+    /** Whether the gate is open after [pcm], [busy] or not: one pass over it, then the decision. */
     fun frame(
         pcm: ShortArray,
         busy: Boolean = false,
@@ -189,7 +144,6 @@ internal class VoxGate(
             prevLoud = false
             wasLoud = false
             heldBack = false
-            loudRun = 0
             countDown()
             return open
         }
@@ -203,8 +157,8 @@ internal class VoxGate(
         if (busy) {
             prevLoud = false
             if (open) {
-                if (loud) hold = nextHold else countDown()
-            } else if (live >= warmFrames && afterLoud && loud && !heldBack && dbfs(e2, pcm.size - half) >= threshold) {
+                if (loud) hold = HOLD_FRAMES else countDown()
+            } else if (live >= warmFrames && afterLoud && loud && !heldBack && dbfs(e2, pcm.size - half) >= start) {
                 suppressed = true // the onset this frame would decide, were nothing playing
                 heldBack = true
             }
@@ -212,49 +166,32 @@ internal class VoxGate(
         }
         if (live < warmFrames) {
             live++
-            floor = maxOf(level, floor - FLOOR_DOWN_DB, FLOOR_MIN_DBFS)
             return false
         }
         if (open) {
-            if (loud) hold = nextHold else countDown()
-        } else if (prevLoud && loud && dbfs(e2, pcm.size - half) >= threshold) {
+            if (loud) hold = HOLD_FRAMES else countDown()
+        } else if (prevLoud && loud && dbfs(e2, pcm.size - half) >= start) {
             open = true
-            hold = nextHold
+            hold = HOLD_FRAMES
         }
         prevLoud = loud
-        loudRun = if (loud) loudRun + 1 else 0
-        // Falls with the level; rises when quiet, or a second into a loud run; else holds, as speech dips within a second.
-        floor =
-            when {
-                level < floor -> max(level, floor - FLOOR_DOWN_DB)
-                !loud || loudRun >= SUSTAIN_FRAMES -> min(level, floor + FLOOR_UP_DB)
-                else -> floor
-            }.coerceAtLeast(FLOOR_MIN_DBFS)
         return open
     }
 
-    /** A new input: the filter, the floor and the warm-up start over, and an open gate closes. */
+    /** A new input: the filter and the warm-up start over, and an open gate closes. */
     fun reset() {
         s1 = 0.0
         s2 = 0.0
-        floor = FLOOR_MIN_DBFS
         live = 0
         prevLoud = false
         wasLoud = false
         heldBack = false
-        loudRun = 0
-        if (open) close()
+        open = false
     }
 
     /** One frame with nothing loud: the gate stays open for exactly the hold, and closes on the frame after it. */
     private fun countDown() {
         if (!open) return
-        if (hold == 0) close() else hold--
-    }
-
-    /** The burst is over: the next one's hold is drawn now, so an open draws nothing. */
-    private fun close() {
-        open = false
-        nextHold = holdFrames(uniform())
+        if (hold == 0) open = false else hold--
     }
 }
