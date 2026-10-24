@@ -37,10 +37,10 @@ class VoxDetectorTest {
         detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 1)
         detector.summary()
         detector.summary()
-        // The gate warms on -60 dBFS pink noise, a burst 20 dB over it in frames 150 to 179 opens it after frame 151,
-        // and it closes after frame 193, 42 frames on.
+        // The gate warms on -60 dBFS pink noise, a burst 8 dB over the start threshold in frames 150 to 179 opens it
+        // after frame 151, and it closes after frame 193, 42 frames on.
         val burst = VoxDetector(now = { t })
-        for (frame in frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES))) {
+        for (frame in frames(Noise.PINK.of(-60.0, 10.0, 1).put(Noise.PINK.of(-32.0, 0.6, 2), 150 * FRAME_SAMPLES))) {
             t += 20_000_000L
             burst.onFrame(frame, 1)
         }
@@ -51,7 +51,7 @@ class VoxDetectorTest {
             listOf(
                 "VOX armed run: 2 frames, 1 all zero, $sent",
                 "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
-                "VOX gate opened: level -39.9 dBFS, threshold -48.0 dBFS",
+                "VOX gate opened: level -31.9 dBFS, threshold -40.0 dBFS",
                 "VOX gate closed after 0.8 s",
                 "VOX armed run: 500 frames, 0 all zero, $sent",
                 "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=42",
@@ -76,13 +76,13 @@ class VoxDetectorTest {
         // A 1 kHz sine at -60 dBFS, 30 dB louder in frames 100 to 124, so every frame of a part reads the same: the gate
         // opens after frame 101, and closes after frame 138, 37 frames on.
         val x = frames(sine(1000.0, -60.0, 2.0) + sine(1000.0, -30.0, 0.5) + sine(1000.0, -60.0, 1.5))
-        val gate = listOf("I/ODVoice: VOX gate opened: level -30.0 dBFS, threshold -48.0 dBFS", "I/ODVoice: VOX gate closed after 0.7 s")
+        val gate = listOf("I/ODVoice: VOX gate opened: level -30.0 dBFS, threshold -40.0 dBFS", "I/ODVoice: VOX gate closed after 0.7 s")
         for (levels in listOf(true, false)) {
             Log.lines.clear()
             val detector = VoxDetector(levels = levels)
             for (frame in x) detector.onFrame(frame, 1)
             val second = { max: String, loud: Int ->
-                "D/ODVoice: VOX levels: max $max dBFS, min -60.0 dBFS, start -48.0 dBFS, continue -52.8 dBFS, $loud loud frames"
+                "D/ODVoice: VOX levels: max $max dBFS, min -60.0 dBFS, start -40.0 dBFS, continue -45.6 dBFS, $loud loud frames"
             }
             val lines =
                 if (levels) {
@@ -96,12 +96,12 @@ class VoxDetectorTest {
 
     @Test
     fun `a new sensitivity decides the next frame, and each change logs one line`() {
-        // A 1 kHz sine at -54 dBFS, the same in every frame: under the default thresholds, -48 and -52.8 dBFS, and over
-        // the most sensitive ones, -60 and -63.6. At 100 from frame 100, that frame is loud and the next one opens the
+        // A 1 kHz sine at -46 dBFS, the same in every frame: under the default thresholds, -40 and -45.6 dBFS, and over
+        // the most sensitive ones, -47 and -51.9. At 100 from frame 100, that frame is loud and the next one opens the
         // gate; back at the default from frame 150, none is, and the gate closes 13 frames on.
         val detector = VoxDetector(levels = false)
         val open =
-            frames(sine(1000.0, -54.0, 4.0))
+            frames(sine(1000.0, -46.0, 4.0))
                 .mapIndexed { i, frame ->
                     if (i == 100) detector.sensitivity(VOX_SENSITIVITY_MAX)
                     if (i == 150) repeat(2) { detector.sensitivity(VOX_SENSITIVITY_DEFAULT) }
@@ -111,9 +111,9 @@ class VoxDetectorTest {
         assertEquals(listOf(150 + 13), open.closes())
         assertEquals(
             listOf(
-                "I/ODVoice: VOX sensitivity 100: start -60.0 dBFS, continue -63.6 dBFS",
-                "I/ODVoice: VOX gate opened: level -54.0 dBFS, threshold -60.0 dBFS",
-                "I/ODVoice: VOX sensitivity 50: start -48.0 dBFS, continue -52.8 dBFS",
+                "I/ODVoice: VOX sensitivity 100: start -47.0 dBFS, continue -51.9 dBFS",
+                "I/ODVoice: VOX gate opened: level -46.0 dBFS, threshold -47.0 dBFS",
+                "I/ODVoice: VOX sensitivity 50: start -40.0 dBFS, continue -45.6 dBFS",
                 "I/ODVoice: VOX gate closed after 1.2 s",
             ),
             Log.lines,
@@ -127,13 +127,13 @@ class VoxDetectorTest {
         val frameNs = 20_000_000L
         var t = 0L
         val detector = VoxDetector(now = { t })
-        // Over -60 dBFS pink noise: a burst 20 dB up in frames 150 to 179, which the gate holds open to frame 192, and a
-        // second from frame 400, which Vox refuses.
+        // Over -60 dBFS pink noise: a burst 8 dB over the start threshold in frames 150 to 179, which the gate holds
+        // open to frame 192, and a second from frame 400, which Vox refuses.
         val x =
             Noise.PINK
                 .of(-60.0, 10.0, 1)
-                .put(Noise.PINK.of(-40.0, 0.6, 2), 150 * FRAME_SAMPLES)
-                .put(Noise.PINK.of(-40.0, 0.6, 4), 400 * FRAME_SAMPLES)
+                .put(Noise.PINK.of(-32.0, 0.6, 2), 150 * FRAME_SAMPLES)
+                .put(Noise.PINK.of(-32.0, 0.6, 4), 400 * FRAME_SAMPLES)
         for ((i, frame) in frames(x).withIndex()) {
             t = i * frameNs
             val open = detector.onFrame(frame, 1)
@@ -181,8 +181,9 @@ class VoxDetectorTest {
         Timing.on = false // the release line alone
         val gate = VoxGate(VOX_WARM_FRAMES)
         val detector = VoxDetector(gate)
-        // Hold 1: the warm-up's second over -60 dBFS pink noise, a second more, then a burst 20 dB over it opens the gate.
-        val one = frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-40.0, 0.1, 2)).map { detector.onFrame(it, 1) }
+        // Hold 1: the warm-up's second over -60 dBFS pink noise, a second more, then a burst 8 dB over the start
+        // threshold opens the gate.
+        val one = frames(Noise.PINK.of(-60.0, 2.0, 1) + Noise.PINK.of(-32.0, 0.1, 2)).map { detector.onFrame(it, 1) }
         assertEquals(listOf(101), one.toBooleanArray().opens(), "each answer is the gate's state after the frame")
         assertTrue(gate.open)
         // Hold 2, a new input: a burst in its live frames 10 to 29 falls in the warm-up, and one from frame 100 opens.
@@ -190,8 +191,8 @@ class VoxDetectorTest {
             frames(
                 Noise.PINK
                     .of(-60.0, 2.4, 3)
-                    .put(Noise.PINK.of(-40.0, 0.4, 4), 10 * FRAME_SAMPLES)
-                    .put(Noise.PINK.of(-40.0, 0.4, 5), 100 * FRAME_SAMPLES),
+                    .put(Noise.PINK.of(-32.0, 0.4, 4), 10 * FRAME_SAMPLES)
+                    .put(Noise.PINK.of(-32.0, 0.4, 5), 100 * FRAME_SAMPLES),
             )
         val open =
             BooleanArray(two.size) {
@@ -213,9 +214,9 @@ class VoxDetectorTest {
         )
         assertEquals(
             listOf(
-                "opened: level -39.9 dBFS, threshold -48.0 dBFS",
+                "opened: level -31.9 dBFS, threshold -40.0 dBFS",
                 "closed after 0.1 s",
-                "opened: level -39.0 dBFS, threshold -48.0 dBFS",
+                "opened: level -31.0 dBFS, threshold -40.0 dBFS",
             ),
             Log.lines.filter { "VOX gate" in it }.map { it.substringAfter("VOX gate ") },
             "hold 2's reset closed hold 1's gate, 4 frames after its open",

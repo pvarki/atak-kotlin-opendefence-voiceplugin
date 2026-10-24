@@ -3,6 +3,8 @@ package fi.opendefence.atak.voice.audio.vox
 
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -103,9 +105,10 @@ private class Clip(
 /**
  * VOX's gate on recorded speech (VOICE-ROADMAP M6b, the acceptance as tested): the regression set in resources/vox,
  * whose SOURCES.md gives each clip's source, reader, text and cut. Each clip is upsampled to 48 kHz, its active level
- * after the reference high-pass set to -26 or -40 dBFS, and laid over seeded white, pink or brown noise at -70, -60 or
- * -55 dBFS, under the continue threshold as any noise over the start one opens the gate, after 2 s of the noise alone
- * and with 3 s after it: 216 trials. The labels come from the clean clip, so no label file exists.
+ * after the reference high-pass set to -26 or -32 dBFS (14 or 8 dB over the default start threshold), and laid over
+ * seeded white, pink or brown noise at -70, -60 or -55 dBFS, under the continue threshold as any noise over the start
+ * one opens the gate, after 2 s of the noise alone and with 3 s after it: 216 trials. The labels come from the clean
+ * clip, so no label file exists.
  */
 class VoxRegressionTest {
     @Test
@@ -137,7 +140,7 @@ class VoxRegressionTest {
             val size = LEAD + clip.speech.size + samples(3.0)
             for (noise in listOf(Noise.WHITE, Noise.PINK, Noise.BROWN)) {
                 val unit = noise.of(0.0, size.toDouble() / SAMPLE_RATE_HZ, 100L * c + noise.ordinal)
-                for (level in listOf(-26.0, -40.0)) {
+                for (level in listOf(-26.0, -32.0)) {
                     for (under in listOf(-70.0, -60.0, -55.0)) {
                         trials++
                         val trial = "$name in $noise noise at $under dBFS, speech at $level dBFS"
@@ -150,6 +153,24 @@ class VoxRegressionTest {
         assertEquals(216, trials)
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
         assertTrue(missed.size <= 0.02 * trials, "${missed.size} of $trials trials never opened:\n${missed.joinToString("\n")}")
+    }
+
+    /**
+     * A quiet room at the most sensitive position, with no speech: 20 s of seeded white, pink, brown or band noise at
+     * -55 or -60 dBFS, the peaks the owner's AirPods logged in a quiet room (2026-10-24), opens nothing; after half a
+     * second of speech-level tone over it, the gate closes again within its hold and stays closed.
+     */
+    @Test
+    fun `a quiet room's noise opens nothing at the most sensitive position`() {
+        for (noise in Noise.entries) {
+            for (floor in listOf(-55.0, -60.0)) {
+                val gate = VoxGate(VOX_WARM_FRAMES).apply { startAt(startFor(VOX_SENSITIVITY_MAX)) }
+                assertEquals(emptyList(), gate.decide(noise.of(floor, 20.0, 7)).opens(), "$noise noise at $floor dBFS")
+                val after = gate.decide(sine(1000.0, -26.0, 0.5) + noise.of(floor, 10.0, 8))
+                assertEquals(listOf(1), after.opens(), "$noise noise at $floor dBFS after speech")
+                assertTrue(after.drop(25 + 14).none { it }, "$noise noise at $floor dBFS holds the gate after speech")
+            }
+        }
     }
 
     /**
@@ -169,7 +190,7 @@ class VoxRegressionTest {
         for (i in clip.speech.indices) x[LEAD + i] += gain * clip.speech[i]
         val open = VoxGate(VOX_WARM_FRAMES).decide(x)
         val s = DoubleArray(clip.clean.size) { clip.clean[it] * gain * gain }
-        val detectable = power(-47.0) // 1 dB over the default start threshold
+        val detectable = power(startFor(VOX_SENSITIVITY_DEFAULT) + 1.0) // 1 dB over the default start threshold
         val onset = (0..s.size - 4).firstOrNull { b -> (b until b + 4).all { s[it] + noise >= detectable } }
         val end = LEAD + (s.indices.last { s[it] >= maxOf(noise, power(level - 30)) } + 1) * BLOCK
         val broken = mutableListOf<String>()

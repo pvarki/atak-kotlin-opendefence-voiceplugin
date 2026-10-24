@@ -16,24 +16,32 @@ import kotlin.math.sqrt
  */
 private const val HPF_HZ = 150.0
 
-/** The default start threshold, -48 dBFS: Mumla's default detection threshold, 50 of 100 on a 1 + dB/96 scale. */
-private const val START_DBFS = -48.0
+/**
+ * The default start threshold, -40 dBFS: 14 dB under nominal speech, -26 dBFS. The most sensitive start, 7 dB under it
+ * ([startFor]), is bound so its continue threshold stays over the quiet-room noise the owner's AirPods logged.
+ */
+private const val START_DBFS = -40.0
 
 /** The hold after the last frame at or over the continue threshold: Mumla's 250 ms, in 20 ms frames rounded up. */
 private const val HOLD_FRAMES = 13
 
 /**
- * The start threshold for VOX's sensitivity [position], in dBFS: Mumla's 0 to 100 detection threshold, turned round so
- * that more is more sensitive, over a quarter of its span. The default position gives the default start; each position
- * over it lowers the start by 0.24 dB, and each one under it raises it as much. So 0 gives -36 dBFS, the least
- * sensitive, and 100 gives -60, the most: still far over silence after the call path's noise suppression, so no
- * position opens the gate on it.
+ * The start threshold for VOX's sensitivity [position], in dBFS: more is more sensitive. The default position gives the
+ * default start. Each position under it raises the start by 0.5 dB, so 0 gives -15 dBFS, the least sensitive: only
+ * close, loud speech. Each one over it lowers the start by 0.14 dB, so 100 gives -47, the most: its continue threshold,
+ * -51.9 ([keepFor]), stays over the quiet-room noise the owner's AirPods logged, peaks up to about -60 to -55 dBFS, so
+ * no position opens or holds the gate on that noise alone. The old least sensitive start, -36, still opened on other
+ * people speaking in the same room (owner's AirPods, 2026-10-24): their speech opened it at about -35 to -27 dBFS and
+ * the wearer's own at about -25 to -16, as the call path's AGC lifts distant voices.
  */
-internal fun startFor(position: Int): Double = START_DBFS + (VOX_SENSITIVITY_DEFAULT - position) * 0.24
+internal fun startFor(position: Int): Double {
+    val over = position - VOX_SENSITIVITY_DEFAULT
+    return START_DBFS - over * (if (over < 0) 0.5 else 0.14)
+}
 
 /**
  * The continue threshold for a start threshold of [start], both in dBFS: Mumble's own pair, as its Audio Wizard sets
- * the lower threshold to 0.9 times the upper on its 1 + dB/96 scale. That is 0.9 × [start] - 9.6 dB: -52.8 at -48.
+ * the lower threshold to 0.9 times the upper on its 1 + dB/96 scale. That is 0.9 × [start] - 9.6 dB: -45.6 at -40.
  */
 internal fun keepFor(start: Double): Double = 0.9 * start - 9.6
 
