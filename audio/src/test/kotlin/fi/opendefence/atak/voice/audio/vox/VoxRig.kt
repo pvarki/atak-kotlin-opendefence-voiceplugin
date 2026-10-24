@@ -7,7 +7,6 @@ import android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
 import android.media.AudioDeviceInfo.TYPE_USB_HEADSET
 import android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
 import fi.opendefence.atak.voice.audio.ManualScheduler
-import fi.opendefence.atak.voice.audio.after
 import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
 import fi.opendefence.atak.voice.audio.focus.FakeAudio
 import fi.opendefence.atak.voice.audio.route.Port
@@ -15,7 +14,6 @@ import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.SCO_COOLDOWN_MS
 import fi.opendefence.atak.voice.audio.route.ScoRig
 import java.io.File
-import java.util.concurrent.TimeUnit.MILLISECONDS
 import kotlin.io.path.createTempDirectory
 
 /**
@@ -27,11 +25,10 @@ import kotlin.io.path.createTempDirectory
  * VOX's id in the dispatcher records in [calls] too: "down vox b", which transmit takes ([takesPress]) with its capture
  * of b, "up vox" (in [order] as well), which stops transmit, whose capture then ends, and "forget vox". The record's
  * routed input ([recordInput]) is the last one it reported, [carries] says whether its frames carry the open's number,
- * and [busy] stands for D3's busy rule at the open. HELD_BACK reads the rule itself ([voxBusy]) as VoiceService has it,
- * other apps' players change through [others], and VOX's re-checks run on the clock. What VOX tells its run's summary
- * records in [sends]: "on air", "off air", "refused busy" and "refused locked on USB". For AUDIT lines: each change of
- * the switch records in [switches], each lift in [lifts] ("USER by press", "MIC by switch"), and the first open refused
- * as locked on USB after each lock counts in [lockedUsbOpens].
+ * and [busy] stands for D3's busy rule. What VOX tells its run's summary records in [sends]: "on air", "off air",
+ * "refused busy" and "refused locked on USB". For AUDIT lines: each change of the switch records in [switches], each
+ * lift in [lifts] ("USER by press", "MIC by switch"), and the first open refused as locked on USB after each lock
+ * counts in [lockedUsbOpens].
  */
 internal class VoxRig(
     private val bluetooth: Boolean = true, // VOX_BLUETOOTH's production value aside: HeadsetRouteTest pins that
@@ -51,7 +48,6 @@ internal class VoxRig(
         )
     private val dir = createTempDirectory("vox").toFile()
     val mark = VoxPauseMark(File(dir, "vox-pause"))
-    val voxBusy = VoxBusy { MILLISECONDS.toNanos(scheduler.now) }
 
     var inputs = listOf(MIC)
     var output: Port? = SPEAKER
@@ -125,7 +121,6 @@ internal class VoxRig(
             tagged = { carries },
             routed = { recordInput },
             busy = { busy },
-            othersBusy = { (voxBusy.whose() and BUSY_OTHERS) != 0 },
             onAir = { on -> sends += if (on) "on air" else "off air" },
             refusedBusy = { sends += "refused busy" },
             refusedLockedUsb = { sends += "refused locked on USB" },
@@ -157,9 +152,6 @@ internal class VoxRig(
         scoClass = bluetoothClass
         vox.devicesChanged()
     }
-
-    /** The playback callback: [playing] other apps' players are active now, and VOX's re-checks are posted. */
-    fun others(playing: Int) = voxBusy.others(playing) { ms -> scheduler.after(ms) { vox.othersChanged() } }
 
     /** The record reports its input, with the last hold's generation. */
     fun routed(port: Port?) {

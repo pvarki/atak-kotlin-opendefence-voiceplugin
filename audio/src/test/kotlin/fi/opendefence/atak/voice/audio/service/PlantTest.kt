@@ -156,7 +156,6 @@ class PlantTest {
             switched = {},
             lifted = { _, _ -> },
             release = {},
-            othersBusy = { false },
             onAir = {},
             refusedBusy = {},
             refusedLockedUsb = {},
