@@ -32,7 +32,10 @@ import java.util.concurrent.TimeUnit
  * or moved the session elsewhere, and while a join of ours to another net is unanswered (Murmur may still carry it
  * out ahead of any frame), canSpeak is false, so no frame or key-up goes out until the session is back there. Voice
  * goes wherever the session is at the server (target 0), so what was written before that read still lands in the
- * new net: about a round trip, plus whatever the link still has queued.
+ * new net: about a round trip, plus whatever the link still has queued. A move out of that net that is not ours (an
+ * admin's, or the server's with no actor, as when its net or one above is renamed or deleted), its channel leaving
+ * its path, or no net at that path at the sync ends the standing join ([VoiceState.lostNet], P26): the client never
+ * joins that path again, so talk waits for the user's next join.
  * Murmur drops some requests without a word (its rate limit, a vanished channel), so an unanswered one is sent
  * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
  * inside Murmur's default bucket.
@@ -111,6 +114,7 @@ class VoiceClient(
     private var self = 0
     private var nets = Nets()
     private var wanted: String? = null
+    private var lost: String? = null // the user's net the standing join ended with, until the user's next join
     private val wantedListens = HashSet<String>()
     private var requested: String? = null
     private var adding: String? = null // the one listener asked for and not yet answered
@@ -162,11 +166,14 @@ class VoiceClient(
     /**
      * Stores [path] as the wanted net; it is joined whenever it may be and we are not there yet. canSpeak follows the
      * new choice at once: false while the session is elsewhere, and no move is needed where it is already, as after
-     * a server's move, unless a join of ours to another net is still unanswered.
+     * a server's move, unless a join of ours to another net is still unanswered. A lost net is forgotten; a path where
+     * a synced client sees no net is lost at once.
      */
     fun join(path: String) {
         post {
             wanted = path
+            lost = null
+            loseIfGone()
             sendWanted()
             publishNow()
         }
@@ -347,6 +354,7 @@ class VoiceClient(
         serverText = null
         attempt = 0
         nets.flush().forEach(::query) // every channel, now that the tree is in
+        loseIfGone() // deleted while we were away
         sendWanted()
         publishNow()
     }
@@ -354,11 +362,19 @@ class VoiceClient(
     private fun message(body: MessageLite) {
         if (body is Mumble.PermissionDenied) denied(body)
         val before = nets.currentPath(self)
+        val held = wanted?.let(nets::idOf) // the channel of the user's net
         // A flush keeps the request: Murmur flushes us on our own move too, before the move itself arrives.
         val toQuery = nets.apply(body, self)
         if (link != Link.SYNCED) return // the tree before ServerSync is queried and published with it
         toQuery.forEach(::query)
-        if (nets.currentPath(self) != before) requested = null // answered
+        val now = nets.currentPath(self)
+        if (now != before) requested = null // answered
+        // The user's net is lost once its channel leaves its path, or a move not ours takes the session out of it. Our
+        // own move carries out a join, maybe one the user replaced since, so the standing join goes back: the actor
+        // only keeps the user's choice, it never lets us talk (Nets.into).
+        val ours = body is Mumble.UserState && body.hasActor() && body.actor == self
+        val w = wanted
+        if (w != null && (held?.let(nets::pathOf) != w || (before == w && now != w && !ours))) lose()
         if (adding in nets.listening(self)) adding = null
         removing.retainAll(nets.listeningIds(self))
         sendWanted()
@@ -385,6 +401,19 @@ class VoiceClient(
             path?.let(nets::blockListen)
             if (path == adding) adding = null
         }
+    }
+
+    // The standing join ends with the user's net (P26): whatever later holds that path is not the net the user chose,
+    // so nothing joins it again, and talk waits for the user's next join. Root A forgets the stored net.
+    private fun lose() {
+        lost = wanted
+        wanted = null
+    }
+
+    // A synced client that sees no net at the wanted path has lost it.
+    private fun loseIfGone() {
+        val w = wanted ?: return
+        if (link == Link.SYNCED && nets.idOf(w) == null) lose()
     }
 
     private fun voice(packet: MumbleVoicePacket.Parsed) {
@@ -554,6 +583,7 @@ class VoiceClient(
                 refusal = refusal,
                 serverText = serverText,
                 talkers = talking.keys.mapNotNull(nets::nameOf).sorted(),
+                lostNet = lost,
             )
         // Murmur handles our UserStates and voice in order: while a join elsewhere is unanswered, a frame may land there.
         val chosen = wanted.takeIf { requested == null || it == requested }

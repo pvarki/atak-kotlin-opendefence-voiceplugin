@@ -9,6 +9,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -16,9 +17,10 @@ import kotlin.test.assertTrue
  * no actor when its net, or one above, is renamed or deleted, or on an admin's word. Anywhere else canSpeak is false,
  * so no frame and no key-up goes out (root A mirrors it to the service, which ends a burst and denies a press), until
  * the session is back in the user's net; so too while a join of ours elsewhere is unanswered, as Murmur may carry it
- * out ahead of the next frame. Events reach the client through `onEvent` on a ManualScheduler; what it sends crosses
- * a real TLS link to the scripted fake Murmur. Nets: 10 `Units/A`, 11 `Units/A/Red`, 12 `Teams/Red`, 13
- * `Missions/Red`.
+ * out ahead of the next frame. A move not ours out of the user's net, or the loss of its channel, ends the standing
+ * join ([VoiceState.lostNet]): only the user's next join brings talk back. Events reach the client through `onEvent`
+ * on a ManualScheduler; what it sends crosses a real TLS link to the scripted fake Murmur. Nets: 10 `Units/A`, 11
+ * `Units/A/Red`, 12 `Teams/Red`, 13 `Missions/Red`.
  */
 class VoiceClientWantedNetTest {
     private val rig = ClientRig(murmur = true, beacons = true)
@@ -97,13 +99,19 @@ class VoiceClientWantedNetTest {
         rig.message(channelRemove(11))
         assertEquals("Units/A", rig.state.currentPath)
         assertFalse(rig.state.inWantedNet)
+        assertEquals("Units/A/Red", rig.state.lostNet)
         assertSilent() // Speak in Units/A counts for nothing
         rig.message(flush())
         peer.expectQueries(TREE_SIZE - 1)
         open(10)
-        assertSilent() // no channel has the wanted path, so no join goes out
+        assertSilent()
+        rig.message(channel(20, 10, "Red")) // the path again, a new channel: a mission's name used again, say
+        assertEquals(listOf(20), peer.expectQueries(1))
+        open(20)
+        assertSilent() // the standing join ended with the net, so nothing joins what took its path
         rig.client.join("Units/A") // the user picks the net the session is in: nothing to send
         rig.pump()
+        assertNull(rig.state.lostNet)
         assertTalks()
     }
 
@@ -115,28 +123,63 @@ class VoiceClientWantedNetTest {
         rig.message(channel(12, name = "Blue")) // in place: the same channel at a new path
         assertEquals("Teams/Blue", rig.state.currentPath)
         assertFalse(rig.state.inWantedNet)
+        assertEquals("Teams/Red", rig.state.lostNet)
+        assertSilent()
+        rig.message(channel(15, 3, "Green"))
+        assertEquals(listOf(15), peer.expectQueries(1))
+        open(15)
+        rig.message(channel(15, name = "Red")) // another channel renamed onto the path
         assertSilent()
         joined("Units/A/Red", 11)
         rig.message(channel(10, name = "B"))
         assertEquals("Units/B/Red", rig.state.currentPath)
+        assertEquals("Units/A/Red", rig.state.lostNet)
         assertSilent()
     }
 
     @Test
-    fun `an admin's move stops talk until the standing join takes the session back, once a flush allows it`() {
+    fun `an admin's move ends the standing join, so talk waits for the user's next join`() {
         synced()
         open(12, 13)
         joined("Teams/Red", 12)
         rig.message(user(SELF, channel = 13, actor = 99)) // into Missions/Red, with Speak there
         assertEquals("Missions/Red", rig.state.currentPath)
-        assertSilent() // no rejoin before a flush either
+        assertEquals("Teams/Red", rig.state.lostNet)
+        assertSilent()
         rig.message(flush())
         peer.expectQueries()
-        open(12)
-        assertEquals(12, peer.expectJoin())
-        assertSilent()
-        rig.message(user(SELF, channel = 12, actor = SELF))
+        open(12, 13)
+        assertSilent() // Teams/Red admits the user again, and still no join goes out
+        rig.client.join("Missions/Red") // the user picks the net the admin moved the session to
+        rig.pump()
         assertTalks()
+    }
+
+    @Test
+    fun `the agent's move out of the user's net ends the standing join, even once the net admits the user again`() {
+        synced()
+        open(12)
+        joined("Teams/Red", 12)
+        rig.message(user(SELF, channel = 0)) // no actor: off the net's invitation list, say
+        assertEquals("Teams/Red", rig.state.lostNet)
+        rig.message(flush())
+        peer.expectQueries()
+        open(12) // invited again
+        assertSilent()
+    }
+
+    @Test
+    fun `a lost net stays lost across a reconnect, even where Murmur places the session in it`() {
+        synced()
+        open(12)
+        joined("Teams/Red", 12)
+        rig.message(user(SELF, channel = 0, actor = 99))
+        rig.event(Event.Ended(Refusal.LINK_LOST, null))
+        synced(at = 12)
+        open(12)
+        assertEquals("Teams/Red", rig.state.lostNet)
+        assertFalse(rig.state.inWantedNet)
+        assertSilent()
     }
 
     @Test
@@ -255,7 +298,15 @@ class VoiceClientWantedNetTest {
         synced(at = 10, without = 11)
         open(10)
         assertEquals("Units/A", rig.state.currentPath)
+        assertEquals("Units/A/Red", rig.state.lostNet)
         assertSilent()
+        rig.message(channel(20, 10, "Red"))
+        assertEquals(listOf(20), peer.expectQueries(1))
+        open(20)
+        assertSilent()
+        rig.client.join("Units/A/Gone") // a path with no net, as a tap racing its removal
+        rig.pump()
+        assertEquals("Units/A/Gone", rig.state.lostNet)
         rig.client.join("Units/A")
         rig.pump()
         assertTalks()

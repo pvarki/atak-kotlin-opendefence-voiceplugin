@@ -203,7 +203,7 @@ class VoiceClientSendTest {
     }
 
     @Test
-    fun `a server move blocks the net until a flush re-queries it, with no retry before`() {
+    fun `a server move ends the standing join, and a new join of the net waits for a flush to re-query it`() {
         rig.client.join("Teams/Red")
         secured()
         rig.sync()
@@ -214,6 +214,9 @@ class VoiceClientSendTest {
         rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS) // the gap is over: only the block holds a join back
         rig.message(user(SELF, channel = 0)) // the agent moves us out, with no actor
         assertNull(rig.state.currentPath)
+        assertEquals("Teams/Red", rig.state.lostNet)
+        rig.client.join("Teams/Red") // the user asks for it again
+        rig.pump()
         rig.message(permissions(12, ENTER or SPEAK))
         peer.assertNothingSent()
         rig.message(flush())
@@ -485,11 +488,11 @@ class VoiceClientSendTest {
         rig.client.sendVoice(byteArrayOf(2), false)
         rig.pump()
         assertEquals(listOf(0, 2), List(2) { nextVoice().sequence })
-        rig.message(user(SELF, channel = 0)) // moved out mid-burst
+        rig.message(user(SELF, mute = true, actor = 99)) // server-muted mid-burst
         rig.client.sendVoice(byteArrayOf(3), false)
         rig.pump()
         peer.assertNothingSent()
-        rig.message(user(SELF, channel = 12, actor = SELF))
+        rig.message(user(SELF, mute = false, actor = 99))
         rig.client.sendVoice(byteArrayOf(4), false)
         rig.pump()
         assertEquals(0, nextVoice().sequence)

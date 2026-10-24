@@ -79,7 +79,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   foreground, during a burst or while VOX is armed; frames outside a burst reach the VOX detector and nothing else,
   except VOX's 40 ms onset ring (the two frames that open its gate), which only the burst they open may send.
 - J3, voice confidentiality and attribution: PKIX over the explicit anchor set (never the system anchors), the
-  hostname before any Mumble message, TLS 1.3 only. Speaker names come only from Murmur.
+  hostname before any Mumble message, TLS 1.3 only. Speaker names come only from Murmur. Talk goes only into the net
+  the user joined: can-talk needs the session there, and a move not ours out of it, or the loss of its channel, ends
+  the standing join until the user joins again (P26).
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
 - J5, the release path: the TPP zip from `git archive` of a tag on reviewed `main`; `v*` tags cannot move.
 - J6, the build supply chain: wrapper sha256, strict dependency verification, the takdev pin, exact versions, the

@@ -95,10 +95,18 @@ data class VoiceState(
      * unanswered. False in no net, before any join, and wherever else the server put the session: at the sync, by an
      * admin's move, or up to an ancestor when its net, or one above, was renamed or deleted. Talk there would reach
      * people the user never chose, so none goes out from the client's reading of the move until the session is back in
-     * that net, by the client's standing join or a new one. Talk written before that reading (about a round trip, plus
-     * the link's queue) still reaches the new net: voice follows the session at the server.
+     * that net: by the client's standing join, or, once that net is lost ([lostNet]), only by the user's next join.
+     * Talk written before that reading (about a round trip, plus the link's queue) still reaches the new net: voice
+     * follows the session at the server.
      */
     val inWantedNet: Boolean = false,
+    /**
+     * The net the user last joined once the server took the session out of it (a move not ours: an admin's, or one with
+     * no actor when its net or one above is renamed or deleted) or it went away (its channel removed, renamed or moved,
+     * or no net there at the sync); null again at the user's next join. The client never joins it again by itself, so
+     * nothing is sent until the user joins a net (P26), and root A forgets the stored net.
+     */
+    val lostNet: String? = null,
     /** SYNCED, [inWantedNet], Speak granted there, and not server-muted or deafened. */
     val canSpeak: Boolean = false,
 )
