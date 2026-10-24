@@ -54,6 +54,7 @@ class VoicePrefsTest {
         assertFalse(prefs.voxStray(IVoiceListener.VOX_ARMED))
         prefs.vox = false
         assertTrue(prefs.voxStray(IVoiceListener.VOX_PAUSED_MIC), "any state but OFF")
+        assertTrue(prefs.voxStray(IVoiceListener.VOX_HELD_BACK), "held back by other apps' audio")
     }
 
     @Test

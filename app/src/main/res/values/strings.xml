@@ -102,6 +102,7 @@
     <string name="vox_no_headset">Voice activation waits for a supported headset</string>
     <string name="vox_armed">Voice activation on</string>
     <string name="vox_open">Voice activation sending</string>
+    <string name="vox_held_back">Voice activation held: another app plays audio</string>
     <string name="vox_paused_cap">Voice activation paused: 30 s limit</string>
     <string name="vox_paused_duty">Voice activation paused: on air too much</string>
     <string name="vox_paused_headset">Voice activation paused: the headset dropped its call</string>

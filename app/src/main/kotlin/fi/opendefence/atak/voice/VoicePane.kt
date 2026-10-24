@@ -311,6 +311,7 @@ internal class VoicePane(
             VoxLine.NO_HEADSET -> R.string.vox_no_headset
             VoxLine.ARMED -> R.string.vox_armed
             VoxLine.OPEN -> R.string.vox_open
+            VoxLine.HELD_BACK -> R.string.vox_held_back
             VoxLine.PAUSED_CAP -> R.string.vox_paused_cap
             VoxLine.PAUSED_DUTY -> R.string.vox_paused_duty
             VoxLine.PAUSED_HEADSET -> R.string.vox_paused_headset
