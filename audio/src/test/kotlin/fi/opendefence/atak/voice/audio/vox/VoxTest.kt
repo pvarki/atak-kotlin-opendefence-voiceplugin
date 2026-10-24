@@ -565,7 +565,6 @@ class VoxTest {
         refused(1) { vox.onOpen(VOX) } // a burst of VOX's own
         refused(1) { carries = false } // a stopped run's late open, or one whose number an arm's retag dropped
         refused(2) { transmitting = true } // a deny tone, or a burst still ending
-        refused(3) { busy = true }
         refused(4) { recordInput = null } // unknown: refused, nothing more
         refused(4, "stop", report = NO_HEADSET) { recordInput = MIC } // a new input, ahead of its routing callback
         refused(4, "stop", report = NO_HEADSET) { recordInput = WIRED_IN.copy(address = "card=9;device=0") } // its address alone
@@ -748,7 +747,7 @@ class VoxTest {
     }
 
     @Test
-    fun `VOX tells its run's summary of each burst's span on air, by whatever end, and each open refused as busy`() {
+    fun `VOX tells its run's summary of each burst's span on air, by whatever end`() {
         rig.armWired()
         opened()
         rig.vox.onClose(VOX) // the gate's close
@@ -756,12 +755,9 @@ class VoxTest {
         opened(burst = VOX - 1)
         rig.vox.capture(null) // transmit's own end
         rig.scheduler.runUntilIdle()
-        rig.busy = true
-        rig.vox.onOpen(VOX - 2)
-        rig.busy = false
         rig.transmitting = true
-        rig.vox.onOpen(VOX - 3) // refused for transmit, not as busy
-        assertEquals(listOf("on air", "off air", "on air", "off air", "refused busy"), rig.sends)
+        rig.vox.onOpen(VOX - 2) // refused: never on air
+        assertEquals(listOf("on air", "off air", "on air", "off air"), rig.sends)
     }
 
     @Test

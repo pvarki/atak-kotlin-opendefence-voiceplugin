@@ -157,7 +157,6 @@ class PlantTest {
             lifted = { _, _ -> },
             release = {},
             onAir = {},
-            refusedBusy = {},
             refusedLockedUsb = {},
         )
     private val plant: Plant =

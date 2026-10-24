@@ -64,9 +64,7 @@ class VoxSendTest {
             untag = { record += "untag $it" },
             tagged = { true }, // the record carries each number the test posts an open for
             routed = { WIRED_IN },
-            busy = { false },
             onAir = {},
-            refusedBusy = {},
             refusedLockedUsb = {},
         ).also {
             rig.onCapture = it::capture

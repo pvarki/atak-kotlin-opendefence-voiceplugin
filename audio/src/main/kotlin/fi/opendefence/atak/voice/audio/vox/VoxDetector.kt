@@ -41,9 +41,9 @@ private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
  * sending over audio that plays, or kept from sending by it: the run's frames and the all-zero ones; VOX's opens that
  * went on air and their time there in whole seconds ([onAir], from Vox); the frames those bursts sent while our audio
  * or another app's played; the samples of incoming voice playback drained unheard while they were on air, on the
- * half-duplex routes ([drained]); the onsets playback suppressed; and the opens Vox refused as busy ([refusedBusy]) or
- * as the phone was locked on a USB headset ([refusedLockedUsb]). In TIMING it adds the longest gap between frames,
- * which the device check reads, the gate's opens and open frames, which a silent dry run counts, and the busy frames.
+ * half-duplex routes ([drained]); the onsets playback suppressed; and the opens Vox refused as the phone was locked on
+ * a USB headset ([refusedLockedUsb]). In TIMING it adds the longest gap between frames, which the device check reads,
+ * the gate's opens and open frames, which a silent dry run counts, and the busy frames.
  *
  * It keeps no frame. From what the gate shows around each frame it logs at INFO each open of the gate, with the opening
  * frame's level and the threshold, and each close, a new input's reset among them, with the time the gate stayed open;
@@ -84,12 +84,11 @@ internal class VoxDetector(
     /** VOX's burst is on air: the audio thread's ([onAir]), read on the capture thread. */
     @Volatile private var sending = false
 
-    // The audio thread's, like summary(): VOX's opens on air, their time there so far, and its opens refused as busy
-    // and as locked on USB.
+    // The audio thread's, like summary(): VOX's opens on air, their time there so far, and its opens refused as locked
+    // on USB.
     private var aired = 0L
     private var airNs = 0L
     private var since = 0L // the running burst's time on air counts from here
-    private var refused = 0L
     private var lockedUsb = 0L
 
     /** A frame released under [hold]: the gate decides on it, and the decision is counted. True while the gate is open. */
@@ -184,11 +183,6 @@ internal class VoxDetector(
         if (sending) unheard.addAndGet(samples.toLong())
     }
 
-    /** Vox refused an open as busy (on the audio thread): voice waiting, queued or playing, or the frame rule. */
-    fun refusedBusy() {
-        refused++
-    }
-
     /** Vox refused an open as the phone was locked on a USB headset (on the audio thread). */
     fun refusedLockedUsb() {
         lockedUsb++
@@ -215,11 +209,9 @@ internal class VoxDetector(
         }
         val a = aired
         val s = (airNs / 1e9).roundToLong() // whole seconds, to the nearest
-        val r = refused
         val l = lockedUsb
         aired = 0L
         airNs = 0L
-        refused = 0L
         lockedUsb = 0L
         val gap = longestGap
         last = 0L
@@ -228,7 +220,7 @@ internal class VoxDetector(
         val sent =
             "$a opens on air for $s s, $ours frames sent while ours played, $others while other apps' played, " +
                 "$d incoming voice samples drained unheard"
-        Log.i(TAG, "VOX armed run: $n frames, $z all zero, $sent, $u onsets suppressed, $r refused busy, $l refused locked on USB")
+        Log.i(TAG, "VOX armed run: $n frames, $z all zero, $sent, $u onsets suppressed, $l refused locked on USB")
         Timing.event("vox.run frames=%d zero=%d gap=%d opens=%d open=%d", n, z, gap, o, f)
         Timing.event("vox.busy frames=%d", b)
     }

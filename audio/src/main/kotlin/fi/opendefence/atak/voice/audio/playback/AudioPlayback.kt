@@ -18,7 +18,7 @@ internal const val DECODER_LRU = 32
 /** A decoder unused this long is closed; a session whose decoder fails is muted this long. */
 internal const val DECODER_IDLE_MS = 30_000L
 
-/** Packets counted and not yet handled, waiting for the playback thread or in its decoder; more are dropped (plan §11.3). */
+/** Packets waiting for the playback thread; more are dropped (plan §11.3). */
 internal const val PLAY_QUEUE_MAX = 256
 
 /**
@@ -195,10 +195,7 @@ internal class AudioPlayback(
     private var finished = 0
     private var ended: Tone? = null // the tone whose last sample the last pull took
 
-    /**
-     * Packets counted and not yet handled: waiting for the playback thread or in its decoder, so a packet counts until
-     * its audio is queued (Vox's busy rule).
-     */
+    /** Packets counted but not yet taken by the playback thread. */
     internal val waiting: Int
         get() = pending.get()
 
@@ -246,32 +243,13 @@ internal class AudioPlayback(
     /** Any thread. Closes every decoder and drops queued audio and the tone; later packets start afresh. */
     fun clear() = submit(Request.Clear)
 
-    /**
-     * Any thread, reading under the mix's lock: the most audio a speaker or the tone holds for the writer, in samples.
-     * The sink asks on the playback thread, and VOX's open on odvoice-audio, once per open (Vox's busy rule).
-     */
+    /** The playback thread: the most audio a speaker or the tone holds for the writer, in samples. */
     fun queued(): Int =
         synchronized(lock) {
             var most = tone?.left ?: 0
             for (i in 0 until mixing.size) most = maxOf(most, mixing[i].queued)
             most
         }
-
-    /**
-     * Any thread, reading under the mix's lock: whether a speaker is mid-burst, its terminator still to come, with audio
-     * queued or playing, or stalled with none queued, and its last audio less than [TRACK_IDLE_MS] old, which bounds a
-     * terminator that never comes. VOX's open asks, once per open (Vox's busy rule), as [queued] misses a stall.
-     */
-    fun talking(): Boolean {
-        val t = now()
-        synchronized(lock) {
-            for (i in 0 until mixing.size) {
-                val s = mixing[i]
-                if (!s.over && (s.playing || s.queued > 0) && t - s.lastAt < TRACK_IDLE_MS) return true
-            }
-        }
-        return false
-    }
 
     /** The playback thread, for a sink that failed: every speaker's audio goes, and the tone, as not played. */
     fun discard() {
@@ -411,11 +389,8 @@ internal class AudioPlayback(
     private fun handle(r: Request): Boolean {
         when (r) {
             is Request.Packet -> {
-                try {
-                    return receive(r)
-                } finally {
-                    pending.decrementAndGet() // once its audio is queued: [waiting] counts it through its decode
-                }
+                pending.decrementAndGet()
+                return receive(r)
             }
 
             is Request.PlayTone -> {
@@ -627,7 +602,6 @@ internal class AudioPlayback(
             s.cold = false
         }
         if (!open) s.cold = true
-        s.lastAt = t
         val paid = s.pay(pcm)
         if (paid < pcm.size) {
             s.put(pcm, paid, pcm.size - paid)
@@ -762,7 +736,7 @@ internal class AudioPlayback(
      * One speaker. The playback thread's own: its decoder (none after a failure, until its next packet), whether a
      * stale gap began a burst that has had no audio yet, its last packet's TOC byte, whether its decoder put out
      * concealment since its audio was last written, and its burst's place and soonest frame. Under [lock]: the audio
-     * the writer has not taken, a ring of [ring] from [head], how it plays, and when its last audio came.
+     * the writer has not taken, a ring of [ring] from [head], and how it plays.
      */
     private class Speaker(
         var lastUsed: Long,
@@ -786,7 +760,6 @@ internal class AudioPlayback(
         var debt = 0 // concealment queued whose audio has not come, in samples
         var concealing = 0 // concealment queued since its own audio last joined the queue, in samples
         var lastQuiet = false // the chunk it played last was quiet
-        var lastAt = 0L // when its last audio came
         val counts = IntArray(COUNTS) // its burst's, in samples
 
         fun fits(n: Int) = queued + n <= ring.size || ring.size == SPEAKER_BACKLOG_SAMPLES

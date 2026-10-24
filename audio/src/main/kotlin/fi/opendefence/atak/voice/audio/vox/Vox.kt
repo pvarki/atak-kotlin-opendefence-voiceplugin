@@ -18,8 +18,7 @@ import java.util.concurrent.Executor
 private const val TAKEN = 0
 private const val NOT_LISTENING = 1
 private const val TRANSMIT_BUSY = 2
-private const val BUSY = 3
-private const val INPUT_MOVED = 4
+private const val INPUT_MOVED = 4 // 3 was the busy rule's: the codes keep their numbers
 private const val REFUSED = 5
 private const val LOCKED_USB = 6 // checked ahead of REFUSED's press, but numbered last: the earlier codes keep theirs
 
@@ -92,8 +91,7 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  * record stops or arms again, and transmit sends the terminator, with no DENIED or tone. Or it ends within transmit (an
  * abort, or a press, for which the dispatcher ends it first), which VOX hears at the capture's end and forgets its id
  * for ([forget]), with no stop. Every end gives the record back to the detector alone by its tag ([untag]), with no
- * hold, so no warm-up. Each burst's span on air ([onAir]) and each open refused as busy ([refusedBusy]) go to the armed
- * run's summary, which the detector logs.
+ * hold, so no warm-up. Each burst's span on air ([onAir]) goes to the armed run's summary, which the detector logs.
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
  * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
@@ -126,7 +124,7 @@ internal class Vox(
     private val switched: (on: Boolean) -> Unit, // the switch changed, for its AUDIT line
     private val lifted: (pause: VoxPause, byPress: Boolean) -> Unit, // a lift, by a press or the switch, for its AUDIT line
     // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air.
-    // The defaults left fail closed: press, tagged, routed and busy refuse every open, so VOX never opens; forget
+    // The defaults left fail closed: press, tagged and routed refuse every open, so VOX never opens; forget
     // leaves INPUT_VOX with the dispatcher, which then refuses VOX's opens; untag leaves an ended or refused number on
     // the record until the gate closes, and transmit drops the frames that carry it.
     private val press: (burst: Int) -> Boolean = { false }, // INPUT_VOX's down for [burst]: true when it began the burst
@@ -135,10 +133,8 @@ internal class Vox(
     private val untag: (burst: Int) -> Unit = {}, // the live record's tag from [burst] back to idle, if still [burst]
     private val tagged: (burst: Int) -> Boolean = { false }, // whether the live record's frames carry [burst]
     private val routed: () -> Port? = { null }, // the live record's routed input; null when unknown
-    private val busy: () -> Boolean = { true }, // anything of ours audible, waiting or queued to play, or another app's
     // The armed run's summary, with no defaults: a caller that leaves one out does not compile.
     private val onAir: (on: Boolean) -> Unit, // VOX's burst went on air or came off it, for its run's summary
-    private val refusedBusy: () -> Unit, // an open refused as [busy], for its run's summary
     private val refusedLockedUsb: () -> Unit, // an open refused as locked on a USB headset, for its run's summary
     private val bluetooth: Boolean = VOX_BLUETOOTH,
 ) {
@@ -233,24 +229,23 @@ internal class Vox(
      * ring and the burst's frames (CaptureLoop). VOX takes the open only while all of these hold, checked in this
      * order: its record is LIVE, which stands for the whole arming rule as at the last change it was told of, with no
      * press's burst or burst of its own, and still carries the number ([tagged]), as a stopped run's late read can post
-     * an open too, and an arm's retag can drop the number; transmit is idle; nothing is [busy], as the capture thread
-     * judged a snapshot and voice already queued is about to play; the record is still on the checked headset's own
-     * input ([routed]), as frames from a new input can reach the gate ahead of the routing callback (one routed
-     * elsewhere is rejected as in [onRoute]; an unknown one only refuses); the phone is not [locked] when that input is
-     * a USB headset's (D2, plan P17), as a USB audio interface can stay connected with nothing in its jack, keeping its
-     * trust, and a headset plugged into it raises no device event: USB VOX opens only while unlocked; and its press of
-     * INPUT_VOX ([press]) began the burst, which the dispatcher refuses while any input is held or locked out, and
-     * transmit quietly. A refusal gives the record's tag back ([untag]) with no hold, and is not retried while the gate
-     * stays open: VOX hears the next onset once the gate closed, so it fails closed. A refused number never begins a
-     * burst later, so transmit drops its frames. Each open refused as locked on USB goes to the armed run's summary
-     * ([refusedLockedUsb]), and the first after each lock to [lockedUsbOpen] too, for its AUDIT line: a refusal cannot
-     * tell the wearer from someone else holding the phone, so one line a lock records the attempt without one per
-     * utterance. A lock ends at VOX's next read of the phone unlocked, at an evaluation or an open on USB.
+     * an open too, and an arm's retag can drop the number; transmit is idle, whatever audio plays, as in Mumble's
+     * clients; the record is still on the checked headset's own input ([routed]), as frames from a new input can reach
+     * the gate ahead of the routing callback (one routed elsewhere is rejected as in [onRoute]; an unknown one only
+     * refuses); the phone is not [locked] when that input is a USB headset's (D2, plan P17), as a USB audio interface
+     * can stay connected with nothing in its jack, keeping its trust, and a headset plugged into it raises no device
+     * event: USB VOX opens only while unlocked; and its press of INPUT_VOX ([press]) began the burst, which the
+     * dispatcher refuses while any input is held or locked out, and transmit quietly. A refusal gives the record's tag
+     * back ([untag]) with no hold, and is not retried while the gate stays open: VOX hears the next onset once the gate
+     * closed, so it fails closed. A refused number never begins a burst later, so transmit drops its frames. Each open
+     * refused as locked on USB goes to the armed run's summary ([refusedLockedUsb]), and the first after each lock to
+     * [lockedUsbOpen] too, for its AUDIT line: a refusal cannot tell the wearer from someone else holding the phone, so
+     * one line a lock records the attempt without one per utterance. A lock ends at VOX's next read of the phone
+     * unlocked, at an evaluation or an open on USB.
      */
     fun onOpen(burst: Int) {
         val why = take(burst)
         if (why == TAKEN) audio.execute { publish() } else untag(burst)
-        if (why == BUSY) refusedBusy()
         if (why == LOCKED_USB) {
             refusedLockedUsb()
             if (!lockAudited) lockedUsbOpen()
@@ -351,7 +346,6 @@ internal class Vox(
     private fun take(burst: Int): Int {
         if (record != Record.LIVE || inBurst || voxBurst != 0 || !tagged(burst)) return NOT_LISTENING
         if (transmitting()) return TRANSMIT_BUSY
-        if (busy()) return BUSY
         val port = routed()
         val input = verdict.input
         if (port == null || input == null) return INPUT_MOVED

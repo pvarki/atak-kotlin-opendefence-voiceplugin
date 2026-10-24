@@ -385,12 +385,7 @@ class VoiceService : Service() {
                 untag = capture::untag,
                 tagged = capture::tagged,
                 routed = capture::routedInput,
-                // At the open, on top of the frame's busy rule: voice that came in but is not heard yet, in the decoder,
-                // the jitter cushion or a track still opening, or a burst stalled with its terminator still to come,
-                // which half-duplex would mute for VOX's whole burst.
-                busy = { voxBusy.busy() || playback.waiting > 0 || playback.queued() > 0 || playback.talking() },
                 onAir = detector::onAir,
-                refusedBusy = detector::refusedBusy,
                 refusedLockedUsb = detector::refusedLockedUsb,
             )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }

@@ -19,7 +19,6 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -47,7 +46,6 @@ class AudioPlaybackTest {
     private val drained = mutableListOf<Int>()
     private var preSkip = false
     private var lastInput: ByteArray? = null
-    private var waitingAtDecode = -1 // what the last decode saw waiting, its own packet included
     private val out = ShortArray(PULL_SAMPLES)
 
     private inner class FakeDecoder : OpusDecoder {
@@ -62,7 +60,6 @@ class AudioPlaybackTest {
         override fun decode(opus: ByteArray): ShortArray {
             decodes++
             lastInput = opus
-            waitingAtDecode = playback.waiting
             check(!dead) { "codec died" }
             check(opus[0] != THROW) { "corrupt packet" }
             check(opus.size > 1 || opus[0].toInt() and 2 == 0) { "a TOC byte alone with frame code 2 or 3" }
@@ -463,39 +460,6 @@ class AudioPlaybackTest {
         scheduler.advance(1)
         assertEquals(listOf(1000, 1000), List(2) { pull() }, "half the cushion's time after it came")
         assertEquals(0, playback.queued(), "nothing is left to hold the track")
-    }
-
-    @Test
-    fun `a speaker talks from its audio to its terminator, through a stall, until TRACK_IDLE_MS after its last audio`() {
-        assertFalse(playback.talking())
-        packets(4)
-        scheduler.runUntilIdle()
-        assertTrue(playback.talking(), "its audio waits to play")
-        repeat(20) {
-            scheduler.runUntilIdle()
-            pull()
-        } // its audio, its concealment, then the stall
-        assertEquals(0, playback.queued())
-        assertTrue(playback.talking(), "stalled mid-burst, with nothing queued")
-        scheduler.advance(TRACK_IDLE_MS - 1)
-        assertTrue(playback.talking())
-        scheduler.advance(1)
-        assertFalse(playback.talking(), "a terminator that never came holds it no longer")
-        packets(1)
-        scheduler.runUntilIdle()
-        assertTrue(playback.talking(), "a burst after the gap")
-        playback.play(1, ByteArray(0), true)
-        scheduler.runUntilIdle()
-        assertFalse(playback.talking(), "its terminator came")
-    }
-
-    @Test
-    fun `a packet counts as waiting through its decode, until its audio is queued`() {
-        packets(1)
-        scheduler.runUntilIdle()
-        assertEquals(1, waitingAtDecode, "VOX's open sees a packet in the decoder as waiting")
-        assertEquals(0, playback.waiting)
-        assertTrue(playback.queued() > 0)
     }
 
     @Test

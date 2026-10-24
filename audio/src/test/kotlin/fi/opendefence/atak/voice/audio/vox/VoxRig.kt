@@ -24,11 +24,10 @@ import kotlin.io.path.createTempDirectory
  *
  * VOX's id in the dispatcher records in [calls] too: "down vox b", which transmit takes ([takesPress]) with its capture
  * of b, "up vox" (in [order] as well), which stops transmit, whose capture then ends, and "forget vox". The record's
- * routed input ([recordInput]) is the last one it reported, [carries] says whether its frames carry the open's number,
- * and [busy] stands for D3's busy rule. What VOX tells its run's summary records in [sends]: "on air", "off air",
- * "refused busy" and "refused locked on USB". For AUDIT lines: each change of the switch records in [switches], each
- * lift in [lifts] ("USER by press", "MIC by switch"), and the first open refused as locked on USB after each lock
- * counts in [lockedUsbOpens].
+ * routed input ([recordInput]) is the last one it reported, and [carries] says whether its frames carry the open's
+ * number. What VOX tells its run's summary records in [sends]: "on air", "off air" and "refused locked on USB". For
+ * AUDIT lines: each change of the switch records in [switches], each lift in [lifts] ("USER by press", "MIC by
+ * switch"), and the first open refused as locked on USB after each lock counts in [lockedUsbOpens].
  */
 internal class VoxRig(
     private val bluetooth: Boolean = true, // VOX_BLUETOOTH's production value aside: HeadsetRouteTest pins that
@@ -59,7 +58,6 @@ internal class VoxRig(
     var takesPress = true
     var recordInput: Port? = null
     var carries = true
-    var busy = false
 
     val calls = mutableListOf<String>()
     val order = mutableListOf<String>()
@@ -120,9 +118,7 @@ internal class VoxRig(
             untag = { calls += "untag $it" },
             tagged = { carries },
             routed = { recordInput },
-            busy = { busy },
             onAir = { on -> sends += if (on) "on air" else "off air" },
-            refusedBusy = { sends += "refused busy" },
             refusedLockedUsb = { sends += "refused locked on USB" },
             bluetooth = bluetooth,
         )

@@ -50,12 +50,12 @@ class VoxDetectorTest {
                 "0 incoming voice samples drained unheard"
         assertEquals(
             listOf(
-                "VOX armed run: 2 frames, 1 all zero, $sent, 0 onsets suppressed, 0 refused busy, 0 refused locked on USB",
+                "VOX armed run: 2 frames, 1 all zero, $sent, 0 onsets suppressed, 0 refused locked on USB",
                 "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
                 "TIMING vox.busy frames=0",
                 "VOX gate opened: level -39.9 dBFS, threshold -48.0 dBFS",
                 "VOX gate closed after 0.8 s",
-                "VOX armed run: 500 frames, 0 all zero, $sent, 0 onsets suppressed, 0 refused busy, 0 refused locked on USB",
+                "VOX armed run: 500 frames, 0 all zero, $sent, 0 onsets suppressed, 0 refused locked on USB",
                 "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=42",
                 "TIMING vox.busy frames=0",
             ),
@@ -66,7 +66,7 @@ class VoxDetectorTest {
             Regex(
                 """^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero, \d+ opens on air for \d+ s, """ +
                     """\d+ frames sent while ours played, \d+ while other apps' played, \d+ incoming voice samples drained unheard, """ +
-                    """\d+ onsets suppressed, \d+ refused busy, \d+ refused locked on USB$""",
+                    """\d+ onsets suppressed, \d+ refused locked on USB$""",
             )
         val gate = Regex("""^I/ODVoice: VOX gate (opened: level $db, threshold $db|closed after \d+\.\d s)$""")
         val levels = Regex("""^D/ODVoice: VOX levels: max $db, min $db, start $db, continue $db, \d+ loud frames$""")
@@ -99,7 +99,7 @@ class VoxDetectorTest {
     }
 
     @Test
-    fun `the summary counts VOX's opens on air and their time, frames sent over audio, held back onsets and refusals`() {
+    fun `the summary counts VOX's opens on air and their time, frames sent over audio and held back onsets`() {
         Timing.on = false // the release line alone
         val frameNs = 20_000_000L
         var t = 0L
@@ -128,13 +128,12 @@ class VoxDetectorTest {
             if (i == 151) detector.onAir(true)
             if (i == 193) assertFalse(open, "the gate's close ends the burst")
             if (i == 193) detector.onAir(false)
-            if (i == 401) detector.refusedBusy() // the third burst's open: never on air
         }
         detector.summary()
         assertEquals(
             listOf(
                 "I/ODVoice: VOX armed run: 500 frames, 0 all zero, 1 opens on air for 1 s, 10 frames sent while ours played, " +
-                    "5 while other apps' played, 0 incoming voice samples drained unheard, 1 onsets suppressed, 1 refused busy, " +
+                    "5 while other apps' played, 0 incoming voice samples drained unheard, 1 onsets suppressed, " +
                     "0 refused locked on USB",
             ),
             runs(),
@@ -157,7 +156,7 @@ class VoxDetectorTest {
         detector.summary()
         val rest =
             "0 frames sent while ours played, 0 while other apps' played, 0 incoming voice samples drained unheard, " +
-                "0 onsets suppressed, 0 refused busy, 0 refused locked on USB"
+                "0 onsets suppressed, 0 refused locked on USB"
         assertEquals(
             listOf(
                 "I/ODVoice: VOX armed run: 1 frames, 0 all zero, 1 opens on air for 3 s, $rest",
@@ -198,7 +197,7 @@ class VoxDetectorTest {
         assertEquals(
             listOf(
                 "I/ODVoice: VOX armed run: 225 frames, 0 all zero, 0 opens on air for 0 s, 0 frames sent while ours played, " +
-                    "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 0 refused busy, " +
+                    "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, " +
                     "0 refused locked on USB",
             ),
             runs(),
@@ -226,7 +225,7 @@ class VoxDetectorTest {
         detector.summary()
         val run =
             "VOX armed run: 1 frames, 1 all zero, 0 opens on air for 0 s, 0 frames sent while ours played, " +
-                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 0 refused busy"
+                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed"
         assertEquals(
             listOf(
                 "I/ODVoice: $run, 2 refused locked on USB",
@@ -252,7 +251,7 @@ class VoxDetectorTest {
             listOf(
                 "I/ODVoice: VOX armed run: 1 frames, 0 all zero, 1 opens on air for 0 s, 0 frames sent while ours played, " +
                     "0 while other apps' played, 720 incoming voice samples drained unheard, 0 onsets suppressed, " +
-                    "0 refused busy, 0 refused locked on USB",
+                    "0 refused locked on USB",
             ),
             Log.lines,
         )
@@ -281,7 +280,7 @@ class VoxDetectorTest {
         detector.summary()
         assertEquals(listOf("vox.run frames=500 zero=0 gap=20000000 opens=0 open=0", "vox.busy frames=50"), timings())
         assertTrue(
-            runs().single().endsWith(" 1 onsets suppressed, 0 refused busy, 0 refused locked on USB"),
+            runs().single().endsWith(" 1 onsets suppressed, 0 refused locked on USB"),
             "the onset playback held back",
         )
     }

@@ -49,7 +49,6 @@ class VoxPathTest {
     private val dir = createTempDirectory("vox").toFile()
     private val reports = mutableListOf<VoxState>()
     private val reads = mutableListOf<ShortArray>() // every frame the record read, by identity
-    private var queuedUntil = 0L // our voice waits to play until then, in ms: the open's busy rule (playback.queued())
     private val ids = AtomicInteger(IDLE_TAG) // VOX's numbers, which every run of the capture shares
     private val detector = VoxDetector(now = { MILLISECONDS.toNanos(audio.now) }, whose = { 0 })
 
@@ -92,9 +91,7 @@ class VoxPathTest {
             untag = loop::untag,
             tagged = { loop.burst == it }, // AudioCapture.tagged: the live record is this loop's
             routed = { WIRED_IN },
-            busy = { audio.now < queuedUntil },
             onAir = detector::onAir,
-            refusedBusy = detector::refusedBusy,
             refusedLockedUsb = detector::refusedLockedUsb,
         ).also {
             rig.onCapture = it::capture
@@ -194,7 +191,7 @@ class VoxPathTest {
         assertEquals(IDLE_TAG, loop.burst)
         assertEquals(
             "VOX armed run: 450 frames, 0 all zero, 2 opens on air for 2 s, 0 frames sent while ours played, " +
-                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 0 refused busy, " +
+                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, " +
                 "0 refused locked on USB",
             summary(),
             "each 1 s utterance on air from its take to its gate's close, 62 frames on",
@@ -233,29 +230,5 @@ class VoxPathTest {
         val answers = play(sound())
         assertEquals(bursts(answers), encoded(), "the live record's utterances go out as ever")
         assertEquals(listOf(VoxState.OPEN, VoxState.ARMED, VoxState.OPEN, VoxState.ARMED), reports)
-    }
-
-    @Test
-    fun `an open refused while voice waits to play sends nothing of its utterance, and the next one goes out`() {
-        Timing.on = true
-        listen()
-        queuedUntil = 5_000 // voice came in at the first utterance and waits to play
-        val answers = play(sound())
-        assertEquals(listOf(151, 301), answers.opens())
-        assertEquals(bursts(answers).drop(1), encoded(), "the first utterance reaches no encoder, its onset ring neither")
-        assertEquals(listOf(-3, null), rig.captures, "transmit never hears of the refused number")
-        assertEquals(1, rig.keyUps)
-        assertEquals(listOf(VoxState.OPEN, VoxState.ARMED), reports)
-        assertEquals(
-            listOf("vox.open b=-2 f=151", "vox.take b=-2 why=3", "vox.open b=-3 f=301", "vox.take b=-3 why=0", "vox.end b=-3 by=0"),
-            voxLines(),
-            "refused as busy, and not tried again while the gate stayed open",
-        )
-        assertEquals(
-            "VOX armed run: 450 frames, 0 all zero, 1 opens on air for 1 s, 0 frames sent while ours played, " +
-                "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 1 refused busy, " +
-                "0 refused locked on USB",
-            summary(),
-        )
     }
 }
