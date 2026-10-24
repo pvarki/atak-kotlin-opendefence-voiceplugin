@@ -78,6 +78,16 @@ repos:
   # Add any repo-specific hooks below this line
   - repo: local
     hooks:
+      # Trojan Source (CVE-2021-42574): no bidi control, zero-width or word-joiner character, line or paragraph
+      # separator, or byte-order mark in any text file, where it hides what the code says; write one as a \u escape.
+      # pygrep matches bytes, so the pattern spells each one in UTF-8: U+061C, U+200B-U+200F, U+2028-U+202E,
+      # U+2060, U+2066-U+2069 and U+FEFF.
+      - id: no-invisible-chars
+        name: No invisible or bidi control characters
+        language: pygrep
+        stages: [pre-commit]
+        entry: '\xd8\x9c|\xe2\x80[\x8b-\x8f\xa8-\xae]|\xe2\x81[\xa0\xa6-\xa9]|\xef\xbb\xbf'
+        types: [text]
       # Build scripts start no processes (JavaExec of a verified artifact is allowed).
       - id: gradle-no-exec
         name: Gradle scripts start no processes
