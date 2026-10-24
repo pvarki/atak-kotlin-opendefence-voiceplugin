@@ -14,6 +14,9 @@ import fi.opendefence.atak.voice.core.wire.Mumble
  *
  * - A net is addressed by its full path, such as `Teams/Red`, so the same name in two branches is two nets.
  * - The root and its direct children, the containers, are never nets: the root means "no net".
+ * - A temporary channel, and any below it, has no path, so it is never a net: Murmur's root ACL lets any enrolled user
+ *   make one and the platform makes none, so one could take the path of a net that went away (P26). The session in
+ *   one is in no net.
  * - Membership comes only from PermissionQuery replies. A join the server refused, or a net it moved us out of,
  *   blocks joining that path until the next flush; a listener it refused or stopped blocks listening there. So
  *   the client never fights the agent (PV `agent.py`, `enforce.py`), which only ever removes a listener, never
@@ -28,6 +31,7 @@ internal class Nets {
     private class Channel(
         var parent: Int? = null,
         var name: String? = null,
+        var temporary: Boolean = false,
     )
 
     private class User(
@@ -70,6 +74,7 @@ internal class Nets {
         val channel = channels.getOrPut(c.channelId) { Channel() }
         if (c.hasParent()) channel.parent = c.parent
         if (c.hasName()) channel.name = c.name
+        if (c.hasTemporary()) channel.temporary = c.temporary
         return if (known) emptyList() else listOf(c.channelId)
     }
 
@@ -132,13 +137,17 @@ internal class Nets {
     /** The id of the net at [path]; null for the root, a container or an unknown path. */
     fun idOf(path: String): Int? = channels.keys.firstOrNull { pathOf(it) == path && isNet(path) }
 
-    /** The full path of channel [id]; null for the root, an unknown channel, or a name that cannot be a path. */
+    /**
+     * The full path of channel [id]; null for the root, an unknown channel, a name that cannot be a path, or a temporary
+     * channel or one below it.
+     */
     fun pathOf(id: Int): String? {
         val names = ArrayDeque<String>()
         var at = id
         while (at != ROOT) {
             val channel = channels[at] ?: return null
             val name = channel.name ?: return null
+            if (channel.temporary) return null // a user's own, never a net
             if (name.isEmpty() || '/' in name || names.size == MAX_DEPTH) return null // unaddressable, or a loop
             names.addFirst(name)
             at = channel.parent ?: return null

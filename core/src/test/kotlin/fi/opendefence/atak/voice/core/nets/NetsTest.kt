@@ -77,6 +77,29 @@ class NetsTest {
     }
 
     @Test
+    fun `a temporary channel, and any below it, is never a net, so it is not listed, joined, listened to or talked in`() {
+        tree()
+        apply(channel(20, 3, "Green", temporary = true)) // a user's own, where a net could be
+        apply(channel(21, 20, "Sub"))
+        listOf(20, 21).forEach { apply(permissions(it, ENTER or SPEAK or LISTEN)) }
+        apply(channel(20, name = "Blue")) // a rename keeps it temporary
+        for (path in listOf("Teams/Blue", "Teams/Blue/Sub")) {
+            assertNull(nets.idOf(path), path)
+            assertFalse(nets.canJoin(path), path)
+            assertFalse(nets.canListen(path), path)
+        }
+        assertNull(nets.pathOf(21))
+        apply(user(SELF, channel = 20, actor = 99))
+        apply(user(8, "Bravo---b1VS1", channel = 21))
+        val s = synced("Teams/Blue")
+        assertTrue(s.nets.none { it.path.startsWith("Teams/Blue") }, "${s.nets}")
+        assertNull(s.currentPath)
+        assertFalse(s.inWantedNet)
+        assertFalse(s.canSpeak)
+        assertEquals(emptyMap(), s.members)
+    }
+
+    @Test
     fun `the Units filter keeps the ancestors of an enterable net and drops closed branches`() {
         tree()
         apply(permissions(11, ENTER))

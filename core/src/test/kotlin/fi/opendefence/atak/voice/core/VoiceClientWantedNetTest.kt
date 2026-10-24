@@ -313,6 +313,18 @@ class VoiceClientWantedNetTest {
     }
 
     @Test
+    fun `a temporary channel at the path of the user's net is never joined`() {
+        rig.client.join("Units/A/Red") // stored; the net went while the phone was away
+        peer = rig.secured()
+        rig.message(channel(20, 10, "Red", temporary = true)) // a user's own, at the freed path
+        rig.sync(without = 11, at = 10)
+        peer.expectQueries()
+        open(10, 20)
+        assertEquals("Units/A/Red", rig.state.lostNet)
+        assertSilent()
+    }
+
+    @Test
     fun `a session the server places in a net before any join talks nowhere until the user joins it`() {
         synced(at = 12)
         open(12)

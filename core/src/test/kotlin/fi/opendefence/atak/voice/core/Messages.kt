@@ -16,6 +16,7 @@ internal fun channel(
     id: Int,
     parent: Int? = null,
     name: String? = null,
+    temporary: Boolean? = null,
 ): Mumble.ChannelState =
     Mumble.ChannelState
         .newBuilder()
@@ -23,6 +24,7 @@ internal fun channel(
             b.setChannelId(id)
             parent?.let { b.setParent(it) }
             name?.let { b.setName(it) }
+            temporary?.let { b.setTemporary(it) }
         }.build()
 
 internal fun channelRemove(id: Int): Mumble.ChannelRemove =
