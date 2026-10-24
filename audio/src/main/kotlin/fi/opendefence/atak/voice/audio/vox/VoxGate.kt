@@ -113,9 +113,9 @@ private fun dbfs(
  * cannot open the gate on the room's noise when it returns. It leaves the loud run as it is, so the floor still climbs
  * under a noise step between busy frames, and a step that opened the gate is let go through recurring playback. An
  * open gate counts its hold as before, and a loud busy frame refreshes it, so the wearer's burst is not cut by incoming
- * voice; so can the net's echo over SCO, or another app's sound, keep a burst on air, up to transmit's cap. A busy
- * frame that would have decided an onset on a warm, closed gate is marked [suppressed], once a loud stretch: an armed
- * run's summary counts the onsets that playback kept from going out (VoxDetector).
+ * voice; so can the net's echo over SCO, or another app's sound, keep a burst on air. A busy frame that would have
+ * decided an onset on a warm, closed gate is marked [suppressed], once a loud stretch: an armed run's summary counts
+ * the onsets that playback kept from going out (VoxDetector).
  *
  * It keeps two filter values and the floor, never a sample. A frame takes no lock and allocates nothing, but for the
  * close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose default SecureRandom

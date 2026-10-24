@@ -25,7 +25,6 @@ import fi.opendefence.atak.voice.audio.vox.VoxState.NOT_ARMED
 import fi.opendefence.atak.voice.audio.vox.VoxState.NO_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.OFF
 import fi.opendefence.atak.voice.audio.vox.VoxState.OPEN
-import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_CAP
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_MIC
 import fi.opendefence.atak.voice.audio.vox.VoxState.PAUSED_USER
@@ -480,7 +479,7 @@ class VoxTest {
         assertEquals(
             mapOf(
                 VoxNotice.ON to setOf(ARMED, OPEN, HELD_BACK),
-                VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, PAUSED_CAP),
+                VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER),
                 VoxNotice.NONE to setOf(OFF, NO_HEADSET, NOT_ARMED, WAITING_NET),
             ),
             VoxState.entries.groupBy { it.notice }.mapValues { it.value.toSet() },
@@ -495,9 +494,9 @@ class VoxTest {
         assertFalse(HELD_BACK.reposts(ARMED), "other apps' audio holding VOX back")
         assertFalse(ARMED.reposts(HELD_BACK), "and letting go")
         assertFalse(HELD_BACK.reposts(OPEN), "a burst that ends while they play")
-        assertFalse(PAUSED_CAP.reposts(PAUSED_USER))
+        assertFalse(PAUSED_MIC.reposts(PAUSED_USER))
         assertFalse(NOT_ARMED.reposts(OFF))
-        assertTrue(PAUSED_CAP.reposts(OPEN))
+        assertTrue(PAUSED_MIC.reposts(OPEN))
         assertTrue(ARMED.reposts(NOT_ARMED))
     }
 
@@ -752,27 +751,6 @@ class VoxTest {
         rig.vox.evaluate()
         rig.vox.pauseByUser()
         assertEquals(listOf(ARMED, NOT_ARMED, OPEN, PAUSED_USER), rig.reports.drop(2))
-    }
-
-    @Test
-    fun `the cap pauses VOX only for a burst of its own, the pause outlives a restart, and a press lifts it`() {
-        rig.armWired()
-        rig.vox.capture(4)
-        rig.vox.capped() // a press's own cap
-        rig.vox.capture(null)
-        rig.routed(WIRED_IN)
-        assertNull(rig.mark.read())
-        opened()
-        rig.vox.capped()
-        // The rig's up ends the capture, which the cap's lock-out keeps from doing: VoxSendTest pins the order.
-        assertEquals(listOf("forget vox", "stop", "untag -2", "up vox"), rig.calls.sorted())
-        assertEquals(PAUSED_CAP, rig.reports.last())
-        rig.restart()
-        rig.vox.setSwitch(true)
-        assertEquals(PAUSED_CAP, rig.reports.last())
-        rig.vox.pressed()
-        assertNull(rig.mark.read())
-        assertEquals("arm", rig.calls.last())
     }
 
     @Test

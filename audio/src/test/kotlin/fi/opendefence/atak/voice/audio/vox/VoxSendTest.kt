@@ -2,20 +2,15 @@
 package fi.opendefence.atak.voice.audio.vox
 
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
-import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
-import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_TIMEOUT_WARNING
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TX_CAP_MS
-import fi.opendefence.atak.voice.audio.tx.TptTone
-import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController.State
 import fi.opendefence.atak.voice.audio.tx.TxRig
-import fi.opendefence.atak.voice.audio.tx.WARN_LEAD_MS
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.MIC
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_OUT
@@ -39,12 +34,8 @@ class VoxSendTest {
     private val record = mutableListOf<String>() // VOX's record: "arm", "start b", "stop", "release g", "untag b"
     private var generation = 0 // the last hold's
     private val reports = mutableListOf<VoxState>()
-    private val dispatcher: PttDispatcher =
-        PttDispatcher(rig.scheduler, tx::start, tx::stop, tx::warn) {
-            vox.capped()
-            tx.abort(withTone = true)
-        }
-    private val vox: Vox =
+    private val dispatcher = PttDispatcher(rig.scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+    private val vox =
         Vox(
             audio = rig.scheduler,
             scoLink = rig.link,
@@ -152,27 +143,6 @@ class VoxSendTest {
         listening()
         open(VOX - 1)
         assertEquals(State.TALKING, tx.state, "VOX's id stayed neither held nor locked out")
-    }
-
-    @Test
-    fun `the cap of VOX's burst sends DENIED and one terminator, pauses VOX, holds nothing, and a press lifts it`() {
-        open(VOX)
-        val warnAt = rig.scheduler.now + TX_CAP_MS - WARN_LEAD_MS
-        val capAt = rig.scheduler.now + TX_CAP_MS
-        while (rig.scheduler.now < warnAt) rig.feed()
-        assertEquals(PTT_TIMEOUT_WARNING, rig.ptt.last())
-        rig.scheduler.advance(TptToneGenerator.durationMs(TptTone.WARNING))
-        rig.toneDone()
-        while (rig.scheduler.now < capAt) rig.feed()
-        assertEquals(PTT_DENIED, rig.ptt.last())
-        assertEquals(1, rig.terminators)
-        assertEquals(VoxState.PAUSED_CAP, reports.last())
-        assertEquals(listOf("arm", "release 1", "stop", "untag -2"), record, "the pause stops the record, the abort ends the burst")
-        rig.toneDone() // the deny tone
-        assertTrue(dispatcher.down(INPUT_SCREEN), "nothing held or locked out")
-        vox.pressed()
-        dispatcher.up(INPUT_SCREEN)
-        listening() // the pause lifted: VOX takes the press's record back
     }
 
     @Test

@@ -103,7 +103,6 @@
     <string name="vox_armed">Voice activation on</string>
     <string name="vox_open">Voice activation sending</string>
     <string name="vox_held_back">Voice activation held: another app plays audio</string>
-    <string name="vox_paused_cap">Voice activation paused: 30 s limit</string>
     <string name="vox_paused_headset">Voice activation paused: the headset dropped its call</string>
     <string name="vox_paused_mic">Voice activation paused: the microphone was taken</string>
     <string name="vox_paused_user">Voice activation paused</string>

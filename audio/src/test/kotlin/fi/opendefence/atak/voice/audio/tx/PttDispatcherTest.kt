@@ -213,7 +213,7 @@ class PttDispatcherTest {
         assertEquals(listOf("start", "stop", "start"), calls)
         assertEquals(listOf(INPUT_VOX, SCREEN), starts)
         scheduler.advance(TX_CAP_MS - WARN_LEAD_MS - 1)
-        assertEquals(listOf("start", "stop", "start"), calls, "VOX's timers went with its burst")
+        assertEquals(listOf("start", "stop", "start"), calls, "no warning from VOX's open")
         scheduler.advance(1)
         assertEquals("warn@35000", calls.last(), "the press's run from the press")
         dispatcher.up(INPUT_VOX)
@@ -223,18 +223,12 @@ class PttDispatcherTest {
     }
 
     @Test
-    fun `forgetVox drops VOX's id with no stop, disarms the timers, and ends its lock-out`() {
+    fun `forgetVox drops VOX's id with no stop`() {
         assertTrue(dispatcher.down(INPUT_VOX, -2))
         dispatcher.forgetVox() // transmit ended VOX's burst itself
         assertEquals(listOf("start"), calls, "no stop")
-        assertEquals(0, scheduler.queued, "nothing held: the warning and the cap are disarmed")
         dispatcher.up(INPUT_VOX)
         assertEquals(listOf("start"), calls, "VOX's id is no longer held, so its up stops nothing")
-
-        assertTrue(dispatcher.down(INPUT_VOX, -3))
-        scheduler.advance(TX_CAP_MS)
-        dispatcher.forgetVox()
-        assertTrue(dispatcher.down(INPUT_VOX, -4), "forgetVox ended VOX's lock-out")
     }
 
     @Test
@@ -251,18 +245,12 @@ class PttDispatcherTest {
     }
 
     @Test
-    fun `the cap locks VOX out until its up or forgetVox`() {
-        var b = -2
-        for (end in listOf({ dispatcher.up(INPUT_VOX) }, { dispatcher.forgetVox() })) {
-            assertTrue(dispatcher.down(INPUT_VOX, b--))
-            scheduler.advance(TX_CAP_MS)
-            assertEquals("cap@${scheduler.now}", calls.last())
-            assertFalse(dispatcher.down(INPUT_VOX, b--), "locked out")
-            end()
-            assertTrue(dispatcher.down(INPUT_VOX, b--), "free again")
-            dispatcher.up(INPUT_VOX)
-        }
-        assertEquals(listOf(-2, -4, -5, -7), bursts, "transmit heard only the opens that were not locked out")
+    fun `VOX's burst arms neither the warning nor the cap, and runs until its up`() {
+        assertTrue(dispatcher.down(INPUT_VOX, -2))
+        scheduler.advance(TX_CAP_MS)
+        assertEquals(listOf("start"), calls)
+        dispatcher.up(INPUT_VOX)
+        assertEquals(listOf("start", "stop"), calls)
     }
 
     private companion object {

@@ -63,11 +63,7 @@ class VoxPathTest {
             onVoxClose = { burst -> audio.execute { vox.onClose(burst) } },
         )
 
-    private val dispatcher: PttDispatcher =
-        PttDispatcher(audio, tx::start, tx::stop, tx::warn) {
-            vox.capped()
-            tx.abort(withTone = true)
-        }
+    private val dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
 
     private val vox: Vox =
         Vox(

@@ -172,7 +172,7 @@ class PlantClientTest {
         l.onVox(-1)
         assertEquals(emptyList(), events, "on main only")
         runMain()
-        assertEquals(listOf("vox 2", "vox 10"), events)
+        assertEquals(listOf("vox 2", "vox 9"), events)
     }
 
     @Test

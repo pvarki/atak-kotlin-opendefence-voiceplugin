@@ -115,7 +115,7 @@ class VoxDetectorTest {
         detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 1)
         detector.onAir(true)
         t = 2_600_000_000L
-        detector.summary() // the cap stops VOX's record ahead of the abort that ends its burst
+        detector.summary()
         t = 2_900_000_000L
         detector.onAir(false)
         detector.onFrame(ShortArray(FRAME_SAMPLES) { 3 }, 2)

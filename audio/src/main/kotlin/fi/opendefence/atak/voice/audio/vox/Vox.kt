@@ -25,7 +25,7 @@ private const val LOCKED_USB = 6 // checked ahead of REFUSED's press, but number
 
 // TIMING's vox.end: what ended VOX's burst.
 private const val BY_GATE = 0 // the capture thread: the gate's close, a hold or a reopen of the record
-private const val BY_VOX = 1 // VOX's own end: a pause (the cap's too), the switch, the headset, a re-check, a route report
+private const val BY_VOX = 1 // VOX's own end: a pause, the switch, the headset, a re-check, a route report
 private const val BY_TRANSMIT = 2 // within transmit: an abort, or a press the dispatcher ended the burst for
 
 /**
@@ -41,7 +41,6 @@ internal enum class VoxState(
     PAUSED_HEADSET(IVoiceListener.VOX_PAUSED_HEADSET, VoxNotice.PAUSED),
     PAUSED_MIC(IVoiceListener.VOX_PAUSED_MIC, VoxNotice.PAUSED),
     PAUSED_USER(IVoiceListener.VOX_PAUSED_USER, VoxNotice.PAUSED),
-    PAUSED_CAP(IVoiceListener.VOX_PAUSED_CAP, VoxNotice.PAUSED),
     NO_HEADSET(IVoiceListener.VOX_NO_HEADSET, VoxNotice.NONE),
     NOT_ARMED(IVoiceListener.VOX_NOT_ARMED, VoxNotice.NONE),
     WAITING_NET(IVoiceListener.VOX_WAITING_NET, VoxNotice.NONE),
@@ -101,9 +100,8 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
  * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
- * on, ARMED, HELD_BACK or OPEN (USER); the dispatcher's 30 s cap on VOX's own burst ([capped], CAP). The first reason
- * latches and is written to [mark] before the record closes, so it outlives re-attaches and restarts. Only a manual
- * press ([pressed]) or the switch going off lifts it.
+ * on, ARMED, HELD_BACK or OPEN (USER). The first reason latches and is written to [mark] before the record closes, so
+ * it outlives re-attaches and restarts. Only a manual press ([pressed]) or the switch going off lifts it.
  *
  * [report] hears each change once, and the state again at each attach ([attached]) and each switch call, by
  * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), OPEN
@@ -133,7 +131,7 @@ internal class Vox(
     private val lockedUsbOpen: () -> Unit, // the first open refused as locked on USB after each lock, for its AUDIT line
     private val switched: (on: Boolean) -> Unit, // the switch changed, for its AUDIT line
     private val lifted: (pause: VoxPause, byPress: Boolean) -> Unit, // a lift, by a press or the switch, for its AUDIT line
-    // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air until the dispatcher's cap.
+    // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air.
     // The defaults left fail closed: press, tagged, routed and busy refuse every open, so VOX never opens; forget
     // leaves INPUT_VOX with the dispatcher, which then refuses VOX's opens; untag leaves an ended or refused number on
     // the record until the gate closes, and transmit drops the frames that carry it.
@@ -201,14 +199,6 @@ internal class Vox(
     /** The notification's Pause: it acts exactly while the notification offers it, VOX on ([VoxNotice.ON]). */
     fun pauseByUser() {
         if (reported.notice == VoxNotice.ON) pauseFor(VoxPause.USER)
-    }
-
-    /**
-     * The dispatcher's cap, ahead of transmit's abort with DENIED and the deny tone: VOX's own burst pauses VOX (CAP),
-     * and the abort then ends it. A press's cap leaves VOX alone; its key, locked out while held, refuses VOX's opens.
-     */
-    fun capped() {
-        if (voxBurst != 0) pauseFor(VoxPause.CAP)
     }
 
     /** A device was added or removed: a rejected headset gets another check. */
@@ -398,7 +388,7 @@ internal class Vox(
     /**
      * VOX ends its running burst itself, [by] its gate's close or its own decision, before its record stops or arms
      * again: its id goes up, so transmit stops, with the terminator and no DENIED or tone, and its capture's end brings
-     * [ended]. At the cap the id is locked out and its up only ends that: the cap's abort, in the same task, ends it.
+     * [ended].
      */
     private fun endBurst(by: Int = BY_VOX) {
         if (voxBurst == 0) return
@@ -512,8 +502,7 @@ internal class Vox(
         mark.write(reason) // ahead of the close: a death in between still finds VOX paused
         Log.i(TAG, "VOX paused: $reason")
         apply(want = false)
-        // Durable against a power cut, after the close, and posted, as a sync can take long: the cap's abort, later
-        // in the task that pauses, ends the burst first.
+        // Durable against a power cut, after the close, and posted, as a sync can take long.
         audio.execute { mark.sync() }
     }
 
@@ -560,5 +549,4 @@ private val VoxPause.state: VoxState
             VoxPause.HEADSET -> VoxState.PAUSED_HEADSET
             VoxPause.MIC -> VoxState.PAUSED_MIC
             VoxPause.USER -> VoxState.PAUSED_USER
-            VoxPause.CAP -> VoxState.PAUSED_CAP
         }

@@ -12,11 +12,10 @@ import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Why VOX is paused. Only a press, or switching VOX off and on, lifts a pause (VOICE-ROADMAP §1.3). CAP ends a burst of
- * VOX's own at transmit's 30 s cap. [VoxPauseMark] stores the name, so none is renamed: a build that does not know a
- * name reads it as USER, still a pause.
+ * Why VOX is paused. Only a press, or switching VOX off and on, lifts a pause (VOICE-ROADMAP §1.3). [VoxPauseMark]
+ * stores the name, so none is renamed: a build that does not know a name reads it as USER, still a pause.
  */
-internal enum class VoxPause { HEADSET, MIC, USER, CAP }
+internal enum class VoxPause { HEADSET, MIC, USER }
 
 /**
  * VOX's pause, kept so that it outlives a re-attach, the service and the process, even on a full /data: VOX may arm

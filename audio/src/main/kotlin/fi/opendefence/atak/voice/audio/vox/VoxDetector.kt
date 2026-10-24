@@ -139,8 +139,7 @@ internal class VoxDetector(
 
     /**
      * An armed run ended: its numbers, once. The gate stays as it is, as the next run's first frame resets it. A burst
-     * still on air counts its time so far here, the rest with the next run: at the cap, VOX's record stops ahead of the
-     * abort that ends its burst.
+     * still on air counts its time so far here, the rest with the next run.
      */
     fun summary() {
         val n = frames.getAndSet(0)
