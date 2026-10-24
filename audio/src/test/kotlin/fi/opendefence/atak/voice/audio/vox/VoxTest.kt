@@ -868,6 +868,21 @@ class VoxTest {
         assertEquals(listOf("on air", "off air", "on air", "off air", "refused busy"), rig.sends)
     }
 
+    @Test
+    fun `a pause logs its reason, and each lift goes to its AUDIT line with the reason and what lifted it`() {
+        rig.armWired()
+        Log.lines.clear()
+        rig.vox.pressed() // no pause in force: no lift
+        rig.vox.pauseByUser()
+        rig.vox.pressed()
+        rig.routed(WIRED_IN)
+        rig.vox.onSilenced(true)
+        rig.vox.setSwitch(false)
+        rig.vox.setSwitch(false) // nothing left to lift
+        assertEquals(listOf("I/ODVoice: VOX paused: USER", "I/ODVoice: VOX paused: MIC"), Log.lines)
+        assertEquals(listOf("USER by press", "MIC by switch"), rig.lifts)
+    }
+
     private companion object {
         /** VOX's first number, as the capture thread draws it. */
         const val VOX = -2

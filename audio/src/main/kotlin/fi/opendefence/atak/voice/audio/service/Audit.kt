@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice.audio.service
 
 import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
+import fi.opendefence.atak.voice.audio.vox.VoxPause
 import java.io.File
 import java.io.IOException
 
@@ -100,6 +101,29 @@ internal class RejectionLog(
             firsts = 0
         }
         return firsts++ < REJECT_FIRSTS_MAX
+    }
+}
+
+/**
+ * AUDIT `vox_pause_lifted reason=<pause> by=<press|switch>`: a press or the switch going off lifted VOX's pause (Vox),
+ * so VOX may send again, and any code under ATAK's UID can press or switch (plan P19). Each reason and lifter is a
+ * stream of its own, limited as [AuditLimiter] says, so no count mixes two. With [primedAt] (see [AuditLimiter]) a new
+ * process writes nothing before the last line's minute is over. Lines go to [write].
+ */
+internal class VoxLiftLog(
+    now: () -> Long,
+    primedAt: Long?,
+    private val write: (String, Int) -> Unit,
+) {
+    private val presses = VoxPause.entries.associateWith { AuditLimiter(now, primedAt) }
+    private val switches = VoxPause.entries.associateWith { AuditLimiter(now, primedAt) }
+
+    fun lifted(
+        pause: VoxPause,
+        byPress: Boolean,
+    ) {
+        val limit = (if (byPress) presses else switches).getValue(pause)
+        limit.hit()?.let { write("vox_pause_lifted reason=${pause.name} by=${if (byPress) "press" else "switch"}", it) }
     }
 }
 

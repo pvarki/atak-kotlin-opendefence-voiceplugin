@@ -133,6 +133,7 @@ internal class Vox(
     private val report: (VoxState) -> Unit,
     private val lockedConnect: () -> Unit,
     private val lockedUsbOpen: () -> Unit, // the first open refused as locked on USB after each lock, for its AUDIT line
+    private val lifted: (pause: VoxPause, byPress: Boolean) -> Unit, // a lift, by a press or the switch, for its AUDIT line
     // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air until the dispatcher's cap.
     // The defaults left fail closed: press, tagged, routed and busy refuse every open, so VOX never opens; forget
     // leaves INPUT_VOX with the dispatcher, which then refuses VOX's opens; untag leaves an ended or refused number on
@@ -184,13 +185,13 @@ internal class Vox(
     fun setSwitch(on: Boolean) {
         switchOn = on
         heard = false
-        if (!on) lift()
+        if (!on) lift(byPress = false)
         evaluate()
     }
 
     /** A manual press (screen, key or BLE), whatever comes of it: lifts a pause. A cause that stands pauses VOX again. */
     fun pressed() {
-        lift()
+        lift(byPress = true)
         evaluate()
     }
 
@@ -535,13 +536,17 @@ internal class Vox(
 
     /**
      * Lifts the pause in force, and clears the time on air with it. With none in force a press or the switch going off
-     * keeps the time, so D3 counts across presses: one now and then never starts it over.
+     * keeps the time, so D3 counts across presses: one now and then never starts it over. Each lift goes to [lifted]
+     * with its reason and what lifted it, a press ([byPress]) or the switch, for its AUDIT line: VOX may send again,
+     * and any code under ATAK's UID can press or switch (plan P19). A pause a start reads from [mark] shows only in its
+     * lift.
      */
-    private fun lift() {
-        if (pause == null) return
+    private fun lift(byPress: Boolean) {
+        val reason = pause ?: return
         duty.clear()
         pause = null
         mark.erase()
+        lifted(reason, byPress)
     }
 
     private fun publish() {

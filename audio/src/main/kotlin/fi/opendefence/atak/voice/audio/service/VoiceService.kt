@@ -377,6 +377,7 @@ class VoiceService : Service() {
                 },
                 lockedConnect = { voxLockedConnects.hit()?.let { auditMark.write("vox_locked_connect", it) } },
                 lockedUsbOpen = { voxLockedUsbOpens.hit()?.let { auditMark.write("vox_locked_usb", it) } },
+                lifted = voxLifts::lifted,
                 press = { burst -> dispatcher.down(INPUT_VOX, burst) },
                 release = { dispatcher.up(INPUT_VOX) },
                 forget = { dispatcher.forgetVox() },
@@ -636,6 +637,7 @@ class VoiceService : Service() {
         lateinit var foreignStarts: AuditLimiter
         lateinit var voxLockedConnects: AuditLimiter
         lateinit var voxLockedUsbOpens: AuditLimiter
+        lateinit var voxLifts: VoxLiftLog
 
         /** Main thread, from onCreate: the process's first service instance builds the limits, later ones keep them. */
         fun initAudit(context: Context) {
@@ -646,6 +648,7 @@ class VoiceService : Service() {
             foreignStarts = AuditLimiter(now, auditMark.primedAt)
             voxLockedConnects = AuditLimiter(now, auditMark.primedAt)
             voxLockedUsbOpens = AuditLimiter(now, auditMark.primedAt)
+            voxLifts = VoxLiftLog(now, auditMark.primedAt, auditMark::write)
         }
     }
 

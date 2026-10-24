@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.audio.service
 
 import android.util.Log
+import fi.opendefence.atak.voice.audio.vox.VoxPause
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -72,6 +73,20 @@ class AuditTest {
             ),
             audits(),
         )
+    }
+
+    @Test
+    fun `VOX's lifts log each reason and lifter as a stream of its own, so no count mixes two`() {
+        now = 0
+        val log = VoxLiftLog({ now }, null, ::audit)
+        log.lifted(VoxPause.DUTY, byPress = true)
+        log.lifted(VoxPause.DUTY, byPress = false)
+        log.lifted(VoxPause.MIC, byPress = false)
+        repeat(3) { log.lifted(VoxPause.DUTY, byPress = true) }
+        now = REJECT_LOG_EVERY_MS
+        log.lifted(VoxPause.DUTY, byPress = true)
+        val lines = listOf("DUTY by=press", "DUTY by=switch", "MIC by=switch", "DUTY by=press count=4")
+        assertEquals(lines.map { "AUDIT vox_pause_lifted reason=$it" }, audits())
     }
 
     @Test
