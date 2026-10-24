@@ -18,8 +18,9 @@ import kotlin.test.assertTrue
 
 /**
  * VOX's opens in transmit (VOICE-ROADMAP M6c): IDLE to TALKING within the call on VOX's live record and the encoder
- * built ahead, with no priming, permit tone, refractory or SCO hold of transmit's own, and refused quietly. The rig
- * plays tones, so each case also shows that none plays for VOX; its first run builds the encoder for the next burst.
+ * built ahead, with no priming, refractory or SCO hold of transmit's own, the permit tone only with tones on, and
+ * refused quietly. The rig plays tones, so each refusal also shows that none plays; its first run builds the encoder
+ * for the next burst.
  */
 class TxControllerVoxTest {
     @get:Rule
@@ -63,24 +64,42 @@ class TxControllerVoxTest {
         assertSame(first, rig.delivered[0])
         assertSame(second, rig.delivered[1])
         assertTrue(rig.delivered.none { it === early }, "a frame read before the open never goes out")
-        assertTrue(rig.tones.isEmpty())
     }
 
     @Test
-    fun `a VOX open never primes or plays the permit tone, and no refractory stands between it and a press`() {
+    fun `a VOX open plays the permit tone only with tones on, holding no frame back for it, and its loss ends nothing`() {
+        for (tones in listOf(true, false)) {
+            val r =
+                TxRig().also {
+                    it.tx.tones = tones
+                    it.scheduler.runUntilIdle()
+                }
+            assertTrue(r.tx.start(INPUT_VOX, VOX))
+            assertEquals(if (tones) listOf(TptTone.PERMIT) else emptyList(), r.tones.map { it.tone }, "tones=$tones: at the open")
+            val onset = r.feedMany(2)
+            if (tones) r.toneDone(played = false) // a permit tone that reached no playing track
+            r.scheduler.advance(TxRig.toneLostMs(TptTone.PERMIT)) // or whose completion never came
+            val later = r.feedMany(2)
+            assertEquals(onset + later, r.delivered, "tones=$tones: every frame goes out as it comes, the onset's first")
+            assertEquals(TxController.State.TALKING, r.tx.state, "tones=$tones")
+            assertEquals(listOf(PTT_TALKING), r.ptt, "tones=$tones: no PERMIT or DENIED")
+            assertEquals(if (tones) 1 else 0, r.tones.size, "tones=$tones: no deny tone")
+        }
+    }
+
+    @Test
+    fun `a VOX open never primes, and no refractory stands between it and a press`() {
         for (tones in listOf(true, false)) {
             val afterPress = TxRig().also { it.tx.tones = tones }
             pressOnAir(afterPress)
             afterPress.tx.stop()
             afterPress.scheduler.advance(1) // the next burst's encoder is built too
             val reports = afterPress.ptt.size
-            val played = afterPress.tones.size
             assertTrue(afterPress.tx.start(INPUT_VOX, VOX), "tones=$tones: 1 ms after a press's stop")
             assertEquals(TxController.State.TALKING, afterPress.tx.state, "tones=$tones: no PRIMING or PERMIT on the way")
             assertEquals(listOf(PTT_TALKING), afterPress.ptt.drop(reports), "tones=$tones")
             val onset = afterPress.feedMany(2)
-            assertEquals(onset, afterPress.delivered.takeLast(2), "tones=$tones: both go out, with no tone to wait for")
-            assertEquals(played, afterPress.tones.size, "tones=$tones: no tone")
+            assertEquals(onset, afterPress.delivered.takeLast(2), "tones=$tones: both go out")
             afterPress.tx.stop()
             assertFalse(afterPress.tx.start(), "tones=$tones: VOX's end leaves the press's own refractory running")
             afterPress.scheduler.advance(REFRACTORY_COLD_MS)

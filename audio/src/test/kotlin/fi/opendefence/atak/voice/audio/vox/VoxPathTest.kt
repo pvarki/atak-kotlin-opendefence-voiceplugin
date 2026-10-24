@@ -14,6 +14,7 @@ import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.timings
 import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
+import fi.opendefence.atak.voice.audio.tx.TptTone
 import fi.opendefence.atak.voice.audio.tx.TxController.State
 import fi.opendefence.atak.voice.audio.tx.TxRig
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.MIC
@@ -183,6 +184,7 @@ class VoxPathTest {
         )
         assertEquals(2, rig.keyUps)
         assertEquals(listOf(PTT_TALKING, PTT_IDLE, PTT_TALKING, PTT_IDLE), rig.ptt, "TALKING at once, with tones on")
+        assertEquals(listOf(TptTone.PERMIT, TptTone.PERMIT), rig.tones.map { it.tone }, "the permit tone at each open")
         assertEquals(listOf(VoxState.OPEN, VoxState.ARMED, VoxState.OPEN, VoxState.ARMED), reports)
         assertEquals(
             listOf("vox.open b=-2 f=151", "vox.take b=-2 why=0", "vox.end b=-2 by=0") +

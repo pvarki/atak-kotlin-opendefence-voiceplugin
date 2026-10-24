@@ -115,19 +115,20 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  * hiss, or garbage while unrouted.
  *
  * A VOX open ([INPUT_VOX], VOICE-ROADMAP M6c) runs IDLE to TALKING at once on VOX's live record, on the encoder built
- * ahead ([startVox]). It never primes and plays no permit tone, with tones on or off, skips the refractory, takes no
- * SCO hold of its own, and is refused without DENIED, a tone or a key-up: nobody pressed. Its first two frames are
- * the onset's, the two reads that opened VOX's gate. It ends as a press's burst does: the terminator at [stop], and
- * from [abort] DENIED as well, with the deny tone when tones are on.
+ * ahead ([startVox]). It never primes, skips the refractory, takes no SCO hold of its own, and is refused without
+ * DENIED, a tone or a key-up: nobody pressed. With tones on it plays the permit tone over its first frames, which never
+ * wait for it, as they carry the start of speech. Its first two frames are the onset's, the two reads that opened VOX's
+ * gate. It ends as a press's burst does: the terminator at [stop], and from [abort] DENIED as well, with the deny tone
+ * when tones are on.
  *
  * Hand-offs (plan §11.3): presses number their bursts up from 1, VOX's opens down from -2, so no number is used twice;
  * a press's frames are tagged with it at [capture], VOX's by the capture thread at its open decision, and [onPcm] drops
  * frames of any other burst, so a stopped or refused burst's frames still in flight never reach a new one. Every tone
- * request has its own id; its completion is posted with that id and acts only while that tone is the pending one. A
- * completion that never comes ends the tone after twice its length and [TONE_DONE_SLACK_MS]. Audio captured while a
- * tone may still be heard, up to the audio the track still held at its completion and [TONE_TAIL_MS]
- * ([TONE_TAIL_SCO_MS] while the burst holds SCO or the link is up) after it, is discarded: the frame task that opens
- * the gate is queued behind every frame read before it.
+ * request has its own id; its completion is posted with that id and acts only while that tone is the pending one,
+ * which VOX's permit tone never is. A completion that never comes ends the pending tone after twice its length and
+ * [TONE_DONE_SLACK_MS]. Audio captured while a pending tone may still be heard, up to the audio the track still held at
+ * its completion and [TONE_TAIL_MS] ([TONE_TAIL_SCO_MS] while the burst holds SCO or the link is up) after it, is
+ * discarded: the frame task that opens the gate is queued behind every frame read before it.
  *
  * A burst that got focus, a VOX open's too, calls [keyUp] at once, ahead of SCO, priming and any tone: the plugin's
  * key-up beacons (D41) tell listeners its audio is on its way. A press denied before focus, and a refused VOX open,
@@ -447,8 +448,9 @@ internal class TxController(
     /**
      * VOX's open of [burst], the number the capture thread drew at its decision: IDLE to TALKING within this call, on
      * VOX's live record and the encoder built ahead, or one built here when the open overtook that build. The record is
-     * live already and the onset that opened VOX's gate cleared D3's busy rule, so nothing primes, no permit tone plays
-     * (tones on or off) and no refractory applies. Refused unless transmit is idle, the number is VOX's ([IDLE_TAG] and
+     * live already and the onset that opened VOX's gate cleared D3's busy rule, so nothing primes and no refractory
+     * applies. With tones on the permit tone plays once TALKING, never pending: no frame waits for it, and its
+     * completion, or none, changes nothing. Refused unless transmit is idle, the number is VOX's ([IDLE_TAG] and
      * above are not), it can talk in the foreground, it has an encoder and focus is granted, and quietly: nobody
      * pressed, so no DENIED, tone, key-up or log line, its own build's fault included; VOX hears the next onset once
      * its gate closes. Its frames are then dropped at [onPcm]. The TIMING line comes before focus is asked for, so its
@@ -469,6 +471,7 @@ internal class TxController(
         releaseSco() // VOX holds the link for its own record; a press's cool-down hold goes
         capture(burst) // VOX's record goes on, the burst's now
         talk(queuedMs = null)
+        if (tones) tone(TptTone.PERMIT, ++toneSeq)
         return true
     }
 
