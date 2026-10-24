@@ -65,6 +65,7 @@ class VoxSendTest {
             report = { reports += it },
             lockedConnect = {},
             lockedUsbOpen = {},
+            switched = {},
             lifted = { _, _ -> },
             press = { dispatcher.down(INPUT_VOX, it) },
             release = { dispatcher.up(INPUT_VOX) },

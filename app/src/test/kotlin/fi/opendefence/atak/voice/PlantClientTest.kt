@@ -146,6 +146,22 @@ class PlantClientTest {
     }
 
     @Test
+    fun `a stray VOX goes off again with AUDIT vox_stray_corrected, the first at once, then one a minute with the count`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        client.correctVox()
+        repeat(3) { client.correctVox() } // a caller that turns VOX on in a loop
+        clock += STRAY_LOG_EVERY_MS - 1
+        client.correctVox()
+        clock += 1
+        client.correctVox()
+        assertEquals(listOf("E/ODVoice: AUDIT vox_stray_corrected", "E/ODVoice: AUDIT vox_stray_corrected count=5"), audits())
+        assertEquals(listOf("attach") + List(6) { "vox false" }, plant.calls, "every one goes off")
+    }
+
+    @Test
     fun `VOX's state reaches main, and a state the binder does not define is dropped`() {
         val client = client()
         client.bind()

@@ -76,6 +76,21 @@ class AuditTest {
     }
 
     @Test
+    fun `VOX's switch logs each value as a stream of its own, so an off and an on show at once`() {
+        now = 0
+        val log = VoxSwitchLog({ now }, null, ::audit)
+        log.switched(false)
+        log.switched(true)
+        repeat(3) {
+            log.switched(false)
+            log.switched(true)
+        }
+        now = REJECT_LOG_EVERY_MS
+        log.switched(true)
+        assertEquals(listOf("AUDIT vox_switch off", "AUDIT vox_switch on", "AUDIT vox_switch on count=4"), audits())
+    }
+
+    @Test
     fun `VOX's lifts log each reason and lifter as a stream of its own, so no count mixes two`() {
         now = 0
         val log = VoxLiftLog({ now }, null, ::audit)

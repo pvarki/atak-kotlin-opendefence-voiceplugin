@@ -422,6 +422,18 @@ class VoxTest {
     }
 
     @Test
+    fun `each change of the switch goes to its AUDIT line, and a replay of the same value never`() {
+        rig.vox.setSwitch(false) // Vox starts off
+        rig.vox.setSwitch(true)
+        rig.vox.setSwitch(true) // the plugin's replay at each focus
+        rig.vox.setSwitch(false)
+        rig.vox.setSwitch(false)
+        rig.restart()
+        rig.vox.setSwitch(true) // a new service's first on
+        assertEquals(listOf(true, false, true), rig.switches)
+    }
+
+    @Test
     fun `trust follows the whole input port, not its id`() {
         rig.vox.setSwitch(true)
         rig.plugWired() // unlocked: trusted

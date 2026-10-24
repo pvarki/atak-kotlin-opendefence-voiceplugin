@@ -133,6 +133,7 @@ internal class Vox(
     private val report: (VoxState) -> Unit,
     private val lockedConnect: () -> Unit,
     private val lockedUsbOpen: () -> Unit, // the first open refused as locked on USB after each lock, for its AUDIT line
+    private val switched: (on: Boolean) -> Unit, // the switch changed, for its AUDIT line
     private val lifted: (pause: VoxPause, byPress: Boolean) -> Unit, // a lift, by a press or the switch, for its AUDIT line
     // VOX's bursts. release has no default: without it, a burst VOX ends would stay on air until the dispatcher's cap.
     // The defaults left fail closed: press, tagged, routed and busy refuse every open, so VOX never opens; forget
@@ -181,8 +182,13 @@ internal class Vox(
         scoLink.addStateListener(::onSco)
     }
 
-    /** The plugin's switch. Off lifts a pause; on never does. Each call reports the state again: none the binder lost stays lost. */
+    /**
+     * The plugin's switch. Off lifts a pause; on never does. Each call reports the state again: none the binder lost
+     * stays lost. Each change goes to [switched] for its AUDIT line, never a replay of the same value: any code under
+     * ATAK's UID can switch VOX (plan P19). Vox starts off, so a new service's first on is a change.
+     */
     fun setSwitch(on: Boolean) {
+        if (on != switchOn) switched(on)
         switchOn = on
         heard = false
         if (!on) lift(byPress = false)

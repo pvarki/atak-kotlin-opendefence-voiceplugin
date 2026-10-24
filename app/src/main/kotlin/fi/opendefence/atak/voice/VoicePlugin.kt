@@ -613,9 +613,9 @@ class VoicePlugin(
     }
 
     // VOX runs while the user's stored wish is off: another caller under ATAK's UID turned it on, or a switch-off was
-    // lost. The off goes again; it lifts no pause the user wants, as VOX is then off.
+    // lost. The off goes again, with an AUDIT line; it lifts no pause the user wants, as VOX is then off.
     private fun correctVox() {
-        if (prefs?.voxStray(voxState) == true) plant?.setVox(false)
+        if (prefs?.voxStray(voxState) == true) plant?.correctVox()
     }
 
     // The on-screen PTT and the Samsung key (plan §11.5 c): never queued, so a press while the service is away is

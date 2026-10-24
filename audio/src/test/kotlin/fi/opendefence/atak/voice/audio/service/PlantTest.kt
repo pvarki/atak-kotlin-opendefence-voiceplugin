@@ -153,6 +153,7 @@ class PlantTest {
             report = { plant.vox(it.code) },
             lockedConnect = {},
             lockedUsbOpen = {},
+            switched = {},
             lifted = { _, _ -> },
             release = {},
             onAir = {},

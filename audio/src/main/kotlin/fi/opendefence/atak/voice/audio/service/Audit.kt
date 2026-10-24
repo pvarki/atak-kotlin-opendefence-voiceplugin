@@ -105,6 +105,25 @@ internal class RejectionLog(
 }
 
 /**
+ * AUDIT `vox_switch on` and `vox_switch off`: VOX's switch changed (Vox), which any code under ATAK's UID can do (plan
+ * P19), and an off then an on lifts any pause. Each value is a stream of its own, limited as [AuditLimiter] says, so a
+ * quick off and on both show at once. With [primedAt] (see [AuditLimiter]) a new process writes nothing before the
+ * last line's minute is over. Lines go to [write].
+ */
+internal class VoxSwitchLog(
+    now: () -> Long,
+    primedAt: Long?,
+    private val write: (String, Int) -> Unit,
+) {
+    private val ons = AuditLimiter(now, primedAt)
+    private val offs = AuditLimiter(now, primedAt)
+
+    fun switched(on: Boolean) {
+        (if (on) ons else offs).hit()?.let { write(if (on) "vox_switch on" else "vox_switch off", it) }
+    }
+}
+
+/**
  * AUDIT `vox_pause_lifted reason=<pause> by=<press|switch>`: a press or the switch going off lifted VOX's pause (Vox),
  * so VOX may send again, and any code under ATAK's UID can press or switch (plan P19). Each reason and lifter is a
  * stream of its own, limited as [AuditLimiter] says, so no count mixes two. With [primedAt] (see [AuditLimiter]) a new

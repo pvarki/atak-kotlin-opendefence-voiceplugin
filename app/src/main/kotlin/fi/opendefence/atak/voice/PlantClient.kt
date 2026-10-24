@@ -21,6 +21,9 @@ import fi.opendefence.atak.voice.audio.ipc.plantIntent
  */
 internal const val ARM_FRESH_MS = 8_000L
 
+/** After the first AUDIT `vox_stray_corrected`, at most one more this often, with the count: the service's limit. */
+internal const val STRAY_LOG_EVERY_MS = 60_000L
+
 /** Where the binder to the voice service stands, as the pane shows it (plan §11.6). */
 internal enum class PlantLink {
     /** Not bound, or the service's process died; BIND_AUTO_CREATE brings it back. */
@@ -116,6 +119,10 @@ internal class PlantClient(
     private var nextRebind = Long.MIN_VALUE
     private var replaced: IBinder? = null
 
+    // Main only: VOX's corrections since the last AUDIT line, -1 before the first, and when that line went out.
+    private var strays = -1
+    private var strayLoggedAt = 0L
+
     /** Main: binds the service after the signer check; [onLink] reports an unpinned signer or a failed bind. */
     fun bind() {
         if (bound) return
@@ -157,6 +164,23 @@ internal class PlantClient(
     fun setTones(on: Boolean) = call { it.setTones(on) }
 
     fun setVox(on: Boolean) = call { it.setVox(on) }
+
+    /**
+     * Main: VOX runs against the user's stored wish (VoicePlugin), so its switch goes off again, with AUDIT
+     * `vox_stray_corrected`: any code under ATAK's UID can turn VOX on (plan P19), and a switch-off can be lost.
+     * Limited as the service limits its lines (plan §11.6): the first at once, then at most one per
+     * [STRAY_LOG_EVERY_MS] with the count since the last, so a caller that turns VOX on in a loop cannot rotate it out
+     * of logcat. A report already on its way when the user turned VOX off is corrected, and counted, too.
+     */
+    fun correctVox() {
+        val t = now()
+        if (++strays == 0 || t - strayLoggedAt >= STRAY_LOG_EVERY_MS) {
+            Log.e(TAG, if (strays == 0) "AUDIT vox_stray_corrected" else "AUDIT vox_stray_corrected count=$strays")
+            strays = 0
+            strayLoggedAt = t
+        }
+        setVox(false)
+    }
 
     fun pttDown(inputId: String) = call { it.pttDown(inputId) }
 
