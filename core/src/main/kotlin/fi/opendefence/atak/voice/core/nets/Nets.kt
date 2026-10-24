@@ -187,8 +187,11 @@ internal class Nets {
     /** Murmur's name for [session], if a UserState gave one. */
     fun nameOf(session: Int): String? = users[session]?.name
 
+    /** The channel [session] is in, if a UserState named one. */
+    fun channelOf(session: Int): Int? = users[session]?.channel
+
     /** The net [self] is in; null in the root, a container or an unknown channel. */
-    fun currentPath(self: Int): String? = users[self]?.channel?.let(::netOf)
+    fun currentPath(self: Int): String? = channelOf(self)?.let(::netOf)
 
     /** The nets [self] listens to, as the server reports them in UserState; never the root or a container. */
     fun listening(self: Int): Set<String> = users[self]?.listening.orEmpty().mapNotNullTo(HashSet(), ::netOf)

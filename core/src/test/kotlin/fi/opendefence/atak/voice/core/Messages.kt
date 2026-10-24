@@ -191,6 +191,9 @@ internal fun logged(block: () -> Unit): List<LogRecord> = logging(block).second
 /** The messages of the AUDIT lines in [records]. */
 internal fun audits(records: List<LogRecord>): List<String> = records.filter { it.level == Audit }.map { it.message }
 
+/** The messages of the INFO lines in [records]. */
+internal fun infos(records: List<LogRecord>): List<String> = records.filter { it.level == Level.INFO }.map { it.message }
+
 /** The messages of the WARNING lines in [records]. */
 internal fun warnings(records: List<LogRecord>): List<String> = records.filter { it.level == Level.WARNING }.map { it.message }
 

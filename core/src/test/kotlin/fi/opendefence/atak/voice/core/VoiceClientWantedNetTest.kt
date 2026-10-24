@@ -169,6 +169,28 @@ class VoiceClientWantedNetTest {
     }
 
     @Test
+    fun `a move not ours out of the user's net logs its channels and actor, the user's own joins and moves nothing`() {
+        synced()
+        open(12, 13)
+        val own =
+            logged {
+                joined("Teams/Red", 12)
+                joined("Missions/Red", 13) // out of Teams/Red by the user's own move
+            }
+        assertEquals(emptyList(), infos(own))
+        val admin = logged { rig.message(user(SELF, channel = 12, actor = 99)) }
+        assertEquals(listOf("moved out of the joined net from=13 to=12 admin=1"), infos(admin))
+        val server =
+            logged {
+                rig.client.join("Teams/Red") // where the admin put the session: no move
+                rig.pump()
+                assertTalks()
+                rig.message(user(SELF, channel = 0)) // no actor
+            }
+        assertEquals(listOf("moved out of the joined net from=12 to=0 admin=0"), infos(server))
+    }
+
+    @Test
     fun `a lost net stays lost across a reconnect, even where Murmur places the session in it`() {
         synced()
         open(12)

@@ -35,7 +35,10 @@ import java.util.concurrent.TimeUnit
  * new net: about a round trip, plus whatever the link still has queued. A move out of that net that is not ours (an
  * admin's, or the server's with no actor, as when its net or one above is renamed or deleted), its channel leaving
  * its path, or no net at that path at the sync ends the standing join ([VoiceState.lostNet], P26): the client never
- * joins that path again, so talk waits for the user's next join.
+ * joins that path again, so talk waits for the user's next join. Such a move logs one INFO line in numbers, so an
+ * operator can tell in the field why talk stopped:
+ * `moved out of the joined net from=<channel> to=<channel> admin=<1 if it named an actor, else 0>`. The user's own
+ * joins and moves log nothing.
  * Murmur drops some requests without a word (its rate limit, a vanished channel), so an unanswered one is sent
  * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
  * inside Murmur's default bucket.
@@ -361,6 +364,7 @@ class VoiceClient(
 
     private fun message(body: MessageLite) {
         if (body is Mumble.PermissionDenied) denied(body)
+        val from = nets.channelOf(self)
         val before = nets.currentPath(self)
         val held = wanted?.let(nets::idOf) // the channel of the user's net
         // A flush keeps the request: Murmur flushes us on our own move too, before the move itself arrives.
@@ -374,7 +378,13 @@ class VoiceClient(
         // only keeps the user's choice, it never lets us talk (Nets.into).
         val ours = body is Mumble.UserState && body.hasActor() && body.actor == self
         val w = wanted
-        if (w != null && (held?.let(nets::pathOf) != w || (before == w && now != w && !ours))) lose()
+        val out = w != null && before == w && now != w && !ours // out of the user's net, and not by our move
+        // Out by a UserState is a move of our session, the INFO line of the class doc; by a channel message, its
+        // net was renamed, moved or removed, which logs nothing.
+        if (out && body is Mumble.UserState) {
+            log.info("moved out of the joined net from=$from to=${body.channelId} admin=${if (body.hasActor()) 1 else 0}")
+        }
+        if (out || (w != null && held?.let(nets::pathOf) != w)) lose()
         if (adding in nets.listening(self)) adding = null
         removing.retainAll(nets.listeningIds(self))
         sendWanted()
