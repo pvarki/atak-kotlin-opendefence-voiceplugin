@@ -117,10 +117,10 @@ private fun dbfs(
  * decided an onset on a warm, closed gate is marked [suppressed], once a loud stretch: an armed run's summary counts
  * the onsets that playback kept from going out (VoxDetector).
  *
- * It keeps two filter values and the floor, never a sample. A frame takes no lock and allocates nothing, but for the
- * close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose default SecureRandom
- * locks and allocates. It is not thread safe: VoxDetector serializes the capture threads of successive runs, whose
- * last and first reads can overlap. No level may be logged, and nothing outside it can read one (P18).
+ * It keeps two filter values, the floor and the last frame's level, never a sample. A frame takes no lock and allocates
+ * nothing, but for the close that ends each burst, in [frame] or [reset]: it draws the next hold from [uniform], whose
+ * default SecureRandom locks and allocates. It is not thread safe: VoxDetector serializes the capture threads of
+ * successive runs, whose last and first reads can overlap.
  */
 internal class VoxGate(
     private val warmFrames: Int,
@@ -128,7 +128,6 @@ internal class VoxGate(
 ) {
     private var s1 = 0.0 // the high-pass's state, in transposed direct form II
     private var s2 = 0.0
-    private var floor = FLOOR_MIN_DBFS
     private var live = 0 // warm-up frames so far
     private var prevLoud = false
     private var loudRun = 0 // loud frames in a row, busy ones not counted
@@ -148,6 +147,18 @@ internal class VoxGate(
     /** Whether the last frame was busy and would have decided an onset, but for the busy rule: once a loud stretch. */
     var suppressed = false
         private set
+
+    /** The last frame's level after the high-pass, in dBFS: -∞ for an all-zero one. */
+    var level = Double.NEGATIVE_INFINITY
+        private set
+
+    /** The noise floor, in dBFS. */
+    var floor = FLOOR_MIN_DBFS
+        private set
+
+    /** The level that makes the next frame loud: [OPEN_DB] over the floor, in dBFS. */
+    val threshold: Double
+        get() = floor + OPEN_DB
 
     /** Whether the gate is open after [pcm], [busy] or not: one pass over it, then the decision and the floor's update. */
     fun frame(
@@ -172,6 +183,7 @@ internal class VoxGate(
         zero = any == 0
         suppressed = false
         if (zero) {
+            level = Double.NEGATIVE_INFINITY
             s1 = 0.0
             s2 = 0.0
             prevLoud = false
@@ -183,8 +195,7 @@ internal class VoxGate(
         }
         s1 = z1
         s2 = z2
-        val level = dbfs(e1 + e2, pcm.size)
-        val threshold = floor + OPEN_DB
+        level = dbfs(e1 + e2, pcm.size)
         val loud = level >= threshold
         val afterLoud = wasLoud
         wasLoud = loud

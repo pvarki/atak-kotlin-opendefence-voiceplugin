@@ -7,6 +7,7 @@ import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.tx.COLD_SCO_HOLD_MS
 import fi.opendefence.atak.voice.audio.tx.PRIME_ALIVE_COLD_MS
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToLong
 
@@ -16,6 +17,12 @@ import kotlin.math.roundToLong
  * VoxGate.kt imports nothing from transmit.
  */
 internal const val VOX_WARM_FRAMES = ((PRIME_ALIVE_COLD_MS + COLD_SCO_HOLD_MS) / FRAME_MS).toInt()
+
+/** The frames of a second: each DEBUG line of levels covers this many. */
+private const val SECOND_FRAMES = 1_000 / FRAME_MS
+
+/** [x] to a tenth, as every level and time the detector logs. */
+private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
 
 /**
  * VOX's detector (VOICE-ROADMAP M6b, M6c): it runs [gate] on the armed record's frames ([onFrame], on the capture
@@ -37,11 +44,17 @@ internal const val VOX_WARM_FRAMES = ((PRIME_ALIVE_COLD_MS + COLD_SCO_HOLD_MS) /
  * half-duplex routes ([drained]); the onsets playback suppressed; and the opens Vox refused as busy ([refusedBusy]) or
  * as the phone was locked on a USB headset ([refusedLockedUsb]). In TIMING it adds the longest gap between frames,
  * which the device check reads, the gate's opens and open frames, which a silent dry run counts, and the busy frames.
- * It keeps no frame, and logs no level, floor, identifier or time of an open.
+ *
+ * It keeps no frame. From what the gate shows around each frame it logs at INFO each open of the gate, with the opening
+ * frame's level and the threshold, and each close, a new input's reset among them, with the time the gate stayed open;
+ * and with [levels], at DEBUG, for each second of an input's frames the highest and lowest frame level, the floor, the
+ * threshold and the loud frames. Levels are in dBFS and times in seconds, to a tenth; no line is logged per frame.
  */
 internal class VoxDetector(
     private val gate: VoxGate = VoxGate(VOX_WARM_FRAMES),
     private val now: () -> Long = System::nanoTime,
+    // Each second's levels: with log.tag.ODVoice at DEBUG as the voice service starts, which Timing reads too.
+    private val levels: Boolean = Log.isLoggable(TAG, Log.DEBUG),
     private val whose: (at: Long) -> Int, // whose audio may play in a frame read at [at]: VoxBusy.whose's flags
 ) {
     private val frames = AtomicLong()
@@ -56,6 +69,13 @@ internal class VoxDetector(
 
     /** The hold of the input [gate] hears, under [onFrame]'s lock like the gate. Holds count from 1. */
     private var epoch = 0
+
+    // Under onFrame's lock too: the frames the gate has stayed open, and the second of levels under way.
+    private var openFor = 0
+    private var second = 0
+    private var top = 0.0
+    private var bottom = 0.0
+    private var loud = 0
 
     @Volatile private var last = 0L
 
@@ -78,13 +98,15 @@ internal class VoxDetector(
         hold: Int,
     ): Boolean {
         if (hold < epoch) return false // a stopped run's last read: holds only grow, as one count serves every run
+        val was = gate.open // ahead of a reset, so its close is logged too
         if (hold != epoch) {
             epoch = hold
             gate.reset()
+            second = 0 // a new input's levels start a second of their own
         }
         val t = now()
         val playing = whose(t)
-        val was = gate.open
+        val threshold = gate.threshold // what this frame must reach to be loud
         val open = gate.frame(pcm, playing != 0)
         frames.incrementAndGet()
         if (gate.zero) zero.incrementAndGet()
@@ -96,11 +118,46 @@ internal class VoxDetector(
         }
         if (open) openFrames.incrementAndGet()
         if (open && !was) opens.incrementAndGet()
+        logLevels(open, was, threshold)
         if (Timing.on) {
             if (last != 0L) longestGap = maxOf(longestGap, t - last)
             last = t
         }
         return open
+    }
+
+    /**
+     * The gate's open or close after the frame it judged against [threshold], and with [levels] the second's levels:
+     * from what the gate shows around a frame, never from how it decides.
+     */
+    private fun logLevels(
+        open: Boolean,
+        was: Boolean,
+        threshold: Double,
+    ) {
+        val level = gate.level
+        if (open) openFor++
+        if (open && !was) Log.i(TAG, "VOX gate opened: level ${tenths(level)} dBFS, threshold ${tenths(threshold)} dBFS")
+        if (was && !open) {
+            Log.i(TAG, "VOX gate closed after ${tenths(openFor * FRAME_MS / 1_000.0)} s")
+            openFor = 0
+        }
+        if (!levels) return
+        if (second == 0) {
+            top = level
+            bottom = level
+            loud = 0
+        }
+        top = maxOf(top, level)
+        bottom = minOf(bottom, level)
+        if (level >= threshold) loud++
+        if (++second < SECOND_FRAMES) return
+        second = 0
+        Log.d(
+            TAG,
+            "VOX levels: max ${tenths(top)} dBFS, min ${tenths(bottom)} dBFS, floor ${tenths(gate.floor)} dBFS, " +
+                "threshold ${tenths(gate.threshold)} dBFS, $loud loud frames",
+        )
     }
 
     /**

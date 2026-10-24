@@ -673,7 +673,7 @@ class VoxTest {
         rig.vox.onClose(VOX)
         assertEquals(listOf("up vox", "forget vox", "untag -2"), rig.calls, "a second close finds no burst")
         assertEquals(listOf("vox.take b=-2 why=0", "vox.end b=-2 by=0"), timings())
-        assertEquals(emptyList(), Log.lines.filter { "TIMING" !in it }, "no line per open or end in release builds")
+        assertEquals(emptyList(), Log.lines.filter { "TIMING" !in it }, "Vox logs no line per open or end in release builds")
         opened(burst = VOX - 1)
     }
 

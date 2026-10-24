@@ -13,13 +13,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** VOX's detector: the gate on each new input's frames, its state answered and its decisions counted, numbers only per run. */
+/**
+ * VOX's detector: the gate on each new input's frames, its state answered, its decisions counted per run and its levels
+ * logged, numbers only.
+ */
 class VoxDetectorTest {
     @get:Rule
     val reset: TestRule = TimingReset()
 
+    /** The armed runs' summaries logged so far. */
+    private fun runs() = Log.lines.filter { "armed run" in it }
+
     @Test
-    fun `an armed run's summary is numbers only, once`() {
+    fun `every line is numbers only, and an armed run's summary comes once`() {
         var t = 0L
         val detector = VoxDetector(now = { t }, whose = { 0 })
         detector.summary() // no run yet: no line
@@ -47,20 +53,50 @@ class VoxDetectorTest {
                 "VOX armed run: 2 frames, 1 all zero, $sent, 0 onsets suppressed, 0 refused busy, 0 refused locked on USB",
                 "TIMING vox.run frames=2 zero=1 gap=21000000 opens=0 open=0",
                 "TIMING vox.busy frames=0",
+                "VOX gate opened: level -39.9 dBFS, threshold -48.3 dBFS",
+                "VOX gate closed after 1.4 s",
                 "VOX armed run: 500 frames, 0 all zero, $sent, 0 onsets suppressed, 0 refused busy, 0 refused locked on USB",
                 "TIMING vox.run frames=500 zero=0 gap=20000000 opens=1 open=69",
                 "TIMING vox.busy frames=0",
             ),
-            Log.lines.map { it.substringAfter(": ").substringBefore(" t=") },
+            Log.lines.filter { "VOX levels" !in it }.map { it.substringAfter(": ").substringBefore(" t=") },
         )
+        val db = """-?\d+\.\d dBFS"""
         val release =
             Regex(
                 """^I/ODVoice: VOX armed run: \d+ frames, \d+ all zero, \d+ opens on air for \d+ s, """ +
                     """\d+ frames sent while ours played, \d+ while other apps' played, \d+ incoming voice samples drained unheard, """ +
                     """\d+ onsets suppressed, \d+ refused busy, \d+ refused locked on USB$""",
             )
+        val gate = Regex("""^I/ODVoice: VOX gate (opened: level $db, threshold $db|closed after \d+\.\d s)$""")
+        val levels = Regex("""^D/ODVoice: VOX levels: max $db, min $db, floor $db, threshold $db, \d+ loud frames$""")
         val timing = Regex("""^D/ODVoice: TIMING vox\.(run( (frames|zero|gap|opens|open)=\d+)+|busy frames=\d+) t=\d+$""")
-        for (line in Log.lines) assertTrue(release.matches(line) || timing.matches(line), "not numbers only: $line")
+        for (line in Log.lines) assertTrue(listOf(release, gate, levels, timing).any { it.matches(line) }, "not numbers only: $line")
+        assertEquals(10, Log.lines.count { levels.matches(it) }, "a line a second of the 500 frames")
+    }
+
+    @Test
+    fun `each open logs its frame's level and the threshold, each close its time open, and DEBUG each second's levels`() {
+        // A 1 kHz sine at -50 dBFS, 20 dB louder in frames 100 to 124, so every frame of a part reads the same: the gate
+        // opens after frame 101 on the shortest hold, and closes after frame 165, 64 frames on.
+        val x = frames(sine(1000.0, -50.0, 2.0) + sine(1000.0, -30.0, 0.5) + sine(1000.0, -50.0, 1.5))
+        val gate = listOf("I/ODVoice: VOX gate opened: level -30.0 dBFS, threshold -38.0 dBFS", "I/ODVoice: VOX gate closed after 1.3 s")
+        for (levels in listOf(true, false)) {
+            Log.lines.clear()
+            val detector = VoxDetector(VoxGate(VOX_WARM_FRAMES) { 0.0 }, levels = levels, whose = { 0 })
+            for (frame in x) detector.onFrame(frame, 1)
+            val second = { max: String, loud: Int ->
+                "D/ODVoice: VOX levels: max $max dBFS, min -50.0 dBFS, floor -50.0 dBFS, threshold -38.0 dBFS, $loud loud frames"
+            }
+            val lines =
+                if (levels) {
+                    // The first second's first frame is loud against the warm-up's -72 dBFS floor, which then takes its level.
+                    listOf(second("-50.0", 1), second("-50.0", 0), gate[0], second("-30.0", 25), gate[1], second("-50.0", 0))
+                } else {
+                    gate
+                }
+            assertEquals(lines, Log.lines, "levels=$levels")
+        }
     }
 
     @Test
@@ -102,7 +138,7 @@ class VoxDetectorTest {
                     "5 while other apps' played, 0 incoming voice samples drained unheard, 1 onsets suppressed, 1 refused busy, " +
                     "0 refused locked on USB",
             ),
-            Log.lines,
+            runs(),
             "1.38 s on air; no frame of the refused open counts as sent",
         )
     }
@@ -166,7 +202,16 @@ class VoxDetectorTest {
                     "0 while other apps' played, 0 incoming voice samples drained unheard, 0 onsets suppressed, 0 refused busy, " +
                     "0 refused locked on USB",
             ),
-            Log.lines,
+            runs(),
+        )
+        assertEquals(
+            listOf(
+                "opened: level -39.9 dBFS, threshold -48.8 dBFS",
+                "closed after 0.1 s",
+                "opened: level -39.0 dBFS, threshold -47.9 dBFS",
+            ),
+            Log.lines.filter { "VOX gate" in it }.map { it.substringAfter("VOX gate ") },
+            "hold 2's reset closed hold 1's gate, 4 frames after its open",
         )
     }
 
@@ -237,7 +282,7 @@ class VoxDetectorTest {
         detector.summary()
         assertEquals(listOf("vox.run frames=500 zero=0 gap=20000000 opens=0 open=0", "vox.busy frames=50"), timings())
         assertTrue(
-            Log.lines.first().endsWith(" 1 onsets suppressed, 0 refused busy, 0 refused locked on USB"),
+            runs().single().endsWith(" 1 onsets suppressed, 0 refused busy, 0 refused locked on USB"),
             "the onset playback held back",
         )
     }
