@@ -171,7 +171,7 @@ class RefusalsTest {
     fun `clean escapes control, format and separator characters and keeps the rest`() {
         assertEquals("Revoked in Deploy App", Refusals.clean("Revoked in Deploy App"))
         assertEquals("a\\u0000b\\u001bc\\u007fd", Refusals.clean("a\u0000b\u001bc\u007fd"))
-        assertEquals("x\\u202ey\\u2028z\\u200bw", Refusals.clean("x‮y z​w"))
+        assertEquals("x\\u202ey\\u2028z\\u200bw", Refusals.clean("x\u202ey\u2028z\u200bw"))
         assertEquals("<b>Ääkköset</b> \uD83D\uDCE1", Refusals.clean("<b>Ääkköset</b> \uD83D\uDCE1"))
         assertEquals("lone \\ud83d", Refusals.clean("lone \uD83D"))
     }
