@@ -88,6 +88,7 @@ class VoiceServiceTest {
         assertThrows(SecurityException::class.java) { plant.setCanTalk(true) }
         assertThrows(SecurityException::class.java) { plant.setTones(true) }
         assertThrows(SecurityException::class.java) { plant.setVox(true) }
+        assertThrows(SecurityException::class.java) { plant.setVoxSensitivity(50) }
         assertThrows(SecurityException::class.java) { plant.pttDown(INPUT_SCREEN) }
         assertThrows(SecurityException::class.java) { plant.pttUp(INPUT_SCREEN) }
         assertThrows(SecurityException::class.java) { plant.scanPtt(true) }

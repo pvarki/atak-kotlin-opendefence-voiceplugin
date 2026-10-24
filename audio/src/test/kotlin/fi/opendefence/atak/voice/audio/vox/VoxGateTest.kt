@@ -3,6 +3,8 @@ package fi.opendefence.atak.voice.audio.vox
 
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,6 +31,15 @@ class VoxGateTest {
         val step = sine(1000.0, -60.0, 2.0) + sine(1000.0, -44.0, 2.0)
         assertEquals(listOf(101), gate().decide(step).opens())
         assertEquals(emptyList(), g.decide(step).opens())
+    }
+
+    @Test
+    fun `the default sensitivity starts at the default -48 dBFS, 0 at -36 and 100 at -60, in equal steps`() {
+        assertEquals(gate().start, startFor(VOX_SENSITIVITY_DEFAULT), "a new gate's start")
+        assertEquals(-48.0, startFor(VOX_SENSITIVITY_DEFAULT), 1e-9)
+        assertEquals(-36.0, startFor(0), 1e-9, "the least sensitive")
+        assertEquals(-60.0, startFor(VOX_SENSITIVITY_MAX), 1e-9, "the most sensitive")
+        for (position in 1..VOX_SENSITIVITY_MAX) assertEquals(-0.24, startFor(position) - startFor(position - 1), 1e-9)
     }
 
     @Test

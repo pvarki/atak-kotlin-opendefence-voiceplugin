@@ -35,7 +35,7 @@ internal fun opusSamples(packet: ByteArray): Int {
     return frames * frame
 }
 
-/** Fixed (N14): the binder has no tuning knob, so the server's max_bandwidth is only logged, never obeyed. */
+/** Fixed (N14): the binder has no bitrate setting, so the server's max_bandwidth is only logged, never obeyed. */
 internal const val OPUS_BITRATE = 32_000
 
 /**

@@ -5,6 +5,8 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_SAMPLES
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import org.junit.Rule
 import org.junit.rules.TestRule
 import kotlin.test.Test
@@ -90,6 +92,33 @@ class VoxDetectorTest {
                 }
             assertEquals(lines, Log.lines, "levels=$levels")
         }
+    }
+
+    @Test
+    fun `a new sensitivity decides the next frame, and each change logs one line`() {
+        // A 1 kHz sine at -54 dBFS, the same in every frame: under the default thresholds, -48 and -52.8 dBFS, and over
+        // the most sensitive ones, -60 and -63.6. At 100 from frame 100, that frame is loud and the next one opens the
+        // gate; back at the default from frame 150, none is, and the gate closes 13 frames on.
+        val detector = VoxDetector(levels = false)
+        val open =
+            frames(sine(1000.0, -54.0, 4.0))
+                .mapIndexed { i, frame ->
+                    if (i == 100) detector.sensitivity(VOX_SENSITIVITY_MAX)
+                    if (i == 150) repeat(2) { detector.sensitivity(VOX_SENSITIVITY_DEFAULT) }
+                    detector.onFrame(frame, 1)
+                }.toBooleanArray()
+        assertEquals(listOf(101), open.opens())
+        assertEquals(listOf(150 + 13), open.closes())
+        assertEquals(
+            listOf(
+                "I/ODVoice: VOX sensitivity 100: start -60.0 dBFS, continue -63.6 dBFS",
+                "I/ODVoice: VOX gate opened: level -54.0 dBFS, threshold -60.0 dBFS",
+                "I/ODVoice: VOX sensitivity 50: start -48.0 dBFS, continue -52.8 dBFS",
+                "I/ODVoice: VOX gate closed after 1.2 s",
+            ),
+            Log.lines,
+            "the same position again changes nothing",
+        )
     }
 
     @Test
@@ -232,6 +261,14 @@ class VoxDetectorTest {
             ),
             Log.lines,
         )
+    }
+
+    @Test
+    fun `only a changed sensitivity reports a change, for its AUDIT line`() {
+        val detector = VoxDetector(levels = false)
+        assertFalse(detector.sensitivity(VOX_SENSITIVITY_DEFAULT), "the default it starts with")
+        assertTrue(detector.sensitivity(VOX_SENSITIVITY_MAX))
+        assertFalse(detector.sensitivity(VOX_SENSITIVITY_MAX), "a replay")
     }
 
     @Test

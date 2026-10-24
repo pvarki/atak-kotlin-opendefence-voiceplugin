@@ -16,6 +16,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
@@ -34,15 +35,16 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * The binder's side of root B (plan §2.4, §11.3, §11.5 a and f), apart from the platform: VoiceService gives it
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
- * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt], [selectPtt]
- * and [setVox] check their arguments, post to the audio thread ([audio], odvoice-audio) and return; they never block.
- * `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input of the APK's own,
- * and `play` drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `prepare` passes on
- * ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers together: CallerGate admits ATAK's UID, which
- * every ATAK plugin shares. `selectPtt` takes only an address in the platform's form. Refusals log a rate-limited
- * WARNING that never echoes the caller's string. Every call but `attach`, `play` and `prepare` runs only while the
- * attach the gate admitted it under is still in force when its turn comes: a call that passed the gate just before a
- * death or unbind does nothing after the teardown.
+ * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt], [selectPtt],
+ * [setVox] and [setVoxSensitivity] check their arguments, post to the audio thread ([audio], odvoice-audio) and return;
+ * they never block. `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input
+ * of the APK's own, and `play` drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `prepare`
+ * passes on ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers together: CallerGate admits ATAK's UID,
+ * which every ATAK plugin shares. `selectPtt` takes only an address in the platform's form, and `setVoxSensitivity`
+ * only a position from 0 to VOX_SENSITIVITY_MAX. Refusals log a rate-limited WARNING that never echoes the caller's
+ * string. Every call but `attach`, `play` and `prepare` runs only while the attach the gate admitted it under is still
+ * in force when its turn comes: a call that passed the gate just before a death or unbind does nothing after the
+ * teardown.
  *
  * PTT devices (plan §11.2, P12): [scan] turns the scanner on or off, and found devices go to the plugin
  * ([pttFound]). [openPtt] opens a reader for exactly the selected address, under a new reader id; a new selection
@@ -80,12 +82,14 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  *
  * VOX ([vox]) hears every change of can-talk and of the arm, each token-matched start (ATAK in front: an unlocked
  * moment for its lock rule) and each attach, whose listener hears its state. A manual press, screen, key or BLE, lifts
- * a VOX pause once the dispatcher has the press, whatever comes of it; nothing else here lifts one.
+ * a VOX pause once the dispatcher has the press, whatever comes of it; nothing else here lifts one. VOX's sensitivity
+ * goes to its detector ([voxSensitivity]).
  */
 internal class Plant(
     private val audio: Executor,
     private val tx: TxController,
     private val vox: Vox,
+    private val voxSensitivity: (position: Int) -> Unit,
     private val dispatcher: PttDispatcher,
     private val playback: (session: Int, opus: ByteArray, last: Boolean) -> Unit,
     private val gate: CallerGate,
@@ -106,6 +110,7 @@ internal class Plant(
     private val addressWarning = WarnLimiter(now)
     private val playWarning = WarnLimiter(now)
     private val listenerWarning = WarnLimiter(now)
+    private val sensitivityWarning = WarnLimiter(now)
     private val random = SecureRandom()
 
     @Volatile private var lastPrepare = -PREPARE_GAP_MS.toLong() // binder threads; a race lets one more through
@@ -171,6 +176,14 @@ internal class Plant(
     fun setTones(on: Boolean) = postAttached { tx.tones = on }
 
     fun setVox(on: Boolean) = postAttached { vox.setSwitch(on) }
+
+    fun setVoxSensitivity(position: Int) {
+        if (position !in 0..VOX_SENSITIVITY_MAX) {
+            sensitivityWarning.warn("VOX sensitivity refused: only 0 to $VOX_SENSITIVITY_MAX crosses the binder")
+            return
+        }
+        postAttached { voxSensitivity(position) }
+    }
 
     fun pttDown(inputId: String?) {
         val id = binderInput(inputId) ?: return

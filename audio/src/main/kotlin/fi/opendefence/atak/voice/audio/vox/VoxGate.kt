@@ -2,6 +2,7 @@
 package fi.opendefence.atak.voice.audio.vox
 
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -20,6 +21,15 @@ private const val START_DBFS = -48.0
 
 /** The hold after the last frame at or over the continue threshold: Mumla's 250 ms, in 20 ms frames rounded up. */
 private const val HOLD_FRAMES = 13
+
+/**
+ * The start threshold for VOX's sensitivity [position], in dBFS: Mumla's 0 to 100 detection threshold, turned round so
+ * that more is more sensitive, over a quarter of its span. The default position gives the default start; each position
+ * over it lowers the start by 0.24 dB, and each one under it raises it as much. So 0 gives -36 dBFS, the least
+ * sensitive, and 100 gives -60, the most: still far over silence after the call path's noise suppression, so no
+ * position opens the gate on it.
+ */
+internal fun startFor(position: Int): Double = START_DBFS + (VOX_SENSITIVITY_DEFAULT - position) * 0.24
 
 /**
  * The continue threshold for a start threshold of [start], both in dBFS: Mumble's own pair, as its Audio Wizard sets
@@ -47,13 +57,13 @@ private fun dbfs(
 
 /**
  * VOX's level gate (VOICE-ROADMAP §1.3, M6b), fed the armed record's frames one at a time ([frame]). A frame's level is
- * taken after a [HPF_HZ] high-pass, and the gate detects speech as Mumble's clients do, by that level against two fixed
- * thresholds, with no noise floor. A frame is loud at or over [threshold]: the start threshold ([start]) while the gate
- * is closed, the lower continue threshold ([keep]) while it is open. Two loud frames in a row open the gate, the second
- * one's last 10 ms as well, which keeps clicks out; it then stays open for [HOLD_FRAMES] frames after the last loud
- * one, as Mumble's desktop client keeps talking over the lower of its two thresholds and Mumla holds for 250 ms. An
- * all-zero frame (a silenced, dead or not yet live input) restarts the filter and only counts the hold down: neither the
- * warm-up nor an onset counts it.
+ * taken after a [HPF_HZ] high-pass, and the gate detects speech as Mumble's clients do, by that level against two
+ * thresholds the detector sets ([startAt]), with no noise floor. A frame is loud at or over [threshold]: the start
+ * threshold ([start]) while the gate is closed, the lower continue threshold ([keep]) while it is open. Two loud frames
+ * in a row open the gate, the second one's last 10 ms as well, which keeps clicks out; it then stays open for
+ * [HOLD_FRAMES] frames after the last loud one, as Mumble's desktop client keeps talking over the lower of its two
+ * thresholds and Mumla holds for 250 ms. An all-zero frame (a silenced, dead or not yet live input) restarts the filter
+ * and only counts the hold down: neither the warm-up nor an onset counts it.
  *
  * For its first [warmFrames] live frames after construction and each [reset] the gate decides nothing, so a new input's
  * cold start opens nothing: a cold SCO chipset's hiss and its uplink's underruns, which transmit's cold-SCO path waits
@@ -61,7 +71,7 @@ private fun dbfs(
  *
  * It keeps two filter values, the thresholds and the last frame's level, never a sample. A frame takes no lock and
  * allocates nothing. It is not thread safe: VoxDetector serializes the capture threads of successive runs, whose last
- * and first reads can overlap.
+ * and first reads can overlap, and the audio thread's changes of sensitivity.
  */
 internal class VoxGate(
     private val warmFrames: Int,

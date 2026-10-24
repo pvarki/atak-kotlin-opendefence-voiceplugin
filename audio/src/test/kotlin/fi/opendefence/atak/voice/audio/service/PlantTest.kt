@@ -24,6 +24,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_SCREEN
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
@@ -122,6 +123,7 @@ class PlantTest {
     private val played = mutableListOf<Triple<Int, Int, Boolean>>()
     private var prepared = 0
     private val scans = mutableListOf<Boolean>()
+    private val sensitivities = mutableListOf<Int>() // what reached VOX's detector
     private val opened = mutableListOf<String>()
     private val closed = mutableListOf<String>()
     private val adapterStates = mutableListOf<Pair<String, Boolean>>()
@@ -164,6 +166,7 @@ class PlantTest {
             audio = scheduler,
             tx = tx,
             vox = vox,
+            voxSensitivity = { sensitivities += it },
             dispatcher = dispatcher,
             playback = { session, opus, last -> played += Triple(session, opus.size, last) },
             gate = gate,
@@ -446,6 +449,19 @@ class PlantTest {
         plant.setTones(true)
         scheduler.runUntilIdle()
         assertTrue(tx.tones)
+    }
+
+    @Test
+    fun `VOX's sensitivity reaches its detector only while attached, and one outside 0 to 100 is refused`() {
+        plant.setVoxSensitivity(70) // nobody attached: dropped
+        scheduler.runUntilIdle()
+        attach()
+        listOf(-1, VOX_SENSITIVITY_MAX + 1, Int.MIN_VALUE, Int.MAX_VALUE).forEach(plant::setVoxSensitivity)
+        plant.setVoxSensitivity(0)
+        plant.setVoxSensitivity(VOX_SENSITIVITY_MAX)
+        scheduler.runUntilIdle()
+        assertEquals(listOf(0, VOX_SENSITIVITY_MAX), sensitivities)
+        assertEquals(1, warnings("VOX sensitivity refused"), "rate-limited")
     }
 
     @Test

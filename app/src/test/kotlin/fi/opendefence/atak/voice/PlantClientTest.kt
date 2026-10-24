@@ -733,4 +733,6 @@ private class FakePlant : IVoicePlant {
     override fun selectPtt(address: String?) = record("select $address")
 
     override fun setVox(on: Boolean) = record("vox $on")
+
+    override fun setVoxSensitivity(position: Int) = record("sensitivity $position")
 }

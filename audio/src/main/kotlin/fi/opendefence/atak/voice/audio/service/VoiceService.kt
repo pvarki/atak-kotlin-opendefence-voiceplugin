@@ -377,6 +377,11 @@ class VoiceService : Service() {
                 audio = audio,
                 tx = tx,
                 vox = vox,
+                voxSensitivity = { position ->
+                    if (detector.sensitivity(position)) {
+                        voxSensitivities.hit()?.let { auditMark.write("vox_sensitivity position=$position", it) }
+                    }
+                },
                 dispatcher = dispatcher,
                 playback = { session, opus, last -> playback.play(session, opus, last) },
                 gate = gate,
@@ -601,6 +606,7 @@ class VoiceService : Service() {
         lateinit var voxLockedConnects: AuditLimiter
         lateinit var voxLockedUsbOpens: AuditLimiter
         lateinit var voxSwitches: VoxSwitchLog
+        lateinit var voxSensitivities: AuditLimiter
         lateinit var voxLifts: VoxLiftLog
 
         /** Main thread, from onCreate: the process's first service instance builds the limits, later ones keep them. */
@@ -613,6 +619,7 @@ class VoiceService : Service() {
             voxLockedConnects = AuditLimiter(now, auditMark.primedAt)
             voxLockedUsbOpens = AuditLimiter(now, auditMark.primedAt)
             voxSwitches = VoxSwitchLog(now, auditMark.primedAt, auditMark::write)
+            voxSensitivities = AuditLimiter(now, auditMark.primedAt)
             voxLifts = VoxLiftLog(now, auditMark.primedAt, auditMark::write)
         }
     }
@@ -652,5 +659,7 @@ class VoiceService : Service() {
         override fun selectPtt(address: String?) = plant.selectPtt(address)
 
         override fun setVox(on: Boolean) = plant.setVox(on)
+
+        override fun setVoxSensitivity(position: Int) = plant.setVoxSensitivity(position)
     }
 }

@@ -5,8 +5,8 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener;
 
 // The voice service's binder (plan §2.4), complete for v1. The plugin and the service ship in one APK, so it is
 // never versioned. Every call passes CallerGate in GatedStub.onTransact first: the signer at attach, then the
-// attached UID. No device-specific methods and no credential-typed parameters; the settings are setTones, the
-// user's choice of PTT tones (plan B10), and setVox (D5), and there is no tuning knob.
+// attached UID. No device-specific methods and no credential-typed parameters; the settings are the user's: setTones,
+// their choice of PTT tones (plan B10), setVox (D5), and setVoxSensitivity, VOX's one tuning knob.
 interface IVoicePlant {
     // Keeps the whole tunnelled packet under Murmur's 1024-byte limit; play drops a larger one.
     const int MAX_OPUS_BYTES = 1000;
@@ -39,4 +39,9 @@ interface IVoicePlant {
     void selectPtt(String address);
     // Voice activation (VOICE-ROADMAP §1.3): off lifts a pause, on never does. Reported through onVox.
     void setVox(boolean on);
+    // VOX's sensitivity, from 0, the least sensitive, to VOX_SENSITIVITY_MAX, the most; any other value is refused.
+    // The service starts at VOX_SENSITIVITY_DEFAULT.
+    const int VOX_SENSITIVITY_MAX = 100;
+    const int VOX_SENSITIVITY_DEFAULT = 50;
+    void setVoxSensitivity(int position);
 }

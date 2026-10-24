@@ -5,6 +5,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
+import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
 import fi.opendefence.atak.voice.audio.tx.COLD_SCO_HOLD_MS
 import fi.opendefence.atak.voice.audio.tx.PRIME_ALIVE_COLD_MS
 import java.util.Locale
@@ -33,8 +34,9 @@ private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
  * A frame under a hold older than the gate's is a stopped run's late read, which neither the gate nor a count hears,
  * and which answers closed; one that comes before the next run's first frame is still heard and counted with that
  * run, whose first frame then resets the gate. [onFrame] is synchronized: a stopped run's last read and the next run's
- * first frames come from two capture threads that can overlap, and the gate is not thread safe. Only a run's boundary
- * contends for it.
+ * first frames come from two capture threads that can overlap, and the gate is not thread safe. The user's sensitivity
+ * ([sensitivity], from the audio thread) sets the gate's thresholds under the same lock, so the next frame is decided on
+ * them. Only a run's boundary and a change of sensitivity contend for it.
  *
  * It logs one numbers-only summary per armed run ([summary], on the audio thread): the run's frames and the all-zero
  * ones; VOX's opens that went on air and their time there in whole seconds ([onAir], from Vox); the samples of incoming
@@ -45,7 +47,8 @@ private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
  * It keeps no frame. From what the gate shows around each frame it logs at INFO each open of the gate, with the opening
  * frame's level and the threshold, and each close, a new input's reset among them, with the time the gate stayed open;
  * and with [levels], at DEBUG, for each second of an input's frames the highest and lowest frame level, the gate's two
- * thresholds and the loud frames. Levels are in dBFS and times in seconds, to a tenth; no line is logged per frame.
+ * thresholds and the loud frames. Each change of sensitivity logs at INFO, with the position and both thresholds. Levels
+ * are in dBFS and times in seconds, to a tenth; no line is logged per frame.
  */
 internal class VoxDetector(
     private val gate: VoxGate = VoxGate(VOX_WARM_FRAMES),
@@ -62,7 +65,9 @@ internal class VoxDetector(
     /** The hold of the input [gate] hears, under [onFrame]'s lock like the gate. Holds count from 1. */
     private var epoch = 0
 
-    // Under onFrame's lock too: the frames the gate has stayed open, and the second of levels under way.
+    // Under onFrame's lock too: the sensitivity's position, the frames the gate has stayed open, and the second of
+    // levels under way.
+    private var position = VOX_SENSITIVITY_DEFAULT
     private var openFor = 0
     private var second = 0
     private var top = 0.0
@@ -108,6 +113,18 @@ internal class VoxDetector(
             last = t
         }
         return open
+    }
+
+    /**
+     * The audio thread: VOX's sensitivity is [position], 0 to 100, so the gate's start threshold is [startFor]'s. True
+     * when it changed, for its AUDIT line: any code under ATAK's UID can set it (plan P19).
+     */
+    @Synchronized fun sensitivity(position: Int): Boolean {
+        if (position == this.position) return false
+        this.position = position
+        gate.startAt(startFor(position))
+        Log.i(TAG, "VOX sensitivity $position: start ${tenths(gate.start)} dBFS, continue ${tenths(gate.keep)} dBFS")
+        return true
     }
 
     /**
