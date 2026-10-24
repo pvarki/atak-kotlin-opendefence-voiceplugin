@@ -69,7 +69,7 @@ class VoxPathTest {
         Vox(
             audio = audio,
             scoLink = rig.link,
-            mark = VoxPauseMark(File(dir, "vox-pause")).also { it.erase() },
+            mark = VoxPauseMark(File(dir, "vox-pause")),
             devices = { RouteSnapshot(listOf(MIC, WIRED_IN), WIRED_OUT, null, null) },
             armed = { tx.foreground },
             canTalk = { tx.canTalk },

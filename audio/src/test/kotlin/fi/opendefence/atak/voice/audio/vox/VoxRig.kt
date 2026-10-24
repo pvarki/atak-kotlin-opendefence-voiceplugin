@@ -50,7 +50,7 @@ internal class VoxRig(
             coolDownMs = { SCO_COOLDOWN_MS },
         )
     private val dir = createTempDirectory("vox").toFile()
-    val mark = VoxPauseMark(File(dir, "vox-pause")).also { it.erase() } // as the plugin's first switch-off leaves it
+    val mark = VoxPauseMark(File(dir, "vox-pause"))
     val voxBusy = VoxBusy { MILLISECONDS.toNanos(scheduler.now) }
 
     var inputs = listOf(MIC)

@@ -128,7 +128,7 @@ class PlantTest {
     private val gate = CallerGate({ uid, _ -> uid == ATAK_UID }, listOf(ByteArray(PIN_BYTES)), RejectionLog { scheduler.now })
     private val dispatcher = PttDispatcher(scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
     private val voxDir = createTempDirectory("vox").toFile()
-    private val voxMark = VoxPauseMark(File(voxDir, "vox-pause")).also { it.erase() }
+    private val voxMark = VoxPauseMark(File(voxDir, "vox-pause"))
     private var headset = false
     private var voxArms = 0
     private var voxEvaluations = 0
