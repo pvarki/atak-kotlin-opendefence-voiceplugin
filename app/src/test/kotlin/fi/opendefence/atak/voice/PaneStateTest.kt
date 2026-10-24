@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 
 /** What the pane shows for a state. */
 class PaneStateTest {
-    private val synced = VoiceState(link = Link.SYNCED, currentPath = "Missions/Guard", canSpeak = true)
+    private val synced = VoiceState(link = Link.SYNCED, currentPath = "Missions/Guard", inWantedNet = true, canSpeak = true)
 
     @Test
     fun `the dot is green only when synced with the audio service attached`() {
@@ -45,15 +45,24 @@ class PaneStateTest {
     }
 
     @Test
-    fun `a press can go out only when attached, synced, in a net and allowed to speak`() {
+    fun `a press can go out only when attached, synced, in the net the user joined and allowed to speak`() {
         assertEquals(PttFace.READY, restingFaceOf(PlantLink.ATTACHED, synced, 0))
         assertEquals(PttFace.NO_AUDIO, restingFaceOf(PlantLink.UNBOUND, synced, 0))
         assertEquals(PttFace.NOT_CONNECTED, restingFaceOf(PlantLink.ATTACHED, null, 0))
         assertEquals(PttFace.NOT_CONNECTED, restingFaceOf(PlantLink.ATTACHED, VoiceState(link = Link.CONNECTING), 0))
-        assertEquals(PttFace.JOIN_NET, restingFaceOf(PlantLink.ATTACHED, synced.copy(currentPath = null), 0))
+        val outside = synced.copy(inWantedNet = false, canSpeak = false)
+        assertEquals(PttFace.JOIN_NET, restingFaceOf(PlantLink.ATTACHED, outside.copy(currentPath = null), 0))
+        assertEquals(PttFace.JOIN_NET, restingFaceOf(PlantLink.ATTACHED, outside, 0), "a net the server put the session in")
         assertEquals(PttFace.LISTEN_ONLY, restingFaceOf(PlantLink.ATTACHED, synced.copy(canSpeak = false), 0))
         assertEquals(PttFace.VOICE_OFF, restingFaceOf(PlantLink.UNBOUND, null, 0, voiceOn = false), "voice off unbinds on purpose")
         assertEquals(PttFace.VOICE_OFF, restingFaceOf(PlantLink.ATTACHED, synced, 0, voiceOn = false))
+    }
+
+    @Test
+    fun `moved up out of a net that is gone, the card line names it and the PTT asks for a join`() {
+        val moved = VoiceState(link = Link.SYNCED, currentPath = "Units/A", nets = listOf(Net("Units/A", enter = true, listen = true)))
+        assertEquals(Join.NO_ACCESS, joinOf(moved, "Units/A/Red"))
+        assertEquals(PttFace.JOIN_NET, restingFaceOf(PlantLink.ATTACHED, moved, 0))
     }
 
     @Test

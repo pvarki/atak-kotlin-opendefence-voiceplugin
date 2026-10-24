@@ -62,7 +62,8 @@ internal enum class PttFace(
 /**
  * The PTT's face at rest, which says whether a press can go out, and if not why (plan §11.6). The first cause wins:
  * voice off ([voiceOn] false: the user turned it off, which unbinds the service too, so it explains everything else),
- * no attached [plant], a missing microphone grant (the service's last [fault]), no link, no net, then listen only.
+ * no attached [plant], a missing microphone grant (the service's last [fault]), no link, no net the user joined (none,
+ * or one the server put the session in, where nothing is sent until the user joins a net), then listen only.
  */
 internal fun restingFaceOf(
     plant: PlantLink,
@@ -75,7 +76,7 @@ internal fun restingFaceOf(
         plant != PlantLink.ATTACHED -> PttFace.NO_AUDIO
         fault == IVoiceListener.FAULT_MIC_PERMISSION -> PttFace.NO_MIC
         voice?.link != Link.SYNCED -> PttFace.NOT_CONNECTED
-        voice.currentPath == null -> PttFace.JOIN_NET
+        !voice.inWantedNet -> PttFace.JOIN_NET
         !voice.canSpeak -> PttFace.LISTEN_ONLY
         else -> PttFace.READY
     }

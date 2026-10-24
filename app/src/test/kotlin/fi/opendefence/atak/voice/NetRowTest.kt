@@ -78,6 +78,7 @@ class NetRowTest {
             VoiceState(
                 link = Link.SYNCED,
                 currentPath = "Units/1st",
+                inWantedNet = true,
                 listening = setOf("Missions/Guard", "Roles/HQ"),
                 nets =
                     listOf(
@@ -106,6 +107,13 @@ class NetRowTest {
             rows["Teams/Red"],
         )
         assertEquals(NetRow("Units/1st", "1st", 1, enter = true, joined = true, listenable = true), rows["Units/1st"])
+    }
+
+    @Test
+    fun `a net the server put the session in is not joined, so it offers a join`() {
+        val state = VoiceState(link = Link.SYNCED, currentPath = "Units/1st", nets = listOf(net("Units/1st")))
+        val row = netTree(state, emptySet()).single { it.depth > 0 }
+        assertEquals(NetRow("Units/1st", "1st", 1, enter = true, listenable = true), row)
     }
 
     @Test

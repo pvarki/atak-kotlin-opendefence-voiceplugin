@@ -17,7 +17,10 @@ internal data class NetRow(
     val depth: Int,
     /** Enter there: the row offers a join. */
     val enter: Boolean = false,
-    /** The user is in this net. */
+    /**
+     * The user joined this net and is in it. A net the server put the session in is not joined, so its join stays
+     * offered: that is how the user may talk there.
+     */
     val joined: Boolean = false,
     /** The row offers a listen toggle: Listen there, or a listener is asked for or reported. */
     val listenable: Boolean = false,
@@ -43,6 +46,7 @@ internal fun netTree(
 ): List<NetRow> {
     val listening = voice?.listening.orEmpty()
     val synced = voice?.link == Link.SYNCED
+    val own = voice?.takeIf { it.inWantedNet }?.currentPath // the net the user joined, if the session is in it
     val nets =
         voice
             ?.nets
@@ -55,7 +59,7 @@ internal fun netTree(
                     name = net.path.substringAfterLast('/'),
                     depth = net.path.count { it == '/' },
                     enter = net.enter,
-                    joined = net.path == voice?.currentPath,
+                    joined = net.path == own,
                     listenable = net.listen || listened || heard,
                     listened = listened,
                     heard = heard,

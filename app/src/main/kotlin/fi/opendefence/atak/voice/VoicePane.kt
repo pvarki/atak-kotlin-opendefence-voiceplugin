@@ -27,16 +27,17 @@ import fi.opendefence.atak.voice.core.identity.Username
 /**
  * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
- * - Main: the connection line and its status dot ([dotOf]); the PTT card: the joined net (a tap opens Nets), one
- *   line for a join refused or on its way ([joinOf]) or else who talks in the joined net ([talkersOf]), the member
- *   count (a tap opens Members) and the PTT, whose face says whether a press can go out and what the burst is doing
- *   ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is denied); below the card, in the
- *   page's only scroll, the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION, VOX's line
+ * - Main: the connection line and its status dot ([dotOf]); the PTT card: the net the session is in (a tap opens
+ *   Nets), one line for a join refused or on its way ([joinOf]) or else who talks in that net ([talkersOf]), the
+ *   member count (a tap opens Members) and the PTT, whose face says whether a press can go out and what the burst is
+ *   doing ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is denied); below the card, in
+ *   the page's only scroll, the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION, VOX's line
  *   ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing above the PTT changes height, so
  *   the PTT never moves.
- * - Nets: a heading per container, then each net with a join where Enter allows it and a listen toggle where it is
- *   listenable ([netTree]); a join returns to Main. [listen] reports a toggle; root A keeps the toggles in memory.
- * - Members: who is in the joined net, by callsign.
+ * - Nets: a heading per container, then each net with a join where Enter allows it, the net the server put the
+ *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. [listen] reports
+ *   a toggle; root A keeps the toggles in memory.
+ * - Members: who is in the session's net, by callsign.
  * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
