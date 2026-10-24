@@ -153,7 +153,9 @@ internal class AudioPlayback(
     private val schedule: (delayMs: Long, task: Runnable) -> () -> Unit,
     private val trackOpen: () -> Boolean,
     private val demand: () -> Unit,
-    private val halfDuplex: () -> Boolean = { false },
+    // halfDuplex has no default: without it, incoming voice would play on the fast track while we transmit, which the
+    // call path's echo canceller does not see (D42), and in a VOX burst could hold VOX's gate open.
+    private val halfDuplex: () -> Boolean,
     private val drained: (samples: Int) -> Unit, // no default, so the service cannot drop it unseen
 ) {
     private val pending = AtomicInteger()

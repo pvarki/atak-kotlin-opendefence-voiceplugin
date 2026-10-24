@@ -957,6 +957,7 @@ class AudioPlaybackTest {
                 schedule = thread.delayed(),
                 trackOpen = { false },
                 demand = {},
+                halfDuplex = { false },
                 drained = {},
             )
         repeat(10_000) {
@@ -994,6 +995,7 @@ class AudioPlaybackTest {
                 schedule = play.delayed(),
                 trackOpen = { false }, // so no trim drops a sample the writer fell behind on
                 demand = {},
+                halfDuplex = { false },
                 drained = {},
             )
         val taken = AtomicLong()
