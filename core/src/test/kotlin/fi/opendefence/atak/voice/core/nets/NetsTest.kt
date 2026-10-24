@@ -43,7 +43,8 @@ class NetsTest {
         apply(channel(15, 1, "B"))
     }
 
-    private fun synced() = nets.into(VoiceState(link = Link.SYNCED), SELF)
+    /** A synced client's snapshot, the user having last joined [wanted]. */
+    private fun synced(wanted: String? = "Teams/Red") = nets.into(VoiceState(link = Link.SYNCED), SELF, wanted)
 
     @Test
     fun `duplicate names in different branches are different nets`() {
@@ -124,9 +125,29 @@ class NetsTest {
         apply(user(SELF, "Alpha---a3f8b2VS1", channel = 12, actor = SELF))
         assertEquals("Teams/Red", synced().currentPath)
         assertTrue(synced().canSpeak)
-        assertFalse(nets.into(VoiceState(link = Link.CONNECTING), SELF).canSpeak)
+        assertFalse(nets.into(VoiceState(link = Link.CONNECTING), SELF, "Teams/Red").canSpeak)
         apply(user(SELF, channel = 13, actor = SELF))
-        assertFalse(synced().canSpeak, "no Speak in Missions/Red")
+        assertFalse(synced("Missions/Red").canSpeak, "no Speak in Missions/Red")
+        assertTrue(synced("Missions/Red").inWantedNet)
+    }
+
+    @Test
+    fun `canSpeak needs the session in the net the user joined, whoever moved it there`() {
+        tree()
+        apply(permissions(12, ENTER or SPEAK))
+        apply(permissions(13, ENTER or SPEAK))
+        apply(user(SELF, channel = 13, actor = SELF)) // our own move
+        assertTrue(synced("Missions/Red").canSpeak)
+        assertFalse(synced("Teams/Red").canSpeak, "a join the user has replaced since")
+        assertFalse(synced(null).canSpeak, "no net joined: the server's choice")
+        apply(user(SELF, channel = 12, actor = 99)) // an admin's move
+        assertTrue(synced("Teams/Red").canSpeak, "into the user's net")
+        val elsewhere = synced("Missions/Red")
+        assertEquals("Teams/Red", elsewhere.currentPath)
+        assertFalse(elsewhere.inWantedNet)
+        assertFalse(elsewhere.canSpeak, "Speak there, but not the user's net")
+        apply(user(SELF, channel = 0))
+        assertFalse(synced(null).inWantedNet, "the root is no net, though none is wanted either")
     }
 
     @Test

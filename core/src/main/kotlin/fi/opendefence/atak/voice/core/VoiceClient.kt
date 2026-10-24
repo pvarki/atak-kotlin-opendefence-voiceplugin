@@ -28,6 +28,11 @@ import java.util.concurrent.TimeUnit
  * The link follows plan §11.4. Every transition out of SYNCED publishes `canSpeak = false` before anything
  * else. The wanted net and the wanted listens survive drops: after every sync, permission answer and flush, the
  * client joins the net and adds each listener once it may, one at a time, and removes every listener nobody wants.
+ * We talk only in the wanted net, the one the user last joined ([join]). Once the client reads that the server placed
+ * or moved the session elsewhere, and while a join of ours to another net is unanswered (Murmur may still carry it
+ * out ahead of any frame), canSpeak is false, so no frame or key-up goes out until the session is back there. Voice
+ * goes wherever the session is at the server (target 0), so what was written before that read still lands in the
+ * new net: about a round trip, plus whatever the link still has queued.
  * Murmur drops some requests without a word (its rate limit, a vanished channel), so an unanswered one is sent
  * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
  * inside Murmur's default bucket.
@@ -154,11 +159,16 @@ class VoiceClient(
         silenced = true
     }
 
-    /** Stores [path] as the wanted net; it is joined whenever it may be and we are not there yet. */
+    /**
+     * Stores [path] as the wanted net; it is joined whenever it may be and we are not there yet. canSpeak follows the
+     * new choice at once: false while the session is elsewhere, and no move is needed where it is already, as after
+     * a server's move, unless a join of ours to another net is still unanswered.
+     */
     fun join(path: String) {
         post {
             wanted = path
             sendWanted()
+            publishNow()
         }
     }
 
@@ -489,6 +499,7 @@ class VoiceClient(
                 adding = null
                 removing.clear()
                 sendWanted()
+                publishNow() // a forgotten join no longer holds talk back
             }
     }
 
@@ -544,7 +555,9 @@ class VoiceClient(
                 serverText = serverText,
                 talkers = talking.keys.mapNotNull(nets::nameOf).sorted(),
             )
-        publish(if (link == Link.SYNCED) nets.into(base, self) else base)
+        // Murmur handles our UserStates and voice in order: while a join elsewhere is unanswered, a frame may land there.
+        val chosen = wanted.takeIf { requested == null || it == requested }
+        publish(if (link == Link.SYNCED) nets.into(base, self, chosen) else base)
     }
 
     private fun publish(s: VoiceState) {

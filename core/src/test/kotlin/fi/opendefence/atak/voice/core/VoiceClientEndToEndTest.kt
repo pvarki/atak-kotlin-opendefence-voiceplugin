@@ -129,6 +129,7 @@ class VoiceClientEndToEndTest {
         val stuck = VoiceClient({ Dial(ca.client("Alpha"), setOf(ca.cert), USERNAME) }, CLIENT_HOST, deaf.port, stuckCore)
         stuck.onState = { states += it }
         try {
+            stuck.join("Teams/Red") // where the server places the session, so no join goes out
             stuck.connect()
             await { it.canSpeak }
             repeat(FLOOD_FRAMES) { stuck.sendVoice(ByteArray(900), false) }

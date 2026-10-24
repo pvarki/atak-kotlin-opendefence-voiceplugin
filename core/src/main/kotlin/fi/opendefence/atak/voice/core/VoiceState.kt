@@ -77,7 +77,10 @@ data class VoiceState(
     val refusal: Refusal? = null,
     /** A kick or reject reason, cleaned; render it only as plain text. */
     val serverText: String? = null,
-    /** The joined net; null means the root, which means "no net". */
+    /**
+     * The net the session is in; null means the root, which means "no net". The server places the session at the sync
+     * and may move it, so it need not be the net the user joined ([inWantedNet]).
+     */
     val currentPath: String? = null,
     /** The nets we listen to, by full path, as Murmur reports them: not the ones we asked for. */
     val listening: Set<String> = emptySet(),
@@ -87,6 +90,15 @@ data class VoiceState(
     val members: Map<String, List<String>> = emptyMap(),
     /** Murmur's names of the users now sending into a channel we hear. */
     val talkers: List<String> = emptyList(),
-    /** SYNCED, in a net, Speak granted there, and not server-muted or deafened. */
+    /**
+     * [currentPath] is the net the user last joined (`VoiceClient.join`), and no join of ours to another net is
+     * unanswered. False in no net, before any join, and wherever else the server put the session: at the sync, by an
+     * admin's move, or up to an ancestor when its net, or one above, was renamed or deleted. Talk there would reach
+     * people the user never chose, so none goes out from the client's reading of the move until the session is back in
+     * that net, by the client's standing join or a new one. Talk written before that reading (about a round trip, plus
+     * the link's queue) still reaches the new net: voice follows the session at the server.
+     */
+    val inWantedNet: Boolean = false,
+    /** SYNCED, [inWantedNet], Speak granted there, and not server-muted or deafened. */
     val canSpeak: Boolean = false,
 )

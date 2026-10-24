@@ -162,21 +162,27 @@ internal class ClientRig(
         }
     }
 
-    /** The root and the standard [TREE], our session in the root, then ServerSync. [without] leaves one channel out. */
-    fun sync(without: Int? = null) {
+    /**
+     * The root and the standard [TREE], our session in channel [at], then ServerSync. [without] leaves one channel out;
+     * Murmur places a session in the root, or in the channel it remembers for the user.
+     */
+    fun sync(
+        without: Int? = null,
+        at: Int = 0,
+    ) {
         message(channel(0, name = "Root"))
         TREE
             .filter { it.first != without }
             .forEach { (id, parent, name) -> message(channel(id, parent, name)) }
-        message(user(SELF, USERNAME, channel = 0))
+        message(user(SELF, USERNAME, channel = at))
         event(Event.Synced(SELF))
     }
 
-    /** Synced, in `Teams/Red` with Enter and Speak there: canSpeak. */
+    /** Synced into `Teams/Red`, the net the user joined, with Enter and Speak there: canSpeak, and no join went out. */
     fun speaking() {
-        sync()
+        client.join("Teams/Red")
+        sync(at = 12)
         message(permissions(12, ENTER or SPEAK))
-        message(user(SELF, channel = 12, actor = SELF))
         assertTrue(state.canSpeak, "$state")
     }
 

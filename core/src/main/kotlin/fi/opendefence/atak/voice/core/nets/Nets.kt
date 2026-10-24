@@ -188,14 +188,19 @@ internal class Nets {
     fun listeningIds(self: Int): Set<Int> = users[self]?.listening?.toSet().orEmpty()
 
     /**
-     * [s] with the tree filled in: our net, the nets we listen to, who is in each net, the nets sorted by path, and
-     * `canSpeak` (SYNCED, in a net, Speak there, and not server-muted or deafened). A `Units/` net is listed only if
+     * [s] with the tree filled in: our net, the nets we listen to, who is in each net, the nets sorted by path, whether
+     * our net is [wanted], the one the user last joined (null while a join of ours elsewhere is unanswered), and
+     * `canSpeak` (SYNCED, in [wanted], Speak there, and not server-muted or deafened). A `Units/` net is listed only if
      * it, or a net below it, has the Enter permission, so ancestors stay for context, as in the browser (PV
      * `mumble/ui/src/voice/nets.ts`).
+     *
+     * This is the one place that decides where we may talk. Only the net counts, never who moved us there: the actor
+     * is the server's word, and our own move carries out a join the user may have replaced since.
      */
     fun into(
         s: VoiceState,
         self: Int,
+        wanted: String?,
     ): VoiceState {
         val all = channels.keys.mapNotNull { id -> netOf(id)?.let { id to it } }
         val enterable = all.filter { (id, _) -> has(id, ENTER) }.map { (_, path) -> path }
@@ -213,13 +218,15 @@ internal class Nets {
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (_, names) -> names.sorted() }
         val current = currentPath(self)
+        val chosen = current?.takeIf { it == wanted } // our net, if the user joined it
         val me = users[self]
-        val speak = current != null && idOf(current)?.let { has(it, SPEAK) } == true && me?.mute != true && me?.deaf != true
+        val speak = chosen != null && idOf(chosen)?.let { has(it, SPEAK) } == true && me?.mute != true && me?.deaf != true
         return s.copy(
             currentPath = current,
             listening = listening(self),
             members = members,
             nets = nets,
+            inWantedNet = chosen != null,
             canSpeak = s.link == Link.SYNCED && speak,
         )
     }
