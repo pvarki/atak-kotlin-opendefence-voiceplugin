@@ -17,8 +17,11 @@ import kotlin.test.assertTrue
 class VoxBusyTest {
     private var t = 5_000_000_000L // ns, on the capture thread's clock
     private val busy = VoxBusy { t }
+    private val rechecks = mutableListOf<Long>() // VOX's re-checks, in ms from each call
 
     private fun ms(n: Long) = MILLISECONDS.toNanos(n)
+
+    private fun others(playing: Int) = busy.others(playing) { rechecks += it }
 
     @Test
     fun `our audible audio keeps VOX busy until it has played, with the tone tail, judged from a frame's first sample`() {
@@ -40,19 +43,20 @@ class VoxBusyTest {
     }
 
     @Test
-    fun `another app's player keeps VOX busy while it plays, and for 450 ms after the last one stops`() {
-        busy.others(2)
+    fun `another app's player keeps VOX busy while it plays, and for 450 ms after the last one stops, checked again then`() {
+        others(2)
         t += ms(60_000)
         assertTrue(busy.busy(), "however long it plays")
-        busy.others(1)
+        others(1)
         assertTrue(busy.busy())
-        busy.others(0)
+        others(0)
         val until = t + ms(TONE_TAIL_SCO_MS + FRAME_MS)
         assertTrue(busy.busy(until - 1))
         assertFalse(busy.busy(until))
         t = until + ms(5_000)
-        busy.others(0) // a change among our own players: no tail of its own
+        others(0) // a change among our own players: no tail of its own
         assertFalse(busy.busy())
+        assertEquals(listOf(0L, 0L, 0L, TONE_TAIL_SCO_MS + FRAME_MS), rechecks, "at each change, and once more at the tail's end")
     }
 
     @Test
@@ -60,11 +64,11 @@ class VoxBusyTest {
         assertEquals(0, busy.whose(), "nothing plays")
         busy.heard(40, overSco = false)
         assertEquals(BUSY_OURS, busy.whose())
-        busy.others(1)
+        others(1)
         assertEquals(BUSY_OURS or BUSY_OTHERS, busy.whose())
         t += ms(1_000) // ours has played, with its tail
         assertEquals(BUSY_OTHERS, busy.whose())
-        busy.others(0)
+        others(0)
         assertEquals(BUSY_OTHERS, busy.whose(), "for 450 ms after the last one stops")
         assertTrue(busy.busy())
         t += ms(1_000)

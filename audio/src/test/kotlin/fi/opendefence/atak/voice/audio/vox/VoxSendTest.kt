@@ -74,6 +74,7 @@ class VoxSendTest {
             tagged = { true }, // the record carries each number the test posts an open for
             routed = { WIRED_IN },
             busy = { false },
+            othersBusy = { false },
             onAir = {},
             refusedBusy = {},
             refusedLockedUsb = {},

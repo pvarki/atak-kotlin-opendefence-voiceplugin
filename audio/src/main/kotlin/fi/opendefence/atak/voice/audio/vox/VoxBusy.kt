@@ -23,7 +23,8 @@ internal const val BUSY_OTHERS = 2
  * app's active player keeps VOX busy while it plays and [TONE_TAIL_SCO_MS] after the last one stops ([others], from the
  * playback callback), whatever the route: its audio may be on SCO, and its buffer drains after its stop. A frame is
  * busy when its first sample, a frame before its read, lies before either deadline, or while another app plays.
- * [whose] tells the two apart, so an armed run's summary counts the frames VOX sent over each (VoxDetector).
+ * [whose] tells the two apart, so an armed run's summary counts the frames VOX sent over each (VoxDetector), and only
+ * other apps' audio shows VOX held back (Vox).
  *
  * Lock-free, on [now]'s clock (System.nanoTime, which the capture thread reads too): each field has one writer, and
  * [whose] reads only volatile fields, from any thread. The count of other players is never logged.
@@ -46,10 +47,20 @@ internal class VoxBusy(
         if (until > oursUntil) oursUntil = until
     }
 
-    /** The playback callback: [playing] other apps' players are active now. */
-    fun others(playing: Int) {
-        if (playing == 0 && othersPlaying > 0) othersUntil = now() + MILLISECONDS.toNanos(TONE_TAIL_SCO_MS)
+    /**
+     * The playback callback: [playing] other apps' players are active now. Each change of their count has VOX's report
+     * checked again ([recheck], in ms from now): at once, and once the last one stopped, again when a frame read then
+     * starts past their tail, so VOX shows itself held back exactly as long as they hold it back (Vox).
+     */
+    fun others(
+        playing: Int,
+        recheck: (afterMs: Long) -> Unit,
+    ) {
+        if (playing == othersPlaying) return
+        if (playing == 0) othersUntil = now() + MILLISECONDS.toNanos(TONE_TAIL_SCO_MS)
         othersPlaying = playing
+        recheck(0)
+        if (playing == 0) recheck(TONE_TAIL_SCO_MS + FRAME_MS)
     }
 
     /**

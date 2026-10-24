@@ -10,6 +10,7 @@ import fi.opendefence.atak.voice.audio.TimingReset
 import fi.opendefence.atak.voice.audio.codec.FRAME_MS
 import fi.opendefence.atak.voice.audio.route.Port
 import fi.opendefence.atak.voice.audio.timings
+import fi.opendefence.atak.voice.audio.tx.TONE_TAIL_SCO_MS
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.CAR_AUDIO
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.EARBUDS_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.MIC
@@ -19,6 +20,7 @@ import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.SPEAKER
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.USB_IN
 import fi.opendefence.atak.voice.audio.vox.VoxRig.Companion.WIRED_IN
 import fi.opendefence.atak.voice.audio.vox.VoxState.ARMED
+import fi.opendefence.atak.voice.audio.vox.VoxState.HELD_BACK
 import fi.opendefence.atak.voice.audio.vox.VoxState.NOT_ARMED
 import fi.opendefence.atak.voice.audio.vox.VoxState.NO_HEADSET
 import fi.opendefence.atak.voice.audio.vox.VoxState.OFF
@@ -478,7 +480,7 @@ class VoxTest {
     fun `the notification says VOX is on while it listens or sends, paused for any pause, and nothing of VOX otherwise`() {
         assertEquals(
             mapOf(
-                VoxNotice.ON to setOf(ARMED, OPEN),
+                VoxNotice.ON to setOf(ARMED, OPEN, HELD_BACK),
                 VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER, PAUSED_CAP, PAUSED_DUTY),
                 VoxNotice.NONE to setOf(OFF, NO_HEADSET, NOT_ARMED, WAITING_NET),
             ),
@@ -491,6 +493,9 @@ class VoxTest {
         for (s in VoxState.entries) assertTrue(s.reposts(s), "$s again: the replay at an attach or a switch call")
         assertFalse(OPEN.reposts(ARMED), "a burst's open")
         assertFalse(ARMED.reposts(OPEN), "and its end")
+        assertFalse(HELD_BACK.reposts(ARMED), "other apps' audio holding VOX back")
+        assertFalse(ARMED.reposts(HELD_BACK), "and letting go")
+        assertFalse(HELD_BACK.reposts(OPEN), "a burst that ends while they play")
         assertFalse(PAUSED_CAP.reposts(PAUSED_USER))
         assertFalse(NOT_ARMED.reposts(OFF))
         assertTrue(PAUSED_CAP.reposts(OPEN))
@@ -893,6 +898,80 @@ class VoxTest {
         rig.vox.setSwitch(false) // nothing left to lift
         assertEquals(listOf("I/ODVoice: VOX paused: USER", "I/ODVoice: VOX paused: MIC"), Log.lines)
         assertEquals(listOf("USER by press", "MIC by switch"), rig.lifts)
+    }
+
+    // ---- Other apps' audio holding VOX back (owner decision 7) ----
+
+    @Test
+    fun `HELD_BACK ranks below every reason VOX cannot listen, and our own playback alone never shows it`() {
+        rig.armWired()
+        rig.voxBusy.heard(60_000, overSco = false) // the net's voice and our tones
+        rig.vox.othersChanged()
+        assertEquals(listOf(OFF, OFF, ARMED), rig.reports, "ordinary turn-taking")
+        rig.others(1)
+        rig.scheduler.runUntilIdle()
+        rig.vox.pauseByUser() // the Pause acts on it
+        rig.vox.othersChanged()
+        rig.vox.pressed()
+        rig.routed(WIRED_IN)
+        rig.unplug()
+        rig.plugWired()
+        rig.routed(WIRED_IN)
+        rig.armed = false
+        rig.vox.evaluate()
+        rig.armed = true
+        rig.vox.evaluate()
+        rig.routed(WIRED_IN)
+        rig.canTalk = false
+        rig.vox.evaluate()
+        rig.canTalk = true
+        rig.vox.evaluate()
+        rig.routed(WIRED_IN)
+        assertEquals(
+            listOf(HELD_BACK, PAUSED_USER, HELD_BACK, NO_HEADSET, HELD_BACK, NOT_ARMED, HELD_BACK, WAITING_NET, HELD_BACK),
+            rig.reports.drop(3),
+        )
+    }
+
+    @Test
+    fun `VOX shows itself held back exactly as long as other apps' audio holds it back, their tail included`() {
+        rig.armWired()
+        rig.voxBusy.heard(60_000, overSco = false) // ours plays on throughout
+        opened()
+        rig.others(2)
+        rig.scheduler.runUntilIdle()
+        assertEquals(OPEN, rig.reports.last(), "a burst already open goes on")
+        rig.vox.onClose(VOX)
+        rig.scheduler.runUntilIdle()
+        assertEquals(HELD_BACK, rig.reports.last())
+        rig.others(1)
+        rig.others(0)
+        rig.scheduler.advance(TONE_TAIL_SCO_MS + FRAME_MS - 1)
+        assertEquals(HELD_BACK, rig.reports.last(), "a frame read now may still hold their tail")
+        rig.scheduler.advance(1) // the re-check after the tail
+        assertEquals(listOf(OPEN, HELD_BACK, ARMED), rig.reports.drop(3))
+    }
+
+    @Test
+    fun `HELD_BACK stands through a press's burst only while others hold VOX back, and a re-check after shutdown does nothing`() {
+        rig.armWired()
+        rig.others(1)
+        rig.scheduler.runUntilIdle()
+        rig.vox.capture(4) // a press's burst: the last report stands
+        rig.others(2)
+        rig.scheduler.runUntilIdle()
+        assertEquals(HELD_BACK, rig.reports.last())
+        rig.others(0)
+        rig.scheduler.advance(TONE_TAIL_SCO_MS + FRAME_MS)
+        assertEquals(ARMED, rig.reports.last(), "the burst still runs")
+        rig.vox.capture(null)
+        rig.routed(WIRED_IN)
+        rig.others(1)
+        rig.scheduler.runUntilIdle()
+        rig.vox.shutdown()
+        rig.others(0)
+        rig.scheduler.advance(TONE_TAIL_SCO_MS + FRAME_MS)
+        assertEquals(listOf(ARMED, HELD_BACK, ARMED, HELD_BACK), rig.reports.drop(2))
     }
 
     private companion object {

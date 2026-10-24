@@ -31,6 +31,8 @@ oneway interface IVoiceListener {
     const int VOX_WAITING_NET = 8;
     const int VOX_NOT_ARMED = 9;
     const int VOX_PAUSED_USER = 10;
+    // VOX listens, but other apps' audio keeps it from opening (D3's busy rule).
+    const int VOX_HELD_BACK = 11;
 
     // One encoded 20 ms frame of the operator's voice; an empty one with last = true ends the burst.
     void onTx(in byte[] opus, boolean last);

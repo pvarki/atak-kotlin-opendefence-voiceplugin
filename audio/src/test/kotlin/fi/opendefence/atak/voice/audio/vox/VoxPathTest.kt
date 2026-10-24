@@ -96,6 +96,7 @@ class VoxPathTest {
             tagged = { loop.burst == it }, // AudioCapture.tagged: the live record is this loop's
             routed = { WIRED_IN },
             busy = { audio.now < queuedUntil },
+            othersBusy = { false },
             onAir = detector::onAir,
             refusedBusy = detector::refusedBusy,
             refusedLockedUsb = detector::refusedLockedUsb,

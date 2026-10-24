@@ -31,6 +31,7 @@ import fi.opendefence.atak.voice.audio.BuildConfig
 import fi.opendefence.atak.voice.audio.R
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.Timing
+import fi.opendefence.atak.voice.audio.after
 import fi.opendefence.atak.voice.audio.capture.AudioCapture
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusDecoder
 import fi.opendefence.atak.voice.audio.codec.MediaCodecOpusEncoder
@@ -64,6 +65,7 @@ import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
+import fi.opendefence.atak.voice.audio.vox.BUSY_OTHERS
 import fi.opendefence.atak.voice.audio.vox.Vox
 import fi.opendefence.atak.voice.audio.vox.VoxBusy
 import fi.opendefence.atak.voice.audio.vox.VoxDetector
@@ -389,6 +391,7 @@ class VoiceService : Service() {
                 // the jitter cushion or a track still opening, or a burst stalled with its terminator still to come,
                 // which half-duplex would mute for VOX's whole burst.
                 busy = { voxBusy.busy() || playback.waiting > 0 || playback.queued() > 0 || playback.talking() },
+                othersBusy = { (voxBusy.whose() and BUSY_OTHERS) != 0 },
                 onAir = detector::onAir,
                 refusedBusy = detector::refusedBusy,
                 refusedLockedUsb = detector::refusedLockedUsb,
@@ -623,9 +626,13 @@ class VoiceService : Service() {
         playHandler.post { task() } // false once the thread quit
     }
 
-    /** On odvoice-play, which owns the track: the active players, less ours, to VOX's busy rule. */
+    /**
+     * On odvoice-play, which owns the track: the active players, less ours, to VOX's busy rule, which has VOX's report
+     * checked again on odvoice-audio as they change and once their tail has passed.
+     */
     private fun others(configs: List<AudioPlaybackConfiguration>) {
-        voxBusy.others(othersAmong(configs.map { it.audioAttributes.usage }, track.usage))
+        val playing = othersAmong(configs.map { it.audioAttributes.usage }, track.usage)
+        voxBusy.others(playing) { ms -> audio.after(ms) { vox.othersChanged() } }
     }
 
     private companion object {

@@ -34,7 +34,8 @@ private const val BY_TRANSMIT = 2 // within transmit: an abort, or a press the d
 
 /**
  * What VOX reports to the plugin (D5) as [code], in [Vox]'s order of precedence, and what the notification says of it
- * ([notice]). ARMED: its record listens. OPEN: it sends, in a burst of its own.
+ * ([notice]). ARMED: its record listens. OPEN: it sends, in a burst of its own. HELD_BACK: its record listens, but other
+ * apps' audio keeps it from opening (VoxBusy).
  */
 internal enum class VoxState(
     val code: Int,
@@ -50,6 +51,7 @@ internal enum class VoxState(
     NOT_ARMED(IVoiceListener.VOX_NOT_ARMED, VoxNotice.NONE),
     WAITING_NET(IVoiceListener.VOX_WAITING_NET, VoxNotice.NONE),
     OPEN(IVoiceListener.VOX_OPEN, VoxNotice.ON),
+    HELD_BACK(IVoiceListener.VOX_HELD_BACK, VoxNotice.ON),
     ARMED(IVoiceListener.VOX_ARMED, VoxNotice.ON),
     ;
 
@@ -57,7 +59,8 @@ internal enum class VoxState(
      * Whether the notification is posted again when VOX reports this state after [last]: for a new notice, and for the
      * same state reported again, as Vox does at each attach and switch call, which the plugin replays at every focus of
      * ATAK's window, so a notification the user swiped away (Android 14 and later), or one NotificationManager dropped,
-     * comes back then. A move within one notice, such as a burst's ARMED and OPEN, posts nothing.
+     * comes back then. A move within one notice, such as a burst's ARMED and OPEN, or ARMED and HELD_BACK as other apps
+     * play, posts nothing.
      */
     fun reposts(last: VoxState): Boolean = this == last || notice != last.notice
 }
@@ -65,8 +68,8 @@ internal enum class VoxState(
 /**
  * What the foreground notification says of VOX. ON: "Voice activation on", with Pause, its one action (never Resume,
  * P20). PAUSED: "Voice activation paused", with no action, as only a press or the switch lifts a pause. NONE: the PTT
- * title alone. OPEN reads as ARMED: a title that followed each burst would change twice an utterance on the lock
- * screen, and NotificationManager drops a package's updates above 5 a second.
+ * title alone. OPEN and HELD_BACK read as ARMED: a title that followed VOX's bursts, or other apps' sounds, would change
+ * twice for each on the lock screen, and NotificationManager drops a package's updates above 5 a second.
  */
 internal enum class VoxNotice { ON, PAUSED, NONE }
 
@@ -103,18 +106,21 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  *
  * Pauses: SCO not coming up for VOX, leaving CONNECTED while the headset stays, or taken by the platform while VOX
  * waits for transmit to end (HEADSET); VOX's record silenced or failed (MIC); the notification's Pause, while VOX is
- * on, ARMED or OPEN (USER); the dispatcher's 30 s cap on VOX's own burst ([capped], CAP); more than [DUTY_MAX_MS] on
- * air within any [DUTY_WINDOW_MS] (D3, DUTY), which a timer checks at the soonest the running burst can pass it, a frame
- * after, so a burst is cut within a frame of it, and a burst that ended past it inside that frame pauses VOX at its
- * end. The first reason latches and is written to [mark] before the record closes, so it outlives re-attaches and
- * restarts. Only a manual press ([pressed]) or the switch going off lifts it, and only a lift clears the time on air,
- * which [now] times and only memory keeps: a restart starts it empty.
+ * on, ARMED, HELD_BACK or OPEN (USER); the dispatcher's 30 s cap on VOX's own burst ([capped], CAP); more than
+ * [DUTY_MAX_MS] on air within any [DUTY_WINDOW_MS] (D3, DUTY), which a timer checks at the soonest the running burst
+ * can pass it, a frame after, so a burst is cut within a frame of it, and a burst that ended past it inside that frame
+ * pauses VOX at its end. The first reason latches and is written to [mark] before the record closes, so it outlives
+ * re-attaches and restarts. Only a manual press ([pressed]) or the switch going off lifts it, and only a lift clears
+ * the time on air, which [now] times and only memory keeps: a restart starts it empty.
  *
  * [report] hears each change once, and the state again at each attach ([attached]) and each switch call, by
  * precedence: OFF, the pause, NO_HEADSET (none, or rejected), NOT_ARMED, WAITING_NET, NO_HEADSET (untrusted), OPEN
- * while VOX's burst runs, then ARMED once the record's input checked out. While the record arms, the last report
- * stands, but never OPEN: a burst that ended while the record arms again shows ARMED. OPEN is reported once the task
- * that took the open is done, so after the onset frames already queued behind it.
+ * while VOX's burst runs, then, once the record's input checked out, HELD_BACK while other apps' audio holds VOX back
+ * under the busy rule ([othersBusy]; owner decision 7), whatever our own playback does, and ARMED otherwise: our
+ * playback alone, the net's voice or our tones, is ordinary turn-taking. While the record arms, the last report stands,
+ * but never OPEN: a burst that ended while the record arms again shows ARMED, and so does HELD_BACK once other apps no
+ * longer hold VOX back. OPEN is reported once the task that took the open is done, so after the onset frames already
+ * queued behind it. Other apps' players, and the end of their tail, have the report checked again ([othersChanged]).
  */
 internal class Vox(
     private val audio: ScheduledExecutorService,
@@ -146,6 +152,8 @@ internal class Vox(
     private val tagged: (burst: Int) -> Boolean = { false }, // whether the live record's frames carry [burst]
     private val routed: () -> Port? = { null }, // the live record's routed input; null when unknown
     private val busy: () -> Boolean = { true }, // anything of ours audible, waiting or queued to play, or another app's
+    // HELD_BACK's, with no default: without it, VOX that other apps' audio holds back would show as on.
+    private val othersBusy: () -> Boolean, // other apps' audio holds VOX back: VoxBusy's BUSY_OTHERS, its tail too
     // The armed run's summary, with no defaults: a caller that leaves one out does not compile.
     private val onAir: (on: Boolean) -> Unit, // VOX's burst went on air or came off it, for its run's summary
     private val refusedBusy: () -> Unit, // an open refused as [busy], for its run's summary
@@ -218,6 +226,15 @@ internal class Vox(
     fun devicesChanged() {
         rejected.clear()
         evaluate()
+    }
+
+    /**
+     * Other apps' players changed in number, or their tail ended (VoxBusy, through the playback callback): the report is
+     * checked again, so HELD_BACK lasts exactly as long as they hold VOX back. While VOX is off, as after [shutdown], it
+     * does nothing.
+     */
+    fun othersChanged() {
+        if (switchOn) publish()
     }
 
     /** A new listener, which hears the state at once. */
@@ -567,8 +584,10 @@ internal class Vox(
                 !canTalk() -> VoxState.WAITING_NET
                 input !in trusted -> VoxState.NO_HEADSET
                 voxBurst != 0 -> VoxState.OPEN
+                record == Record.LIVE && othersBusy() -> VoxState.HELD_BACK
                 record == Record.LIVE -> VoxState.ARMED
                 reported == VoxState.OPEN -> VoxState.ARMED
+                reported == VoxState.HELD_BACK && !othersBusy() -> VoxState.ARMED
                 else -> reported // arming: the last report stands
             }
         if (s == reported && heard) return
