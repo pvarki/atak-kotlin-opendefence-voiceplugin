@@ -737,4 +737,6 @@ private class FakePlant : IVoicePlant {
     override fun setVox(on: Boolean) = record("vox $on")
 
     override fun setVoxSensitivity(position: Int) = record("sensitivity $position")
+
+    override fun setVolumeKey(on: Boolean) = record("volume key $on")
 }

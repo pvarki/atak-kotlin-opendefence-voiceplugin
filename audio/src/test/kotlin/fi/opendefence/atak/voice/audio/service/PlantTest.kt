@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.service
 
+import android.media.AudioManager.ADJUST_RAISE
+import android.media.AudioManager.ADJUST_SAME
 import android.os.DeadObjectException
 import android.os.IBinder
+import android.os.Process
 import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.WARN_EVERY_MS
@@ -28,11 +31,13 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.audio.route.RouteSnapshot
 import fi.opendefence.atak.voice.audio.route.ScoLink
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
+import fi.opendefence.atak.voice.audio.tx.INPUT_VOLUME
 import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TX_CAP_MS
 import fi.opendefence.atak.voice.audio.tx.TxController
 import fi.opendefence.atak.voice.audio.tx.TxRig
+import fi.opendefence.atak.voice.audio.volume.VolumeKeySession
 import fi.opendefence.atak.voice.audio.vox.Vox
 import fi.opendefence.atak.voice.audio.vox.VoxPause
 import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
@@ -134,6 +139,24 @@ class PlantTest {
     private var headset = false
     private var voxArms = 0
     private var voxEvaluations = 0
+    private val volumeSessions = mutableListOf<Int>() // the ids of the volume key's sessions open now
+    private val volumeKey =
+        VolumeKeySession(
+            inCall = { false },
+            armed = { tx.foreground },
+            watch = {
+                val stop: () -> Unit = {}
+                stop
+            },
+            open = { _, id ->
+                volumeSessions += id
+                val close: () -> Unit = { volumeSessions -= id }
+                close
+            },
+            key = { plant.volume(it) },
+            lower = {},
+            foreign = {},
+        )
     private val vox: Vox =
         Vox(
             audio = scheduler,
@@ -167,6 +190,7 @@ class PlantTest {
             tx = tx,
             vox = vox,
             voxSensitivity = { sensitivities += it },
+            volumeKey = volumeKey,
             dispatcher = dispatcher,
             playback = { session, opus, last -> played += Triple(session, opus.size, last) },
             gate = gate,
@@ -464,6 +488,75 @@ class PlantTest {
         assertEquals(1, warnings("VOX sensitivity refused"), "rate-limited")
     }
 
+    /** Volume up on the volume key session, from the system. */
+    private fun volumeUp(direction: Int = ADJUST_RAISE) {
+        scheduler.execute { volumeKey.adjust(volumeSessions.single(), direction, Process.SYSTEM_UID) }
+        scheduler.runUntilIdle()
+    }
+
+    @Test
+    fun `the volume key's setting acts only while attached, and only from the arm`() {
+        plant.setVolumeKey(true) // nobody attached: dropped
+        scheduler.runUntilIdle()
+        token = plant.attach(FakeListener(), admit())
+        scheduler.runUntilIdle()
+        plant.setVolumeKey(true)
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), volumeSessions, "attached, not armed")
+        arm()
+        assertEquals(1, volumeSessions.size, "the arm adds it")
+        attach() // a re-attach starts with it off until the plugin replays it
+        assertEquals(emptyList(), volumeSessions)
+    }
+
+    @Test
+    fun `the volume key session talks, and the attach's end releases it and removes its session`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.setVolumeKey(true)
+        scheduler.runUntilIdle()
+        volumeUp()
+        assertEquals(TxController.State.PRIMING, tx.state)
+        volumeUp(ADJUST_SAME)
+        assertEquals(TxController.State.IDLE, tx.state)
+        volumeUp()
+        scheduler.execute { plant.unbound(gate.generation) }
+        scheduler.runUntilIdle()
+        assertTornDown()
+        assertEquals(emptyList(), volumeSessions)
+    }
+
+    @Test
+    fun `the volume key's setting going off releases its press`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.setVolumeKey(true)
+        scheduler.runUntilIdle()
+        volumeUp()
+        plant.setVolumeKey(false)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertNull(rig.capturing)
+        assertEquals(emptyList(), volumeSessions)
+    }
+
+    @Test
+    fun `voice off removes the volume key session while another bind holds the attach`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.setVolumeKey(true)
+        scheduler.runUntilIdle()
+        // The plugin's let-go (VoicePlugin): no onUnbind follows while another client of its intent stays bound.
+        plant.setCanTalk(false)
+        plant.selectPtt(null)
+        plant.scanPtt(false)
+        scheduler.runUntilIdle()
+        assertEquals(1, volumeSessions.size, "only the setting's own off removes it")
+        plant.setVolumeKey(false)
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), volumeSessions)
+    }
+
     @Test
     fun `binder calls only post, and the audio thread runs them`() {
         attach()
@@ -536,7 +629,7 @@ class PlantTest {
     fun `only the screen and key ids reach the dispatcher, with a rate-limited warning`() {
         attach()
         plant.setCanTalk(true)
-        listOf(INPUT_GATT, INPUT_VOX, "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
+        listOf(INPUT_GATT, INPUT_VOX, INPUT_VOLUME, "f3b1c9e2-0000-4000-8000-000000000000", null, "", "SCREEN").forEach {
             plant.pttDown(it)
             plant.pttUp(it)
         }

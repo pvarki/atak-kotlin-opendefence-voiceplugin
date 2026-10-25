@@ -18,8 +18,10 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
+import fi.opendefence.atak.voice.audio.tx.INPUT_VOLUME
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
+import fi.opendefence.atak.voice.audio.volume.VolumeKeySession
 import fi.opendefence.atak.voice.audio.vox.Vox
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -36,7 +38,7 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
  * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt], [selectPtt],
- * [setVox] and [setVoxSensitivity] check their arguments, post to the audio thread ([audio], odvoice-audio) and return;
+ * [setVox], [setVoxSensitivity] and [setVolumeKey] check their arguments, post to the audio thread ([audio], odvoice-audio) and return;
  * they never block. `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input
  * of the APK's own, and `play` drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `prepare`
  * passes on ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers together: CallerGate admits ATAK's UID,
@@ -84,12 +86,17 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * moment for its lock rule) and each attach, whose listener hears its state. A manual press, screen, key or BLE, lifts
  * a VOX pause once the dispatcher has the press, whatever comes of it; nothing else here lifts one. VOX's sensitivity
  * goes to its detector ([voxSensitivity]).
+ *
+ * The volume key session ([volumeKey], VOICE-ROADMAP M11) takes the plugin's setting from [setVolumeKey], hears each arm,
+ * and is turned off at every attach's end, which releases its press. Its press and release ([volume]) are the APK's
+ * own input, [INPUT_VOLUME], which the binder can never send, and its press lifts a VOX pause as any manual press.
  */
 internal class Plant(
     private val audio: Executor,
     private val tx: TxController,
     private val vox: Vox,
     private val voxSensitivity: (position: Int) -> Unit,
+    private val volumeKey: VolumeKeySession,
     private val dispatcher: PttDispatcher,
     private val playback: (session: Int, opus: ByteArray, last: Boolean) -> Unit,
     private val gate: CallerGate,
@@ -165,6 +172,7 @@ internal class Plant(
         }
         if (!tx.foreground) arm(startId)
         vox.evaluate()
+        volumeKey.evaluate()
     }
 
     fun setCanTalk(on: Boolean) =
@@ -184,6 +192,8 @@ internal class Plant(
         }
         postAttached { voxSensitivity(position) }
     }
+
+    fun setVolumeKey(on: Boolean) = postAttached { volumeKey.setting(on) }
 
     fun pttDown(inputId: String?) {
         val id = binderInput(inputId) ?: return
@@ -228,6 +238,16 @@ internal class Plant(
             return
         }
         postAttached { select(address) }
+    }
+
+    /** Audio thread: volume up went down or up outside ATAK's window (VolumeKeySession). */
+    fun volume(down: Boolean) {
+        if (down) {
+            dispatcher.down(INPUT_VOLUME)
+            vox.pressed()
+        } else {
+            dispatcher.up(INPUT_VOLUME)
+        }
     }
 
     /** Any thread: a PTT edge from the reader [reader], acted on only while it is the open one. */
@@ -384,12 +404,13 @@ internal class Plant(
     }
 
     // The teardown's first steps, and every attach's: no listener or arm token, no transmit, no held or locked-out
-    // input, no scan and no device.
+    // input, no scan, no device and no volume key.
     private fun endAttach() {
         unlink?.invoke()
         unlink = null
         listener = null
         armToken = null
+        volumeKey.setting(false)
         tx.abort(withTone = false)
         dispatcher.releaseAll()
         scan(false)

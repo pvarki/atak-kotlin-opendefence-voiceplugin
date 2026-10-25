@@ -63,6 +63,7 @@ import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TptToneGenerator
 import fi.opendefence.atak.voice.audio.tx.TxController
+import fi.opendefence.atak.voice.audio.volume.VolumeKeySession
 import fi.opendefence.atak.voice.audio.vox.Vox
 import fi.opendefence.atak.voice.audio.vox.VoxDetector
 import fi.opendefence.atak.voice.audio.vox.VoxNotice
@@ -147,6 +148,7 @@ class VoiceService : Service() {
     private lateinit var vox: Vox
     private val detector = VoxDetector()
     private lateinit var dispatcher: PttDispatcher
+    private lateinit var volumeKey: VolumeKeySession
     private lateinit var scanner: BlePttScanner
     private lateinit var gate: CallerGate
     private lateinit var plant: Plant
@@ -204,6 +206,8 @@ class VoiceService : Service() {
         val needsSco = policy::needsSco
         // Playback is the fast track, and the call mode stays off (D51): the speaker, wired and USB without SCO.
         val fastRoute = { scoLink.holdersCount() == 0 && isFast(router.preferredDevice()?.type) }
+        // The fast track plays at the media volume (PcmTrack), the call track at the voice-call one.
+        val voiceStream = { if (fastRoute()) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL }
         controller =
             AudioControllerImpl.create(
                 context = this,
@@ -218,8 +222,7 @@ class VoiceService : Service() {
                 onFocusLost = { onPlay { sink.onFocusLost() } },
                 onGiveBack = { onPlay { sink.onFocusReturned() } },
                 coolDownMs = { if (needsSco()) SCO_COOLDOWN_MS else WARM_WINDOW_MS },
-                // The fast track plays at the media volume (PcmTrack), the call track at the voice-call one.
-                voiceStream = { if (fastRoute()) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL },
+                voiceStream = voiceStream,
                 output = { router.preferredDevice()?.type },
                 fastRoute = fastRoute,
             )
@@ -369,6 +372,16 @@ class VoiceService : Service() {
                 refusedLockedUsb = detector::refusedLockedUsb,
             )
         dispatcher = PttDispatcher(audio, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
+        volumeKey =
+            VolumeKeySession.create(
+                context = this,
+                audio = audio,
+                armed = { tx.foreground },
+                key = { down -> plant.volume(down) },
+                // Lowering the call or media stream never changes Do Not Disturb, the one cause of its SecurityException.
+                lower = { getSystemService(AudioManager::class.java)?.adjustStreamVolume(voiceStream(), AudioManager.ADJUST_LOWER, 0) },
+                foreign = volumeKeyForeign::rejected,
+            )
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
         val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
         scanner = BlePttScanner(this, DEVICES, audio, { name, address -> plant.pttFound(name, address) }, bluetoothOff)
@@ -377,6 +390,7 @@ class VoiceService : Service() {
                 audio = audio,
                 tx = tx,
                 vox = vox,
+                volumeKey = volumeKey,
                 voxSensitivity = { position ->
                     if (detector.sensitivity(position)) {
                         voxSensitivities.hit()?.let { auditMark.write("vox_sensitivity position=$position", it) }
@@ -608,6 +622,7 @@ class VoiceService : Service() {
         lateinit var voxSwitches: VoxSwitchLog
         lateinit var voxSensitivities: AuditLimiter
         lateinit var voxLifts: VoxLiftLog
+        lateinit var volumeKeyForeign: RejectionLog
 
         /** Main thread, from onCreate: the process's first service instance builds the limits, later ones keep them. */
         fun initAudit(context: Context) {
@@ -621,6 +636,7 @@ class VoiceService : Service() {
             voxSwitches = VoxSwitchLog(now, auditMark.primedAt, auditMark::write)
             voxSensitivities = AuditLimiter(now, auditMark.primedAt)
             voxLifts = VoxLiftLog(now, auditMark.primedAt, auditMark::write)
+            volumeKeyForeign = RejectionLog(now, auditMark.primedAt, auditMark::write, "volume_key_foreign")
         }
     }
 
@@ -661,5 +677,7 @@ class VoiceService : Service() {
         override fun setVox(on: Boolean) = plant.setVox(on)
 
         override fun setVoxSensitivity(position: Int) = plant.setVoxSensitivity(position)
+
+        override fun setVolumeKey(on: Boolean) = plant.setVolumeKey(on)
     }
 }

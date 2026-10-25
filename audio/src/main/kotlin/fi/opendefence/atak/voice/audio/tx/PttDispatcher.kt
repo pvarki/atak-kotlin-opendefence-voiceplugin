@@ -20,9 +20,12 @@ internal const val INPUT_GATT = "gatt"
 /** VOX's opens (Vox, VOICE-ROADMAP M6c): the APK's own id, so the binder, which takes only screen and key, never sends it. */
 internal const val INPUT_VOX = "vox"
 
+/** Volume up outside ATAK's window (VolumeKeySession, VOICE-ROADMAP M11): the APK's own id, which the binder never sends. */
+internal const val INPUT_VOLUME = "volume"
+
 /**
- * Every PTT input reaches transmit through here: the binder's screen and key ids, and the APK's own BLE and VOX ids
- * ([INPUT_GATT], [INPUT_VOX]). Input ids are opaque strings that carry no flags; only VOX's has rules of its own.
+ * Every PTT input reaches transmit through here: the binder's screen and key ids, and the APK's own BLE, VOX and
+ * volume key ids ([INPUT_GATT], [INPUT_VOX], [INPUT_VOLUME]). Input ids are opaque strings that carry no flags; only VOX's has rules of its own.
  *
  * - **OR-gate.** The first held id starts transmit and the burst lasts until the last held id is released. Another
  *   id going down meanwhile only joins the held set, and releasing one id never releases another.

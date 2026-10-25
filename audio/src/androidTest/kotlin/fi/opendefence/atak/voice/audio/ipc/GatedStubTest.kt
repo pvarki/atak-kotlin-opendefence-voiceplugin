@@ -53,6 +53,7 @@ class GatedStubTest {
             "selectPtt" to (IVoicePlant.Stub.TRANSACTION_selectPtt to { p: Parcel -> p.writeString(null) }),
             "setVox" to (IVoicePlant.Stub.TRANSACTION_setVox to { p: Parcel -> p.writeBoolean(true) }),
             "setVoxSensitivity" to (IVoicePlant.Stub.TRANSACTION_setVoxSensitivity to { p: Parcel -> p.writeInt(50) }),
+            "setVolumeKey" to (IVoicePlant.Stub.TRANSACTION_setVolumeKey to { p: Parcel -> p.writeBoolean(true) }),
         )
 
     private val reached = mutableListOf<String>()
@@ -121,6 +122,10 @@ class GatedStubTest {
 
             override fun setVoxSensitivity(position: Int) {
                 reached += "setVoxSensitivity"
+            }
+
+            override fun setVolumeKey(on: Boolean) {
+                reached += "setVolumeKey"
             }
         }
 

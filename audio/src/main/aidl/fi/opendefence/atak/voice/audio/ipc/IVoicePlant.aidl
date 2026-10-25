@@ -6,7 +6,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener;
 // The voice service's binder (plan §2.4), complete for v1. The plugin and the service ship in one APK, so it is
 // never versioned. Every call passes CallerGate in GatedStub.onTransact first: the signer at attach, then the
 // attached UID. No device-specific methods and no credential-typed parameters; the settings are the user's: setTones,
-// their choice of PTT tones (plan B10), setVox (D5), and setVoxSensitivity, VOX's one tuning knob.
+// their choice of PTT tones (plan B10), setVox (D5), setVoxSensitivity, VOX's one tuning knob, and setVolumeKey (D5).
 interface IVoicePlant {
     // Keeps the whole tunnelled packet under Murmur's 1024-byte limit; play drops a larger one.
     const int MAX_OPUS_BYTES = 1000;
@@ -44,4 +44,7 @@ interface IVoicePlant {
     const int VOX_SENSITIVITY_MAX = 100;
     const int VOX_SENSITIVITY_DEFAULT = 50;
     void setVoxSensitivity(int position);
+    // Volume up talks outside ATAK's window (VOICE-ROADMAP M11): on while the user's "Volume-up PTT" is on and ATAK is
+    // not in front. It acts only while the service is armed and no call rings or runs; every attach starts with it off.
+    void setVolumeKey(boolean on);
 }
