@@ -41,7 +41,7 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
  *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]), the "Volume-up PTT" switch
- *   ([volumeKeyPtt]), off by default, with a hint that volume up then talks while ATAK is in front, and VOX's switch
+ *   ([volumeKeyPtt]), off by default, with a hint that volume up then talks in ATAK, other apps and locked, and VOX's switch
  *   ([vox]), off until the user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21), and
  *   VOX's sensitivity, a slider from Less to More with a Default that restores the default position
  *   ([voxSensitivity], when the thumb is released or a key or TalkBack moves it); Server holds "Voice on"

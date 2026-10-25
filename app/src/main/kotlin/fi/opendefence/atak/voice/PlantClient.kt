@@ -141,6 +141,19 @@ internal class PlantClient(
     }
 
     /**
+     * Main: the stop and voice off let the service go. It may stay up for another client, and its onUnbind runs only
+     * once every client has gone (plan §11.5 f): can-talk false, no PTT device, no scan and no locked volume key first,
+     * then the unbind. Each step runs guarded, so one that throws skips none of the others.
+     */
+    fun letGo() {
+        guarded("let go can-talk") { setCanTalk(false) }
+        guarded("let go ptt device") { selectPtt(null) }
+        guarded("let go ptt scan") { scanPtt(false) }
+        guarded("let go volume key") { setVolumeKey(false) }
+        guarded("let go unbind") { unbind() }
+    }
+
+    /**
      * Main: drops the binder, so no plant and no callback of the current generation from here on; unbindService
      * runs exactly once per bindService.
      */
@@ -166,6 +179,8 @@ internal class PlantClient(
     fun setVox(on: Boolean) = call { it.setVox(on) }
 
     fun setVoxSensitivity(position: Int) = call { it.setVoxSensitivity(position) }
+
+    fun setVolumeKey(on: Boolean) = call { it.setVolumeKey(on) }
 
     /**
      * Main: VOX runs against the user's stored wish (VoicePlugin), so its switch goes off again, with AUDIT

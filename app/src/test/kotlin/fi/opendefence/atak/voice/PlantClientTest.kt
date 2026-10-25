@@ -133,18 +133,31 @@ class PlantClientTest {
     }
 
     @Test
-    fun `the tone and VOX settings reach the attached service`() {
+    fun `letting go turns the service's inputs off, the locked volume key too, then unbinds`() {
+        val client = client()
+        client.bind()
+        val plant = FakePlant()
+        client.connect(plant)
+        client.letGo()
+        assertEquals(listOf("attach", "canTalk false", "select null", "scan false", "volume key false"), plant.calls)
+        assertEquals(1, unbinds)
+    }
+
+    @Test
+    fun `the tone, VOX and volume key settings reach the attached service`() {
         val client = client()
         client.setTones(true) // unbound: dropped
         client.setVox(true)
         client.setVoxSensitivity(70)
+        client.setVolumeKey(true)
         client.bind()
         val plant = FakePlant()
         client.connect(plant)
         client.setTones(true)
         client.setVox(false)
         client.setVoxSensitivity(30)
-        assertEquals(listOf("attach", "tones true", "vox false", "sensitivity 30"), plant.calls)
+        client.setVolumeKey(true)
+        assertEquals(listOf("attach", "tones true", "vox false", "sensitivity 30", "volume key true"), plant.calls)
     }
 
     @Test

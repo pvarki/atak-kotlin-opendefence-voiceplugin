@@ -50,7 +50,7 @@ internal class VoicePrefs(
         get() = sp.getInt(VOX_SENSITIVITY, VOX_SENSITIVITY_DEFAULT).takeIf { it in 0..VOX_SENSITIVITY_MAX } ?: VOX_SENSITIVITY_DEFAULT
         set(value) = sp.edit { putInt(VOX_SENSITIVITY, value) }
 
-    /** Off unless the user turned it on in Settings: volume up then talks while ATAK is in front (VOICE-ROADMAP M10). */
+    /** Off unless the user turned it on in Settings: volume up then talks in ATAK, other apps and locked (M10, M11). */
     var volumeKeyPtt: Boolean
         get() = sp.getBoolean(VOLUME_KEY_PTT, false)
         set(value) = sp.edit { putBoolean(VOLUME_KEY_PTT, value) }

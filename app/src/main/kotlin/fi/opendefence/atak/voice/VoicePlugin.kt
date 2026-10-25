@@ -92,7 +92,10 @@ internal fun timePress(
  * "Volume-up PTT" is on ([VoicePrefs.volumeKeyPtt], VOICE-ROADMAP M10); volume down stays ATAK's. The key listener is
  * on ATAK's MapView only while a key needs it. Turning the setting off, voice off and the stop release a press; the
  * stop also unregisters the listener. ATAK's own volume-key listener, VolumeSwitchManager, which cycles the map layers,
- * is disabled while volume up is a hold key and voice is on, and enabled again otherwise ([atakVolumeSwitch]).
+ * is disabled while volume up is a hold key and voice is on, and enabled again otherwise ([atakVolumeSwitch]). The
+ * service hears it ([PlantClient.setVolumeKey]) as the setting on and ATAK's window not in front ([volumeKeyOutside]),
+ * at each change of either, attach and focus: there, with the phone locked or another app in front, the service's own
+ * session takes volume up (M11).
  *
  * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
@@ -135,6 +138,7 @@ class VoicePlugin(
     private var volumeKey: HoldKey? = null // only while the user's Volume-up PTT is on
     private var keysListening = false // [keys] is on the MapView
     private var volumeSwitchOff = false // ATAK's VolumeSwitchManager disabled by us
+    private var inFront = false // ATAK's window has focus, on main
     private var mapView: MapView? = null // ATAK's: its context, its key events and its window focus
 
     @Volatile private var plant: PlantClient? = null
@@ -228,10 +232,15 @@ class VoicePlugin(
             }
         }
 
-    // ATAK's window gained focus: ATAK is in front, so its start may arm the service.
+    // ATAK's window gained or lost focus: in front, its start may arm the service; volume up goes to the service's
+    // session only while it is not in front.
     private val focus =
         object : ViewTreeObserver.OnWindowFocusChangeListener {
-            override fun onWindowFocusChanged(hasFocus: Boolean) = guarded("arm") { if (hasFocus) arm() }
+            override fun onWindowFocusChanged(hasFocus: Boolean) =
+                guarded("focus") {
+                    inFront = hasFocus
+                    if (hasFocus) arm() else plant?.setVolumeKey(volumeKeyOutside())
+                }
         }
 
     private val outputs =
@@ -277,6 +286,7 @@ class VoicePlugin(
                     atakPrefs = AtakPreferences.getInstance(atak).also { it.registerListener(profileChanged) }
                     readProfile()
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
+                    inFront = map.hasWindowFocus()
                     map.viewTreeObserver.addOnWindowFocusChangeListener(focus)
                     render()
                     // The voice client follows once the service attached (plantLinked).
@@ -334,7 +344,7 @@ class VoicePlugin(
         // (a re-attach's re-send) must not land after the false below.
         guarded("stop core") { scheduler?.let(::drain) }
         // 4. The service: can-talk false, then the unbind.
-        plant?.let(::letGo)
+        plant?.letGo()
         // Whatever failed above, nothing of this start is kept, and the pane shows no stale status.
         watcher = null
         wakeLock = null
@@ -388,16 +398,6 @@ class VoicePlugin(
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
         }
-    }
-
-    // The stop and voice off let the service go. It may stay up for another client, and its onUnbind runs only once
-    // every client has gone (plan §11.5 f): can-talk false, no PTT device and no scan first, then the unbind. Each
-    // step runs guarded, so one that throws skips none of the others.
-    private fun letGo(p: PlantClient) {
-        guarded("let go can-talk") { p.setCanTalk(false) }
-        guarded("let go ptt device") { p.selectPtt(null) }
-        guarded("let go ptt scan") { p.scanPtt(false) }
-        guarded("let go unbind") { p.unbind() }
     }
 
     // Stops the core thread and waits up to DRAIN_MS for its last task; an interrupt still lets the teardown go on.
@@ -468,6 +468,7 @@ class VoicePlugin(
                 plant?.setTones(prefs?.tones == true)
                 plant?.setVoxSensitivity(voxSensitivity())
                 plant?.setVox(voxWanted()) // a replayed true never lifts a pause; the service keeps it
+                plant?.setVolumeKey(volumeKeyOutside())
                 if (mapView?.hasWindowFocus() == true) arm()
                 if (!attached) {
                     attached = true
@@ -492,6 +493,7 @@ class VoicePlugin(
         plant?.arm()
         plant?.setVoxSensitivity(voxSensitivity()) // as for the switch: any code under ATAK's UID can set it
         plant?.setVox(voxWanted()) // the stored wish again: a dropped switch-off or report converges at every focus
+        plant?.setVolumeKey(volumeKeyOutside()) // false now: ATAK's own key events carry volume up in front
         val stale =
             fault == IVoiceListener.FAULT_NOT_FOREGROUND ||
                 (fault == IVoiceListener.FAULT_MIC_PERMISSION && granted(Manifest.permission.RECORD_AUDIO))
@@ -571,7 +573,7 @@ class VoicePlugin(
     }
 
     // "Voice on" in Settings, stored so it holds across restarts. Off releases any press, drops the voice client and
-    // lets the service go as the stop does ([letGo]), so no microphone service runs and nothing is heard or sent; on
+    // lets the service go as the stop does ([PlantClient.letGo]), so no microphone service runs and nothing is heard or sent; on
     // binds again, and the attach dials anew.
     private fun voiceSwitch(on: Boolean) {
         prefs?.voiceOff = !on
@@ -587,7 +589,7 @@ class VoicePlugin(
             volumeKey?.release()
             attached = false
             dropClient()
-            letGo(p)
+            p.letGo()
             voiceStatus = context.getString(R.string.status_voice_off)
             plantLinked(PlantLink.UNBOUND) // resets the service's state and renders
         }
@@ -628,10 +630,11 @@ class VoicePlugin(
 
     private fun volumeUpKey() = HoldKey(KeyEvent.KEYCODE_VOLUME_UP) { ptt(IVoicePlant.INPUT_KEY, it) }
 
-    // "Volume-up PTT": stored, then volume up becomes a hold key, or stops being one, releasing a press in progress
-    // (the late up then reaches ATAK, which acts on the down only).
+    // "Volume-up PTT": stored and sent, then volume up becomes a hold key, or stops being one, releasing a press in
+    // progress (the late up then reaches ATAK, which acts on the down only).
     private fun setVolumeKeyPtt(on: Boolean) {
         prefs?.volumeKeyPtt = on
+        plant?.setVolumeKey(volumeKeyOutside())
         if (on) {
             if (volumeKey == null) volumeKey = volumeUpKey()
         } else {
@@ -678,6 +681,9 @@ class VoicePlugin(
     }
 
     private fun voxWanted() = prefs?.vox == true
+
+    // Volume up is the service's to take: the user's setting is on and ATAK's window is not in front.
+    private fun volumeKeyOutside() = prefs?.volumeKeyPtt == true && !inFront
 
     private fun voxSensitivity() = prefs?.voxSensitivity ?: IVoicePlant.VOX_SENSITIVITY_DEFAULT
 
