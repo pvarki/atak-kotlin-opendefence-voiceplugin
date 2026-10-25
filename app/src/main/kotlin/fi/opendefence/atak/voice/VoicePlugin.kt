@@ -20,6 +20,7 @@ import com.atak.plugins.impl.PluginContextProvider
 import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
 import com.atakmap.android.preference.AtakPreferences
+import com.atakmap.android.user.VolumeSwitchManager
 import com.atakmap.comms.CommsMapComponent
 import com.atakmap.comms.CotServiceRemote
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
@@ -87,7 +88,11 @@ internal fun timePress(
  * can arm, and when it binds anew instead.
  *
  * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key ([SamsungKey]), a [HoldKey] reads
- * ATAK's key events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
+ * ATAK's key events while ATAK is in the foreground and presses INPUT_KEY, and so does volume up while the user's
+ * "Volume-up PTT" is on ([VoicePrefs.volumeKeyPtt], VOICE-ROADMAP M10); volume down stays ATAK's. The key listener is
+ * on ATAK's MapView only while a key needs it. Turning the setting off, voice off and the stop release a press; the
+ * stop also unregisters the listener. ATAK's own volume-key listener, VolumeSwitchManager, which cycles the map layers,
+ * is disabled while volume up is a hold key and voice is on, and enabled again otherwise ([atakVolumeSwitch]).
  *
  * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
@@ -127,6 +132,9 @@ class VoicePlugin(
     private var scheduler: ScheduledExecutorService? = null
     private var watcher: NetworkAvailabilityWatcher? = null
     private var samsungKey: HoldKey? = null
+    private var volumeKey: HoldKey? = null // only while the user's Volume-up PTT is on
+    private var keysListening = false // [keys] is on the MapView
+    private var volumeSwitchOff = false // ATAK's VolumeSwitchManager disabled by us
     private var mapView: MapView? = null // ATAK's: its context, its key events and its window focus
 
     @Volatile private var plant: PlantClient? = null
@@ -198,7 +206,7 @@ class VoicePlugin(
     // The latest key event's time, on main: a press a HoldKey reports began then.
     private var keyEventTime = 0L
 
-    // ATAK's key events, on main: only the Active Key's are consumed.
+    // ATAK's key events, on main: only the hold keys' are consumed.
     private val keys =
         object : View.OnKeyListener {
             override fun onKey(
@@ -208,7 +216,14 @@ class VoicePlugin(
             ): Boolean {
                 var consumed = false
                 if (event != null) keyEventTime = event.eventTime
-                guarded("key") { consumed = event != null && samsungKey?.onKey(keyCode, event.action, event.repeatCount) == true }
+                guarded("key") {
+                    consumed = event != null &&
+                        listOfNotNull(samsungKey, volumeKey).any { it.onKey(keyCode, event.action, event.repeatCount) }
+                }
+                val volume = keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                if (volume && event?.repeatCount == 0) {
+                    Log.i(TAG, "volume key code=$keyCode action=${event.action} consumed=${if (consumed) 1 else 0}")
+                }
                 return consumed
             }
         }
@@ -250,12 +265,14 @@ class VoicePlugin(
                             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
                             ?.apply { setReferenceCounted(false) }
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
-                    if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
-                        samsungKey = HoldKey(SamsungKey.KEY_CODE) { ptt(IVoicePlant.INPUT_KEY, it) }
-                        map.addOnKeyListener(keys)
-                    }
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
                     prefs = VoicePrefs(atak.getSharedPreferences(VoicePrefs.FILE, Context.MODE_PRIVATE))
+                    if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
+                        samsungKey = HoldKey(SamsungKey.KEY_CODE) { ptt(IVoicePlant.INPUT_KEY, it) }
+                    }
+                    if (prefs?.volumeKeyPtt == true) volumeKey = volumeUpKey()
+                    listenKeys()
+                    atakVolumeSwitch()
                     ClearContentRegistry.getInstance().registerListener(clearContent)
                     atakPrefs = AtakPreferences.getInstance(atak).also { it.registerListener(profileChanged) }
                     readProfile()
@@ -300,8 +317,12 @@ class VoicePlugin(
         guarded("stop network") { watcher?.stop() }
         guarded("stop arm") { mapView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focus) }
         guarded("stop key") {
-            if (samsungKey != null) mapView?.removeOnKeyListener(keys)
+            if (keysListening) mapView?.removeOnKeyListener(keys)
+            keysListening = false
             samsungKey?.release() // while the service is still bound
+            volumeKey?.release()
+            volumeKey = null
+            atakVolumeSwitch() // ATAK's again
         }
         guarded("stop ptt") { paneView?.release() }
         guarded("stop pane") { pane?.let { ui?.closePane(it) } }
@@ -318,6 +339,7 @@ class VoicePlugin(
         watcher = null
         wakeLock = null
         samsungKey = null
+        volumeKey = null
         mapView = null
         pane = null
         paneView = null
@@ -554,6 +576,7 @@ class VoicePlugin(
     private fun voiceSwitch(on: Boolean) {
         prefs?.voiceOff = !on
         val p = plant ?: return
+        guarded("volume switch") { atakVolumeSwitch() }
         if (on) {
             voiceStatus = ""
             p.bind()
@@ -561,6 +584,7 @@ class VoicePlugin(
         } else {
             paneView?.release()
             samsungKey?.release()
+            volumeKey?.release()
             attached = false
             dropClient()
             letGo(p)
@@ -600,6 +624,45 @@ class VoicePlugin(
         plant?.setVox(voxWanted())
         if (on && !granted(Manifest.permission.BLUETOOTH_CONNECT)) askPermission()
         render()
+    }
+
+    private fun volumeUpKey() = HoldKey(KeyEvent.KEYCODE_VOLUME_UP) { ptt(IVoicePlant.INPUT_KEY, it) }
+
+    // "Volume-up PTT": stored, then volume up becomes a hold key, or stops being one, releasing a press in progress
+    // (the late up then reaches ATAK, which acts on the down only).
+    private fun setVolumeKeyPtt(on: Boolean) {
+        prefs?.volumeKeyPtt = on
+        if (on) {
+            if (volumeKey == null) volumeKey = volumeUpKey()
+        } else {
+            volumeKey?.release()
+            volumeKey = null
+        }
+        listenKeys()
+        atakVolumeSwitch()
+        render()
+    }
+
+    // Main: ATAK's own volume-key listener, VolumeSwitchManager (SDK javadoc: "can be overridden by plugins"), cycles
+    // the map layers on the volume keys, and disabled it ignores them. It is disabled while volume up is a hold key and
+    // voice is on, so the keys reach [keys], and ATAK's again otherwise. Only a change of ours is applied.
+    private fun atakVolumeSwitch() {
+        val map = mapView ?: return
+        val off = volumeKey != null && prefs?.voiceOff != true
+        if (off == volumeSwitchOff) return
+        VolumeSwitchManager.getInstance(map).setEnabled(!off)
+        volumeSwitchOff = off
+        Log.i(TAG, "volume switch enabled=${if (off) 0 else 1}")
+    }
+
+    // Main: [keys] is on ATAK's MapView while a hold key exists, and off otherwise, so ATAK sees no listener of ours
+    // on a device without the Active Key while volume-up PTT is off.
+    private fun listenKeys() {
+        val map = mapView ?: return
+        val wanted = samsungKey != null || volumeKey != null
+        if (wanted == keysListening) return
+        if (wanted) map.addOnKeyListener(keys) else map.removeOnKeyListener(keys)
+        keysListening = wanted
     }
 
     // VOX's sensitivity: stored, then sent; every attach and every focus sends the stored one again.
@@ -732,6 +795,7 @@ class VoicePlugin(
             prefs?.powerSaving == true,
             VoxUi(voxWanted(), voxState),
             voxSensitivity(),
+            prefs?.volumeKeyPtt == true,
         )
     }
 
@@ -783,6 +847,7 @@ class VoicePlugin(
                         powerSaving = ::setPowerSaving,
                         vox = ::setVox,
                         voxSensitivity = ::setVoxSensitivity,
+                        volumeKeyPtt = ::setVolumeKeyPtt,
                     )
                 paneView = view
                 render()

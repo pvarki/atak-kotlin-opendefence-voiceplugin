@@ -5,9 +5,11 @@ package fi.opendefence.atak.voice.devices
 import android.view.KeyEvent
 
 /**
- * A hardware key held to talk while ATAK is in the foreground (plan §3.1, N1), such as the Samsung Active Key
- * ([SamsungKey]). Root A feeds it the key events of ATAK's own window (MapView.addOnKeyListener) and sends what it
- * reports to the service as INPUT_KEY down and up.
+ * A hardware key held to talk while ATAK is in the foreground (plan §3.1, N1): the Samsung Active Key
+ * ([SamsungKey]), or volume up while the user's "Volume-up PTT" is on (VOICE-ROADMAP M10). Root A feeds it the key
+ * events of ATAK's own window only (MapView.addOnKeyListener) and sends what it reports to the service as INPUT_KEY
+ * down and up. It adds no permission, receiver or binder method: INPUT_KEY is the existing key input, and no key
+ * reaches it while another app is in front.
  *
  * Only a down of [keyCode] at repeat count 0 is a press: a held key's auto-repeat, or a second down without an up
  * between, is no new press. An up without a press (the key went down while ATAK was in the background) reports
@@ -46,7 +48,7 @@ internal class HoldKey(
         return true
     }
 
-    /** The listener goes (the plugin stops): a press in progress is released. */
+    /** The listener goes (the plugin stops, or the user turns the key off): a press in progress is released. */
     fun release() {
         if (!held) return
         held = false
