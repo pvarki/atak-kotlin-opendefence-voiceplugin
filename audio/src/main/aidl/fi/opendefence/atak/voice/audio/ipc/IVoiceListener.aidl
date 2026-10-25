@@ -24,7 +24,7 @@ oneway interface IVoiceListener {
     const int VOX_NO_HEADSET = 1;
     const int VOX_ARMED = 2;
     const int VOX_OPEN = 3;
-    const int VOX_PAUSED_HEADSET = 4;
+    const int VOX_PAUSED_HEADSET = 4; // no pause: VOX waits for the headset's call, and tries again
     const int VOX_PAUSED_MIC = 5;
     const int VOX_WAITING_NET = 6;
     const int VOX_NOT_ARMED = 7;

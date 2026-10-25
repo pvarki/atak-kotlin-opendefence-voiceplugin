@@ -202,7 +202,7 @@ class VoxTest {
     }
 
     @Test
-    fun `earbuds get the call mode, then SCO, then the record, and SCO leaving pauses VOX with its release posted`() {
+    fun `earbuds get the call mode, then SCO, then the record, and SCO leaving makes VOX wait, its release posted`() {
         rig.connectEarbuds()
         rig.vox.setSwitch(true)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, rig.audio.mode, "the mode ahead of the link")
@@ -215,6 +215,7 @@ class VoxTest {
         rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE) // the platform dropped the selection: no re-pin
         assertEquals(listOf("pin", "unpin"), rig.sco.calls)
         assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertNull(rig.mark.read(), "no pause")
         assertEquals("stop", rig.calls.last())
         assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
         assertEquals(1, rig.sco.link.holdersCount(), "the release is posted")
@@ -254,14 +255,15 @@ class VoxTest {
     }
 
     @Test
-    fun `SCO that never comes up for VOX pauses it, and a removed headset is no pause`() {
+    fun `SCO that never comes up for VOX makes it wait and try again, and a removed headset is no wait`() {
         rig.connectEarbuds()
         rig.sco.pinWorks = false
         rig.vox.setSwitch(true) // the selection fails at once
         assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertNull(rig.mark.read(), "no pause")
         assertEquals(AudioManager.MODE_NORMAL, rig.audio.mode)
         rig.sco.pinWorks = true
-        rig.vox.pressed()
+        rig.scheduler.advance(3_000) // the first try again, with no press
         rig.sco.comeUp()
         rig.routed(EARBUDS_IN)
         assertEquals(ARMED, rig.reports.last())
@@ -273,6 +275,181 @@ class VoxTest {
         assertNull(rig.mark.read())
         rig.scheduler.runUntilIdle()
         assertEquals(0, rig.sco.link.holdersCount())
+    }
+
+    /** Earbuds whose SCO cannot be selected, and VOX on: it waits for their call, its link's release done. */
+    private fun waiting() {
+        rig.connectEarbuds()
+        rig.sco.pinWorks = false
+        rig.vox.setSwitch(true)
+        rig.scheduler.runUntilIdle()
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+    }
+
+    /** The time to VOX's next selection of SCO, rounded up to whole seconds, within a minute; null for none. */
+    private fun nextTry(): Long? {
+        val pins = rig.sco.pins
+        for (s in 1..60L) {
+            rig.scheduler.advance(1_000)
+            if (rig.sco.pins > pins) return s * 1_000
+        }
+        return null
+    }
+
+    @Test
+    fun `VOX waiting for the call tries again after 3 s, doubled after each try that fails, up to 30 s`() {
+        waiting()
+        assertEquals(listOf<Long?>(3_000, 6_000, 12_000, 24_000, 30_000, 30_000), List(6) { nextTry() })
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertNull(rig.mark.read(), "never a pause")
+    }
+
+    @Test
+    fun `a try that brings SCO up arms VOX, and once it stayed up 30 s the next wait starts at 3 s again`() {
+        waiting()
+        repeat(2) { nextTry() }
+        rig.sco.pinWorks = true
+        assertEquals(12_000, nextTry())
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        assertEquals(ARMED, rig.reports.last())
+        rig.scheduler.advance(30_000)
+        rig.sco.routed = false
+        rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE) // the platform dropped the selection: no re-pin
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        rig.sco.pinWorks = false
+        assertEquals(3_000, nextTry())
+    }
+
+    @Test
+    fun `a link the platform takes again soon after each up keeps doubling the wait up to 30 s`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        val gaps = mutableListOf<Long?>()
+        repeat(7) {
+            rig.sco.comeUp()
+            rig.routed(EARBUDS_IN)
+            assertEquals(ARMED, rig.reports.last())
+            rig.scheduler.advance(300)
+            rig.sco.routed = false
+            rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE) // taken again 300 ms after the up
+            gaps += nextTry()
+        }
+        assertEquals(listOf<Long?>(3_000, 6_000, 12_000, 24_000, 30_000, 30_000, 30_000), gaps)
+    }
+
+    @Test
+    fun `a wait that ended starts again at 3 s`() {
+        waiting()
+        repeat(3) { nextTry() } // 3, 6 and 12 s: the next would be 24 s
+        rig.vox.setSwitch(false)
+        rig.vox.setSwitch(true)
+        rig.scheduler.runUntilIdle()
+        assertEquals(3_000, nextTry())
+    }
+
+    @Test
+    fun `VOX joining a link another holder keeps up starts the next wait at 3 s once it stayed up 30 s`() {
+        waiting()
+        repeat(3) { nextTry() } // the next would be 24 s
+        rig.sco.pinWorks = true
+        rig.transmitting = true
+        rig.sco.link.acquire(Any()) // a press's burst: VOX's try at once defers to transmit
+        rig.scheduler.runUntilIdle()
+        rig.sco.comeUp()
+        rig.transmitting = false
+        rig.vox.evaluate() // PTT_IDLE's: VOX joins the link the burst's cool-down holds
+        rig.routed(EARBUDS_IN)
+        assertEquals(ARMED, rig.reports.last())
+        rig.scheduler.advance(30_000)
+        rig.sco.pinWorks = false
+        rig.sco.routed = false
+        rig.sco.link.handleSystemSuspend() // the platform takes the link
+        rig.scheduler.runUntilIdle()
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertEquals(3_000, nextTry())
+    }
+
+    @Test
+    fun `a Bluetooth record rerouted ahead of SCO's drop makes VOX wait, and it arms once SCO is free`() {
+        rig.connectEarbuds()
+        rig.vox.setSwitch(true)
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        rig.routed(MIC) // the platform's drop reroutes the record before ScoLink hears of it
+        assertEquals(PAUSED_HEADSET, rig.reports.last(), "no rejection")
+        assertEquals("stop", rig.calls.last())
+        rig.sco.routed = false
+        rig.sco.link.onCommunicationDevice(TYPE_BUILTIN_EARPIECE)
+        rig.scheduler.runUntilIdle() // VOX's release, then its try at once
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        assertEquals(ARMED, rig.reports.last())
+    }
+
+    @Test
+    fun `a change of the link's state that VOX did not make gets a try at once`() {
+        waiting()
+        rig.sco.pinWorks = true
+        rig.sco.link.acquire(Any()) // a press's burst
+        rig.scheduler.runUntilIdle()
+        assertEquals(2, rig.sco.link.holdersCount(), "VOX holds the link again")
+        rig.sco.comeUp()
+        rig.routed(EARBUDS_IN)
+        assertEquals(ARMED, rig.reports.last())
+        assertTrue(rig.scheduler.now < 3_000, "before the timer")
+    }
+
+    @Test
+    fun `a device change gets a try at once, which replaces the timer and doubles the wait`() {
+        waiting() // the timer at 3 s, the next wait 6 s
+        rig.scheduler.advance(1_000)
+        val pins = rig.sco.pins
+        rig.connectEarbuds()
+        assertEquals(pins + 1, rig.sco.pins)
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        rig.scheduler.runUntilIdle()
+        assertEquals(1, rig.scheduler.queued, "one timer, not the old one too")
+        assertEquals(6_000, nextTry())
+    }
+
+    @Test
+    fun `a failed try at once at another holder's change of the link replaces the timer too`() {
+        waiting()
+        rig.scheduler.advance(1_000)
+        rig.sco.link.acquire(Any()) // another holder, whose selection fails at once
+        rig.scheduler.runUntilIdle() // VOX's try at once, which fails too
+        assertEquals(1, rig.scheduler.queued, "one timer, not the old one too")
+        assertEquals(6_000, nextTry())
+    }
+
+    @Test
+    fun `the headset going ends the wait, and no try follows`() {
+        waiting()
+        rig.unplug()
+        assertEquals(NO_HEADSET, rig.reports.last())
+        assertNull(nextTry())
+    }
+
+    @Test
+    fun `the switch going off, a disarm and the service's end stop the tries`() {
+        waiting()
+        assertEquals(1, rig.scheduler.queued, "the wait's timer")
+        rig.vox.setSwitch(false)
+        assertEquals(0, rig.scheduler.queued)
+        rig.vox.setSwitch(true) // tries at once, and waits again
+        rig.scheduler.runUntilIdle()
+        rig.armed = false
+        rig.vox.evaluate()
+        assertEquals(NOT_ARMED, rig.reports.last())
+        assertEquals(0, rig.scheduler.queued)
+        rig.armed = true
+        rig.vox.evaluate()
+        rig.scheduler.runUntilIdle()
+        assertEquals(PAUSED_HEADSET, rig.reports.last())
+        rig.vox.shutdown()
+        assertNull(nextTry())
+        assertEquals(0, rig.scheduler.queued)
     }
 
     @Test
@@ -292,7 +469,7 @@ class VoxTest {
     }
 
     @Test
-    fun `a press during a burst on SCO defers VOX's hold, and the platform taking SCO then pauses VOX`() {
+    fun `a press during a burst on SCO defers VOX's hold, and the platform taking SCO then makes VOX wait`() {
         rig.connectEarbuds()
         rig.vox.setSwitch(true)
         rig.sco.comeUp()
@@ -310,11 +487,12 @@ class VoxTest {
         rig.transmitting = false
         rig.vox.evaluate()
         assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertNull(rig.mark.read(), "no pause")
         assertEquals(listOf("pin", "unpin", "pin", "unpin"), rig.sco.calls, "no pin after the platform took the link")
     }
 
     @Test
-    fun `a locked swap to another headset under VOX's SCO hold pauses VOX, and the locked connect is still audited`() {
+    fun `a locked swap to another headset under VOX's SCO hold makes VOX wait, and the locked connect is audited`() {
         rig.connectEarbuds()
         rig.vox.setSwitch(true)
         rig.sco.comeUp()
@@ -325,7 +503,7 @@ class VoxTest {
         rig.sco.link.onScoDeviceRemoved() // ScoLink hears of it ahead of the router
         assertEquals(PAUSED_HEADSET, rig.reports.last())
         rig.vox.devicesChanged()
-        assertEquals(1, rig.lockedConnects, "the pause does not hide the locked connect")
+        assertEquals(1, rig.lockedConnects, "the wait does not hide the locked connect")
     }
 
     @Test
@@ -342,7 +520,7 @@ class VoxTest {
     }
 
     @Test
-    fun `a cold press that lifts a pause waits for transmit, and a call taking SCO meanwhile pauses VOX`() {
+    fun `a cold press that lifts a pause waits for transmit, and a call taking SCO meanwhile makes VOX wait`() {
         rig.connectEarbuds()
         rig.vox.setSwitch(true)
         rig.sco.comeUp()
@@ -361,6 +539,7 @@ class VoxTest {
         rig.transmitting = false
         rig.vox.evaluate() // PTT_IDLE's
         assertEquals(PAUSED_HEADSET, rig.reports.last())
+        assertNull(rig.mark.read(), "no pause")
         assertEquals(listOf("pin", "unpin", "pin", "unpin"), rig.sco.calls, "no pin after the platform took the link")
     }
 
@@ -476,8 +655,8 @@ class VoxTest {
         assertEquals(
             mapOf(
                 VoxNotice.ON to setOf(ARMED, OPEN),
-                VoxNotice.PAUSED to setOf(PAUSED_HEADSET, PAUSED_MIC, PAUSED_USER),
-                VoxNotice.NONE to setOf(OFF, NO_HEADSET, NOT_ARMED, WAITING_NET),
+                VoxNotice.PAUSED to setOf(PAUSED_MIC, PAUSED_USER),
+                VoxNotice.NONE to setOf(OFF, PAUSED_HEADSET, NO_HEADSET, NOT_ARMED, WAITING_NET),
             ),
             VoxState.entries.groupBy { it.notice }.mapValues { it.value.toSet() },
         )

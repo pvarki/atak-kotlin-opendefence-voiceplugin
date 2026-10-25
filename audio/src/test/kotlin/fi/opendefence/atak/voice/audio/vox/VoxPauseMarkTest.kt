@@ -57,8 +57,8 @@ class VoxPauseMarkTest {
     }
 
     @Test
-    fun `an older build's CAP and DUTY, and its lifts, read as no pause`() {
-        for (name in listOf("CAP", "DUTY")) {
+    fun `an older build's HEADSET, CAP and DUTY, and its lifts, read as no pause`() {
+        for (name in listOf("HEADSET", "CAP", "DUTY")) {
             file.writeText(name)
             assertNull(VoxPauseMark(file).read(), name)
         }

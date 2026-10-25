@@ -14,16 +14,17 @@ import java.nio.file.StandardOpenOption
  * Why VOX is paused. Only a press, or switching VOX off and on, lifts a pause (VOICE-ROADMAP §1.3). [VoxPauseMark]
  * stores the name, so none is renamed.
  */
-internal enum class VoxPause { HEADSET, MIC, USER }
+internal enum class VoxPause { MIC, USER }
 
 /**
  * VOX's pause, kept in [file] so that it outlives a re-attach, the service and the process: a pause writes its reason
  * there, and a lift deletes it. No file is no pause, as after a fresh install. A reason lost or unknown is
- * [VoxPause.USER], still a pause, but an older build's CAP or DUTY, pauses this build no longer has, reads as none. An
- * older build's lift kept a token next to [file] and left the reason behind: the first read clears both. A pause is
- * made durable by [sync], which its owner calls once the record is closed; one that cannot be written, as on a full
- * /data, is logged, and may last only until the service ends. A lift that cannot delete the file, or that a power cut
- * loses, leaves the next start paused. Called on the audio thread, but for the read when the service is built.
+ * [VoxPause.USER], still a pause, but an older build's HEADSET, CAP or DUTY, pauses this build no longer has, reads as
+ * none. An older build's lift kept a token next to [file] and left the reason behind: the first read clears both. A
+ * pause is made durable by [sync], which its owner calls once the record is closed; one that cannot be written, as on
+ * a full /data, is logged, and may last only until the service ends. A lift that cannot delete the file, or that a
+ * power cut loses, leaves the next start paused. Called on the audio thread, but for the read when the service is
+ * built.
  */
 internal class VoxPauseMark(
     private val file: File,
@@ -42,7 +43,7 @@ internal class VoxPauseMark(
                 ""
             }
         return when (name) {
-            "CAP", "DUTY" -> null
+            "HEADSET", "CAP", "DUTY" -> null
             else -> VoxPause.entries.firstOrNull { it.name == name } ?: VoxPause.USER
         }
     }
