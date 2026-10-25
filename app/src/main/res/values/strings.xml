@@ -106,7 +106,7 @@
     <string name="vox_no_headset">Voice activation waits for a supported headset</string>
     <string name="vox_armed">Voice activation on</string>
     <string name="vox_open">Voice activation sending</string>
-    <string name="vox_paused_headset">Voice activation paused: the headset dropped its call</string>
+    <string name="vox_paused_headset">Voice activation waits for the headset\'s call</string>
     <string name="vox_paused_mic">Voice activation paused: the microphone was taken</string>
     <string name="vox_paused_user">Voice activation paused</string>
     <string name="vox_waiting_net">Voice activation waits for the net</string>

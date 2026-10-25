@@ -144,7 +144,7 @@ internal enum class VoxLine {
     NO_HEADSET,
     ARMED,
     OPEN,
-    PAUSED_HEADSET,
+    PAUSED_HEADSET, // no pause: VOX waits for the headset's call
     PAUSED_MIC,
     PAUSED_USER,
     WAITING_NET,
