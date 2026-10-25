@@ -9,10 +9,10 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 
 /**
  * The plugin's only stored values (plan §11.7): the net the user joined, by full path, the selected PTT device's
- * address, whether the PTT tones play, whether voice is off, whether power saving is on, whether VOX is on, and VOX's
- * sensitivity. ATAK's clear content removes the net and the device ([clear]); the settings are no data and stay. The
- * listen toggles live in memory only. Thread safe: SharedPreferences is. The KTX `edit` is inline, so nothing of
- * androidx runs from the APK.
+ * address, whether the PTT tones play, whether voice is off, whether power saving is on, whether VOX is on, VOX's
+ * sensitivity, and whether volume up is a PTT key. ATAK's clear content removes the net and the device ([clear]);
+ * the settings are no data and stay. The listen toggles live in memory only. Thread safe: SharedPreferences is. The
+ * KTX `edit` is inline, so nothing of androidx runs from the APK.
  */
 internal class VoicePrefs(
     private val sp: SharedPreferences,
@@ -50,6 +50,11 @@ internal class VoicePrefs(
         get() = sp.getInt(VOX_SENSITIVITY, VOX_SENSITIVITY_DEFAULT).takeIf { it in 0..VOX_SENSITIVITY_MAX } ?: VOX_SENSITIVITY_DEFAULT
         set(value) = sp.edit { putInt(VOX_SENSITIVITY, value) }
 
+    /** Off unless the user turned it on in Settings: volume up then talks while ATAK is in front (VOICE-ROADMAP M10). */
+    var volumeKeyPtt: Boolean
+        get() = sp.getBoolean(VOLUME_KEY_PTT, false)
+        set(value) = sp.edit { putBoolean(VOLUME_KEY_PTT, value) }
+
     /** Whether the service's VOX [state] goes against the stored wish: another caller turned VOX on, or an off was lost. */
     fun voxStray(state: Int): Boolean = state != IVoiceListener.VOX_OFF && !vox
 
@@ -70,5 +75,6 @@ internal class VoicePrefs(
         private const val POWER_SAVING = "power_saving"
         private const val VOX = "vox"
         private const val VOX_SENSITIVITY = "vox_sensitivity"
+        private const val VOLUME_KEY_PTT = "volume_key_ptt"
     }
 }

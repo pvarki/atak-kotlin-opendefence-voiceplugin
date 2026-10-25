@@ -49,6 +49,15 @@ class VoicePrefsTest {
     }
 
     @Test
+    fun `volume-up PTT is off until turned on`() {
+        assertFalse(prefs.volumeKeyPtt)
+        prefs.volumeKeyPtt = true
+        assertTrue(VoicePrefs(sp).volumeKeyPtt)
+        prefs.volumeKeyPtt = false
+        assertFalse(VoicePrefs(sp).volumeKeyPtt)
+    }
+
+    @Test
     fun `VOX's sensitivity is the default until moved, and a stored one out of range reads as the default`() {
         assertEquals(VOX_SENSITIVITY_DEFAULT, prefs.voxSensitivity)
         for (position in listOf(0, VOX_SENSITIVITY_MAX, VOX_SENSITIVITY_DEFAULT)) {
@@ -79,12 +88,19 @@ class VoicePrefsTest {
         prefs.tones = true
         prefs.vox = true
         prefs.voxSensitivity = 70
+        prefs.volumeKeyPtt = true
         prefs.clear()
         assertNull(prefs.netPath)
         assertNull(prefs.pttAddress)
         assertTrue(prefs.tones, "a setting, not data")
         assertEquals(
-            mapOf<String, Any?>("someone_else" to "kept", "ptt_tones" to true, "vox" to true, "vox_sensitivity" to 70),
+            mapOf<String, Any?>(
+                "someone_else" to "kept",
+                "ptt_tones" to true,
+                "vox" to true,
+                "vox_sensitivity" to 70,
+                "volume_key_ptt" to true,
+            ),
             sp.values,
         )
         assertEquals(1, sp.commits)
