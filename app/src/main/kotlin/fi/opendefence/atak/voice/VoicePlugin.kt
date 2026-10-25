@@ -29,6 +29,7 @@ import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.VoiceClient
 import fi.opendefence.atak.voice.core.VoiceState
+import fi.opendefence.atak.voice.devices.HoldKey
 import fi.opendefence.atak.voice.devices.SamsungKey
 import gov.tak.api.commons.graphics.Bitmap
 import gov.tak.api.plugin.IPlugin
@@ -85,8 +86,8 @@ internal fun timePress(
  * gains focus again; an armed service stays armed until the attach ends. [PlantClient] says why only ATAK in front
  * can arm, and when it binds anew instead.
  *
- * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key, [SamsungKey] reads ATAK's key
- * events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
+ * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key ([SamsungKey]), a [HoldKey] reads
+ * ATAK's key events while ATAK is in the foreground and presses INPUT_KEY; the stop unregisters it and releases a press.
  *
  * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
@@ -125,7 +126,7 @@ class VoicePlugin(
     // Built in onStart, torn down in onStop.
     private var scheduler: ScheduledExecutorService? = null
     private var watcher: NetworkAvailabilityWatcher? = null
-    private var samsungKey: SamsungKey? = null
+    private var samsungKey: HoldKey? = null
     private var mapView: MapView? = null // ATAK's: its context, its key events and its window focus
 
     @Volatile private var plant: PlantClient? = null
@@ -194,7 +195,7 @@ class VoicePlugin(
             ) = guarded("profile") { if (AtakProfile.concerns(key)) readProfile() }
         }
 
-    // The Active Key's latest event time, on main: a press SamsungKey reports began then.
+    // The latest key event's time, on main: a press a HoldKey reports began then.
     private var keyEventTime = 0L
 
     // ATAK's key events, on main: only the Active Key's are consumed.
@@ -206,7 +207,7 @@ class VoicePlugin(
                 event: KeyEvent?,
             ): Boolean {
                 var consumed = false
-                if (event != null && keyCode == SamsungKey.KEY_CODE) keyEventTime = event.eventTime
+                if (event != null) keyEventTime = event.eventTime
                 guarded("key") { consumed = event != null && samsungKey?.onKey(keyCode, event.action, event.repeatCount) == true }
                 return consumed
             }
@@ -250,7 +251,7 @@ class VoicePlugin(
                             ?.apply { setReferenceCounted(false) }
                     watcher = NetworkAvailabilityWatcher(atak) { client?.connect() }.also { it.start() }
                     if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
-                        samsungKey = SamsungKey { ptt(IVoicePlant.INPUT_KEY, it) }
+                        samsungKey = HoldKey(SamsungKey.KEY_CODE) { ptt(IVoicePlant.INPUT_KEY, it) }
                         map.addOnKeyListener(keys)
                     }
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
@@ -629,8 +630,8 @@ class VoicePlugin(
         if (prefs?.voxStray(voxState) == true) plant?.correctVox()
     }
 
-    // The on-screen PTT and the Samsung key (plan §11.5 c): never queued, so a press while the service is away is
-    // lost. A key's press is timed here, where SamsungKey decided it; the screen's in VoicePane's touch listener.
+    // The on-screen PTT and the hold keys (plan §11.5 c): never queued, so a press while the service is away is
+    // lost. A key's press is timed here, where its HoldKey decided it; the screen's in VoicePane's touch listener.
     private fun ptt(
         input: String,
         down: Boolean,
