@@ -76,6 +76,16 @@ class AuditTest {
     }
 
     @Test
+    fun `a named log writes its own event, per UID, as the callers' one does`() {
+        val log = RejectionLog({ now }, null, ::audit, "volume_key_foreign")
+        log.rejected(SQUATTER_UID)
+        log.rejected(SQUATTER_UID)
+        now += REJECT_LOG_EVERY_MS
+        log.rejected(SQUATTER_UID)
+        assertEquals(listOf("AUDIT volume_key_foreign uid=$SQUATTER_UID", "AUDIT volume_key_foreign uid=$SQUATTER_UID count=2"), audits())
+    }
+
+    @Test
     fun `VOX's switch logs each value as a stream of its own, so an off and an on show at once`() {
         now = 0
         val log = VoxSwitchLog({ now }, null, ::audit)

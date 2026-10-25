@@ -61,17 +61,18 @@ internal class AuditLimiter(
 }
 
 /**
- * AUDIT `caller_rejected uid=<n>` (plan §11.6): one [AuditLimiter] per UID, in a table of at most [REJECT_UIDS_MAX]
- * UIDs that forgets the oldest first. A caller that changes UID (each isolated process of an app gets a new one)
- * would earn a first line per UID, so at most [REJECT_FIRSTS_MAX] first lines are written per
- * [REJECT_LOG_EVERY_MS]; refusals of further new UIDs go to `caller_rejected uids_over_limit`, itself rate-limited.
- * Shared by every CallerGate of the process. With [primedAt] (see [AuditLimiter]) the window of first lines is spent
- * already. Lines go to [write].
+ * AUDIT `<event> uid=<n>`, by default `caller_rejected uid=<n>` (plan §11.6): one [AuditLimiter] per UID, in a table
+ * of at most [REJECT_UIDS_MAX] UIDs that forgets the oldest first. A caller that changes UID (each isolated process of
+ * an app gets a new one) would earn a first line per UID, so at most [REJECT_FIRSTS_MAX] first lines are written per
+ * [REJECT_LOG_EVERY_MS]; refusals of further new UIDs go to `<event> uids_over_limit`, itself rate-limited. The
+ * callers' one is shared by every CallerGate of the process. With [primedAt] (see [AuditLimiter]) the window of first
+ * lines is spent already. Lines go to [write].
  */
 internal class RejectionLog(
     private val now: () -> Long,
     primedAt: Long?,
     private val write: (String, Int) -> Unit,
+    private val event: String = "caller_rejected",
 ) {
     /** A log with no line behind it, writing through [audit]. */
     constructor(now: () -> Long) : this(now, null, ::audit)
@@ -88,9 +89,9 @@ internal class RejectionLog(
     fun rejected(uid: Int) {
         val count = uids.getOrPut(uid) { AuditLimiter(now) }.hit() ?: return
         if (count > 0 || firstAllowed()) {
-            write("caller_rejected uid=$uid", count)
+            write("$event uid=$uid", count)
         } else {
-            overLimit.hit()?.let { write("caller_rejected uids_over_limit", it) }
+            overLimit.hit()?.let { write("$event uids_over_limit", it) }
         }
     }
 
