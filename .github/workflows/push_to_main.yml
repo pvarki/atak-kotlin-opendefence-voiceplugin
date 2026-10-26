@@ -29,3 +29,14 @@ jobs:
           # This job holds a write token: run the image by digest, not by its mutable tag.
           image: ghcr.io/pvarki/releasenote-tool@sha256:75d2d7a674b90c062228b36b3eaac007f162f696e9b123c7e958fc2b9575862d # 1.0.1
           attach-to-release: "true"
+      # The TPP submission zip, from the tag just made on reviewed main. TPP names the APK after its root folder.
+      - if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          ROOT: OpenDefenceVoice
+        run: |
+          git archive --format=zip --prefix="$ROOT/" --add-virtual-file="$ROOT/POINT_OF_CONTACT.txt:contact@opendefence.fi" \
+            -o "$ROOT-$VERSION.zip" "$TAG"
+          gh release upload "$TAG" "$ROOT-$VERSION.zip"
