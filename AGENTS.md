@@ -157,6 +157,10 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   AGP bump, build `:app:assembleCivRelease` from an empty Gradle home with an init script that puts
   `gradlePluginPortal()` first in `pluginManagement` and `dependencyResolutionManagement`, compare each failing
   artifact with its Central or Google copy, and add an exact `also-trust` for it.
+  It also strips `<repositories>` and `<pluginRepositories>` from the POMs it serves (Artifactory's "discard active
+  references"), so each POM that declares them, at the top or in an `activeByDefault` profile, gets one exact
+  `<trust group name version file="<name>-<version>.pom" reason="TAK's mirror strips the POM's repositories"/>`; jars
+  stay hash-pinned, and the fence accepts only that shape. Recheck the list after any dependency change.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
 - ODMain's in-ATAK contract (`contract/IN-ATAK.md`, version 1, unreleased) and its bar fixtures (`BarApiTest.kt`,
