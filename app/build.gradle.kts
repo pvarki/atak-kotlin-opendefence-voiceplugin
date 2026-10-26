@@ -148,7 +148,7 @@ if (devKit) {
 apply(plugin = "atak-takdev-plugin")
 // takdev 3.6.0 (the ATAK 5.8 line) runs installRequiredNdk before every build: on CI, for a build file that names an
 // ndkVersion, it starts the Android SDK's sdkmanager, which downloads outside dependency verification. Voice has no
-// native code, and the build never downloads SDK packages (gradle.properties).
+// native code and needs no NDK.
 tasks.matching { it.name == "installRequiredNdk" }.configureEach { enabled = false }
 
 repositories {
