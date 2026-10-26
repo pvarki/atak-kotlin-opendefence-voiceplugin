@@ -5,8 +5,8 @@ nav_order: 8
 
 # Release and support runbook
 
-One release is one TPP zip for one ATAK baseline. The baseline is `atakVersion` in `gradle.properties`, fixed in
-the tag; a second baseline is a second release from its own tag, on its own branch
+One release is one TPP zip per supported ATAK line, all from the same tag on `main`: each is `git archive` of the
+tag with only `atakVersion` in `gradle.properties` set to its line, and each is a TPP submission of its own
 ([MAINTAINING.md](../MAINTAINING.md#atak-lines)).
 
 ## Before the merge
@@ -28,17 +28,19 @@ here can hash them, so `gradle/verification-metadata.xml` trusts exactly those p
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.
-2. CI archives the tag it made, never a working tree, and attaches `OpenDefenceVoice-<version>.zip` to its release,
-   with `OpenDefenceVoice/POINT_OF_CONTACT.txt` (contact@opendefence.fi) at the root. Take only a tag on reviewed
-   `main` (AGENTS.md, Commands), and download its zip:
+2. CI archives the tag it made, never a working tree, and attaches one `OpenDefenceVoice-<version>-atak<line>.zip`
+   per line in `LINES` (`push_to_main.yml`) to its release, with `OpenDefenceVoice/POINT_OF_CONTACT.txt`
+   (contact@opendefence.fi) at the root. Take only a tag on reviewed `main` (AGENTS.md, Commands), and download its
+   zips:
 
    ```sh
-   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>.zip' -D <scratch>
+   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak*.zip' -D <scratch>
    ```
 
-3. Unpack it in `<scratch>`, outside any git work tree (`git -C <scratch> rev-parse` fails), and copy in
-   `local.properties`. TPP builds with no `.git`, so build with a `git` trap first on `PATH` (template plan R6), a
-   script that logs its arguments and exits 127:
+3. Run steps 3 to 5 for each zip. Unpack it in its own `<scratch>`, outside any git work tree
+   (`git -C <scratch> rev-parse` fails), and copy in `local.properties` with its line's SDK as `sdk.path`. TPP
+   builds with no `.git`, so build with a `git` trap first on `PATH` (template plan R6), a script that logs its
+   arguments and exits 127:
 
    ```sh
    mkdir -p <scratch>/bin && printf '#!/bin/sh\necho "git $*" >> <scratch>/git-trap.log\nexit 127\n' > <scratch>/bin/git && chmod +x <scratch>/bin/git
@@ -58,13 +60,13 @@ here can hash them, so `gradle/verification-metadata.xml` trusts exactly those p
 
    ```sh
    mkdir <scratch>/tag <scratch>/submit && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/tag.zip v<version>
-   unzip -q <scratch>/tag.zip -d <scratch>/tag && unzip -q <scratch>/OpenDefenceVoice-<version>.zip -d <scratch>/submit
+   unzip -q <scratch>/tag.zip -d <scratch>/tag && unzip -q <scratch>/OpenDefenceVoice-<version>-atak<line>.zip -d <scratch>/submit
    diff -r <scratch>/tag <scratch>/submit
    ```
 
-   It prints exactly one line, `Only in <scratch>/submit/OpenDefenceVoice: POINT_OF_CONTACT.txt`; any other line
-   stops the release. The named TAK.gov account holder then submits the zip to the Third-Party Pipeline, which builds
-   and signs the release.
+   It prints `Only in <scratch>/submit/OpenDefenceVoice: POINT_OF_CONTACT.txt` and, for a line other than the one
+   `main` names, the `atakVersion` line of `gradle.properties`; any other line stops the release. The named TAK.gov
+   account holder then submits each zip to the Third-Party Pipeline, which builds and signs it.
 
 5. Check the TPP-signed APK, the one that ships, before the E2 PR. The lists live in `app/build.gradle.kts`:
    - `apksigner verify --print-certs <apk>` names TPP's signer. Both release pins hold Play Store ATAK-CIV's

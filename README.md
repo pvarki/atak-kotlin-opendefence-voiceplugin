@@ -20,9 +20,8 @@ nothing visible changes.
 - A JDK 17 to 24: Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works; CI uses Temurin 17.
 - The Android SDK with `platforms;android-36` and `build-tools;35.0.0` (AGP 8.13's default). The build never
   downloads SDK packages.
-- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.18 for 5.6 (`main`) and 5.8.0.7 for
-  5.8 (`atak-5.8`, [MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in
-  this repo.
+- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.18 for 5.6 and 5.8.0.7 for 5.8
+  ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this repo.
 - prek and bump-my-version, per user (`uv tool install prek`, `uv tool install bump-my-version`), and for the
   release checks the SDK's `cmdline-tools;latest` (apkanalyzer).
 - `local.properties` (gitignored), with the SDK's own development key for debug builds:
@@ -119,8 +118,6 @@ to a newer ATAK always upgrades. Both lines carry the same version.
   (turn off squash merging in the repo settings), no force-push, deletion or bypass, and these required checks:
   `general-check / Run Pre-Commit Checks using Prek`, `general-check / Validate .bumpversion.toml` and
   `sdk-free`. Require code-owner review once CODEOWNERS exists.
-- `atak-5.8`: as `main`, but without linear history and with merge commits as the only allowed merge method,
-  because it takes `main` by merging. The repo settings allow merge commits for it.
 - `refs/tags/v*`: block updates and deletions, with no bypass. Creation stays open, so the release job can tag.
 
 ## Cut on purpose, and when to add it

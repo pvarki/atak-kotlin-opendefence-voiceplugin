@@ -1,7 +1,7 @@
 # OpenDefence Voice (ATAK plugin)
 
-Push-to-talk voice for ATAK on the OpenDefence voice server, one APK per ATAK line: 5.6 on `main` and 5.8 on
-`atak-5.8`. The design and its slices are VOICE-PLUGIN-PLAN.md in the planning repo; the build conventions come from
+Push-to-talk voice for ATAK on the OpenDefence voice server, one APK per ATAK line, all from `main`.
+The design and its slices are VOICE-PLUGIN-PLAN.md in the planning repo; the build conventions come from
 OpenDefence's ATAK Kotlin template.
 
 TODO(owner): the pvarki agent standard block arrives with harness 1.0.0 (template plan, D8). Nothing is copied
@@ -36,15 +36,13 @@ from the unreleased harness branch.
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate
   the same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
   against the repository's published one. Review the diff.
-- TPP zip: CI attaches one per line to the `v<version>` release: `OpenDefenceVoice-<version>.zip` from the tag it
-  makes on `main` (`push_to_main.yml`), and `OpenDefenceVoice-<version>-atak5.8.zip` from the `v<version>-atak5.8`
-  tag a maintainer pushes on `atak-5.8` (`push_atak58_tag.yml`). Take each only from a tag on its reviewed branch
-  (the whole release: `docs/RUNBOOK.md` and MAINTAINING.md). TPP builds the line that the tag's `gradle.properties`
-  names:
+- TPP zip: CI attaches one per line in `LINES` to the `v<version>` release, `OpenDefenceVoice-<version>-atak<line>.zip`,
+  from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion` set to the
+  line, which TPP builds. Take them only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and
+  MAINTAINING.md):
 
   ```sh
-  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>.zip' -D <scratch>
-  git fetch origin atak-5.8 --tags && git merge-base --is-ancestor v<version>-atak5.8 origin/atak-5.8 && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak5.8.zip' -D <scratch>
+  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak*.zip' -D <scratch>
   ```
 
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
@@ -99,18 +97,17 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   the user joined: can-talk needs the session there, and a move not ours out of it, or the loss of its channel, ends
   the standing join until the user joins again (P26).
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
-- J5, the release path: the TPP zip from `git archive` of a tag on reviewed `main` or `atak-5.8`; `v*` tags cannot
-  move.
+- J5, the release path: the TPP zips from `git archive` of a tag on reviewed `main`, one per ATAK line; `v*` tags
+  cannot move.
 - J6, the build supply chain: wrapper sha256, strict dependency verification, the sha256 pins of each ATAK line's
   takdev and main.jar, exact versions, the fences, actions pinned by SHA.
 
 ## Gotchas
 
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
-- One build per ATAK line (major.minor), from one source tree. `main` builds 5.6, the line Google Play ships, and
-  `atak-5.8` is `main` with `atakVersion=5.8.0` and nothing else: every change lands on `main`, and `atak-5.8` takes
-  it by merging `main` (MAINTAINING.md). Code compiles and behaves on both lines through the API both main.jars share:
-  no reflection, no version checks, no code on `atak-5.8` alone.
+- One build per ATAK line (major.minor), from one source tree. `main` names 5.6, the line Google Play ships, and CI
+  bakes each line's TPP zip from the same tag (MAINTAINING.md). Code compiles and behaves on every line through the
+  API their main.jars share: no reflection, no version checks.
 - A new line adds an entry to the line table in `app/build.gradle.kts`: its SDK release, the sha256 of that SDK's
   `main.jar` and `atak-gradle-takdev.jar`, and takdev's version. The lines share the catalog's `kotlinStdlib`, the
   ATAK-ships list and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, the first part
