@@ -198,7 +198,8 @@ extra["surfaceServiceTypes"] = setOf("microphone", "connectedDevice")
 // service and the permission activity run. Every other component stays in the default process.
 extra["surfaceProcesses"] = mapOf("com.atakmap.app.component" to ":atakstub")
 
-// The licence texts and NOTICE that the bundled code requires, shipped in the APK as assets/licenses/ (plan §3.4).
+// LICENSE, NOTICE and the licence texts that the bundled code requires, shipped in the APK as assets/licenses/
+// (plan §3.4).
 abstract class LicenceAssets : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -222,12 +223,20 @@ abstract class LicenceAssets : DefaultTask() {
 // The names that check<Variant>ApkContents requires, fixed here and not read from licenceAssets: dropping a text from
 // either list fails the check.
 val requiredLicences =
-    setOf("LICENSE", "NOTICE", "LICENSE-Mumble.txt", "LICENSE-protobuf.txt", "LICENSE-threetenbp.txt")
+    setOf(
+        "LICENSE",
+        "LICENSE-Apache-2.0.txt",
+        "NOTICE",
+        "LICENSE-Mumble.txt",
+        "LICENSE-protobuf.txt",
+        "LICENSE-threetenbp.txt",
+    )
 
 val licenceAssets =
     tasks.register<LicenceAssets>("licenceAssets") {
         licences.from(
             rootProject.file("LICENSE"),
+            rootProject.file("LICENSE-Apache-2.0.txt"),
             rootProject.file("NOTICE"),
             project(":core").file("src/main/proto/LICENSE-Mumble.txt"),
             project(":core").file("LICENSE-protobuf.txt"),
