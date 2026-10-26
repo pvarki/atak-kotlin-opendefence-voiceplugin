@@ -73,7 +73,7 @@ here can hash them, so `gradle/verification-metadata.xml` trusts exactly those p
      signer, `94cf4bac…8961da` (read from 5.6.0.12 on 2026-10-26): `:app`'s `SERVICE_SIGNERS_SHA256` assumes TPP
      signs our APK with it, and `:audio`'s `ATAK_SIGNERS`, with `ATAK_PACKAGES` `com.atakmap.app.civ`, admits Play
      ATAK. A different digest here means that pin is wrong: correct it, or the release binds no service. TAK.gov's
-     own ATAK-CIV download is not pinned yet (plan Q10, N5);
+     ATAK-CIV 5.8.0.8 carries the same signer (read 2026-10-26); check each other TAK.gov release (plan Q10, N5);
    - `aapt2 dump permissions <apk>` requests exactly `surfacePermissions`, so never `INTERNET`;
    - `apkanalyzer manifest print <apk> | grep -B4 'android:exported="true"'` shows exactly `surfaceExported`;
    - `apkanalyzer manifest print <apk> | grep -E 'android:(process|foregroundServiceType)='` shows exactly

@@ -38,7 +38,7 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           VERSION: ${{ steps.tag.outputs.version }}
           ROOT: OpenDefenceVoice
-          LINES: 5.6.0 # a line joins with its SDK pins, a reviewed sweep of its main.jar and signer pins that admit it
+          LINES: 5.6.0 5.8.0 # a line joins with its SDK pins, a reviewed sweep of its main.jar and signer pins that admit it
         run: |
           export GIT_INDEX_FILE="$RUNNER_TEMP/tpp-index" # the checkout's own index stays untouched
           for line in $LINES; do
