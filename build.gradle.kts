@@ -37,9 +37,20 @@ val committed =
     allprojects
         .map { it.projectDir.resolve("gradle.properties") }
         .filter { it.isFile }
-        .flatMap { file -> Properties().apply { file.reader().use(::load) }.stringPropertyNames() }
-check(committed.none { it.startsWith("takrepo.") || it == "sdk.path" || it.startsWith("sdk.path.") || it == "takdev.plugin" }) {
-    "takrepo.*, sdk.path, sdk.path.<line> and takdev.plugin must not be in a committed gradle.properties"
+        .flatMap { file ->
+            Properties()
+                .apply { file.reader().use(::load) }
+                .let { p -> p.stringPropertyNames().map { it to p.getProperty(it) } }
+        }
+// Gradle also turns systemProp.org.gradle.project.<key> and -Dorg.gradle.project.<key> (in org.gradle.jvmargs) into
+// project properties.
+check(
+    committed.none { (key, value) ->
+        key.startsWith("takrepo.") || key == "sdk.path" || key.startsWith("sdk.path.") || key == "takdev.plugin" ||
+            "org.gradle.project." in key || "org.gradle.project." in value
+    },
+) {
+    "takrepo.*, sdk.path, sdk.path.<line>, takdev.plugin and org.gradle.project.* must not be in a committed gradle.properties"
 }
 extra["prop"] = prop
 extra["localProperties"] = localProperties
