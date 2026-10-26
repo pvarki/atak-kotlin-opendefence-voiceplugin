@@ -23,8 +23,9 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 ## Build the TPP zip
 
 TPP builds in devkit mode (AGENTS.md, TPP gotcha): takdev and the ATAK SDK come from artifacts.tak.gov. Nobody
-here can hash them, so `gradle/verification-metadata.xml` trusts exactly those pinned artifacts (owner decision
-2026-10-26; the plugin template's README, "TPP and dependency verification"). TPP needs no other access.
+here can hash them, so `gradle/verification-metadata.xml` trusts takdev at its pinned version and the SDK at the line's
+patch releases, as takdev takes the newest patch there (owner decisions 2026-10-26; the plugin template's README, "TPP
+and dependency verification"). TPP needs no other access.
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.

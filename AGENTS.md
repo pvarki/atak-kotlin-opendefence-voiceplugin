@@ -149,9 +149,11 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password`; its log does not show how it sets them):
   takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`, `:mapping`
-  and `:apk`) come from artifacts.tak.gov, pinned to the line table's SDK release and from that repo only. Nobody here
-  can hash them, so `verification-metadata.xml` trusts exactly those pins (owner decision 2026-10-26); the fence accepts
-  no other trust. A new line or SDK release adds its own exact pins. The build in RUNBOOK step 3 runs in local mode.
+  and `:apk`) come from artifacts.tak.gov, and from that repo only: takdev at the line table's version, the SDK at the
+  newest patch release of `atakVersion` there, as in the SDK's samples (that repo has not had the local SDK's exact
+  release). Nobody here can hash them, so `verification-metadata.xml` trusts takdev's version and the line's SDK patch
+  releases (owner decisions 2026-10-26); the fence accepts no other trust. A new line adds its own trust lines. The
+  build in RUNBOOK step 3 runs in local mode.
 - TPP's init script routes every repository through TAK's mirror first, which serves the Gradle Plugin Portal's
   copies: `also-trust` holds their exact sha256 where the bytes differ from Central's or Google's. After a Kotlin or
   AGP bump, build `:app:assembleCivRelease` from an empty Gradle home with an init script that puts

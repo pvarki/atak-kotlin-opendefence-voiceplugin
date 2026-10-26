@@ -39,7 +39,6 @@ buildscript {
                 ),
         )[line] ?: error("atakVersion $atakVersion: ATAK $line has no entry in the line table in app/build.gradle.kts")
     check(sdkVersion.startsWith("$atakVersion.")) { "atakVersion $atakVersion is not that of ATAK $line's SDK, $sdkVersion" }
-    project.extensions.extraProperties["atakSdkVersion"] = sdkVersion
     val takrepo = prop("takrepo.url") // devkit mode: set only where the TAK repo is reachable
     repositories {
         if (takrepo != null) {
@@ -58,7 +57,7 @@ buildscript {
     }
     dependencies {
         if (takrepo != null) {
-            project.logger.lifecycle("ATAK SDK $sdkVersion: devkit mode, from ${java.net.URI(takrepo).host}")
+            project.logger.lifecycle("ATAK SDK $atakVersion.x: devkit mode, from ${java.net.URI(takrepo).host}")
             classpath("com.atakmap.gradle:atak-gradle-takdev:$takdevVersion") // exact pin, never a dynamic version
         } else {
             fun sha256(file: File): String? {
@@ -128,8 +127,8 @@ extra["isDevKitEnabled"] =
 extra["takrepoUrl"] = prop("takrepo.url").orEmpty()
 extra["takrepoUser"] = prop("takrepo.user").orEmpty()
 extra["takrepoPassword"] = prop("takrepo.password").orEmpty()
-// Devkit mode (TPP): the line's SDK release, which takdev would otherwise resolve to the newest for atakVersion.
-extra["takrepo.devkit.version"] = extra["atakSdkVersion"]
+// Devkit mode: no takrepo.devkit.version, as in the SDK's samples. takdev takes the newest patch release of atakVersion
+// on the TAK repo: that repo has not had the local SDK's exact release (TPP, 2026-10-26).
 // Every com.atakmap artifact comes from the TAK repo, never Google or Central (their filters below). Declared before
 // takdev applies, because takdev uses its own repositories while it applies. Filters, not exclusiveContent (buildscript
 // block above).
@@ -150,10 +149,11 @@ apply(plugin = "atak-takdev-plugin")
 // ndkVersion, it starts the Android SDK's sdkmanager, which downloads outside dependency verification. Voice has no
 // native code and needs no NDK.
 tasks.matching { it.name == "installRequiredNdk" }.configureEach { enabled = false }
-// Devkit mode: takdev logs only "Failed to resolve remote" when the SDK does not resolve. Resolve the SDK release
-// itself and name the version found or each failure's causes; Gradle's messages carry no credentials.
+// Devkit mode: takdev logs only "Failed to resolve remote" when the SDK does not resolve, and not which version it took.
+// Resolve atakVersion's patch releases as takdev does and name the version found or each failure's causes; Gradle's
+// messages carry no credentials.
 if (devKit) {
-    val sdk = extra["atakSdkVersion"] as String
+    val sdk = "[$atakVersion,${atakVersion.substringBeforeLast('.')}.${atakVersion.substringAfterLast('.').toInt() + 1})"
 
     fun causes(t: Throwable) = generateSequence(t) { it.cause }.joinToString(" <- ") { it.message?.lineSequence()?.first() ?: "$it" }
     for (module in listOf("api", "javadoc")) {
