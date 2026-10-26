@@ -189,11 +189,3 @@ repos:
         stages: [pre-commit]
         entry: 'setSessionId\s*\((?!captureSession\(\)\))'
         files: "^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/"
-      # Every Kotlin file starts with its SPDX licence identifier.
-      - id: kotlin-spdx
-        name: Kotlin files start with an SPDX licence identifier
-        language: pygrep
-        stages: [pre-commit]
-        entry: '\A// SPDX-License-Identifier: Apache-2\.0\n'
-        args: [--negate, --multiline]
-        files: '\.kt$'

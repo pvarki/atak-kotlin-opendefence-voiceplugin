@@ -146,8 +146,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   baselines.
 - JUnit 4, kotlin-test and hand-written fakes; no mocking framework or Robolectric.
 - The owner approves every dependency.
-- Every `.kt` file starts with `// SPDX-License-Identifier: Apache-2.0` (hook `kotlin-spdx`). A ported file adds
-  the plan §3.4 "Derived from TAK-XVoice" line, naming the XVoice path, and the NOTICE covers it.
+- Our own files carry no licence header. A file derived from an open-source project keeps that project's SPDX
+  identifier and a `Derived from <project> <path> at <commit>` header with the copyright and "modified by
+  OpenDefence", and NOTICE lists the project. A third-party file taken unchanged keeps its own header.
 - Sources are Kotlin and build scripts `.kts` only. `kotlin-forbidden-apis` catches the usual spellings of process
   execution, class loaders, reflection, custom trust managers or hostname verifiers, WebViews and HTML rendering.
   A source pattern cannot close reflection, so review covers the rest. TLS uses the platform's PKIX with explicit
