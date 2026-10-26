@@ -95,9 +95,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 ## Gotchas
 
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
-- One build per ATAK major.minor. `atakVersion`, the catalog's `kotlinStdlib`, the ATAK-ships list and the SDK
-  development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, and takdev's version and sha256 pin
-  in `app/build.gradle.kts` move together, from the new SDK's `docs/dependencies.txt`, its debug key and its
+- One build per ATAK major.minor. `atakVersion`, `atakSdkVersion`, the catalog's `kotlinStdlib`, the ATAK-ships list
+  and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, and takdev's version and sha256
+  pin in `app/build.gradle.kts` move together, from the new SDK's `docs/dependencies.txt`, its debug key and its
   `atak-gradle-takdev.jar`. Re-check the first part of `proguard-rules.pro`, `minSdk` and the README support
   table against the new SDK.
 - Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
@@ -123,6 +123,11 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
   against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
+- TPP builds in devkit mode (`-Ptakrepo.force`, `.url`, `.user`, `.password`): takdev and the SDK
+  (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`) come from
+  artifacts.tak.gov, pinned to `atakSdkVersion` and from that repo only. Dependency verification has no hashes for
+  them yet, so a TPP build fails until they are recorded (owner decision). The build in RUNBOOK step 3 runs in local
+  mode, so it does not show this failure.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
 - ODMain's in-ATAK contract (`contract/IN-ATAK.md`, version 1, unreleased) and its bar fixtures (`BarApiTest.kt`,
