@@ -1,3 +1,8 @@
+---
+title: Release runbook
+nav_order: 8
+---
+
 # Release and support runbook
 
 One release is one TPP zip for one ATAK baseline. The baseline is `atakVersion` in `gradle.properties`, fixed in
@@ -15,6 +20,10 @@ the tag; a second baseline is a second release from its own tag.
   speakerphone check has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes first.
 
 ## Build the TPP zip
+
+TPP builds in devkit mode (AGENTS.md, TPP gotcha): takdev and the ATAK SDK come from artifacts.tak.gov, and
+strict dependency verification needs their hashes. Someone with artifacts.tak.gov access records them, as the
+plugin template's README describes under "Devkit hashes"; never add a trust entry instead.
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.
