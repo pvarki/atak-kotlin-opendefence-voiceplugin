@@ -1,0 +1,32 @@
+name: Release atak-5.8
+on:
+  push:
+    tags: ["v*-atak5.8"]
+permissions: {} # nothing by default
+jobs:
+  tpp-zip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # attach the zip to the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # origin/atak-5.8, for the ancestry check
+          persist-credentials: false
+      # The atak-5.8 line's TPP submission zip, attached to the main line's release of the same version. Only from a
+      # tag on reviewed atak-5.8 whose gradle.properties builds ATAK 5.8 at the tag's version: main's commits are on
+      # atak-5.8 too once merged. TPP names the APK after its root folder.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ROOT: OpenDefenceVoice
+        run: |
+          props="$(git show "refs/tags/$TAG:gradle.properties")"
+          version="$(printf '%s\n' "$props" | sed -n 's/^pluginVersion=//p')"
+          [ "$TAG" = "v$version-atak5.8" ] || { echo "::error::$TAG does not match pluginVersion $version"; exit 1; }
+          printf '%s\n' "$props" | grep -qx 'atakVersion=5.8.0' || { echo "::error::$TAG does not build ATAK 5.8"; exit 1; }
+          git merge-base --is-ancestor "refs/tags/$TAG" origin/atak-5.8 || { echo "::error::$TAG is not on atak-5.8"; exit 1; }
+          git archive --format=zip --prefix="$ROOT/" --add-virtual-file="$ROOT/POINT_OF_CONTACT.txt:contact@opendefence.fi" \
+            -o "$ROOT-$version-atak5.8.zip" "refs/tags/$TAG"
+          gh release upload "v$version" "$ROOT-$version-atak5.8.zip"
