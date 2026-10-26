@@ -20,24 +20,24 @@
          <trust group="com\.atakmap\.app\.civ\.odk" name="apk" version="5\.8\.0\.7([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.odk" name="coreRules" version="5\.8\.0\.7([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.odk" name="mapping" version="5\.8\.0\.7([.-].*)?" regex="true"/>
-         <trust group="com.google.api.grpc" name="proto-google-common-protos" version="2.17.0" file="proto-google-common-protos-2.17.0.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="com.google.api.grpc" name="proto-google-common-protos" version="2.48.0" file="proto-google-common-protos-2.48.0.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="com.sun.xml.bind.mvn" name="jaxb-parent" version="2.3.2" file="jaxb-parent-2.3.2.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="net.java" name="jvnet-parent" version="1" file="jvnet-parent-1.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="net.java" name="jvnet-parent" version="3" file="jvnet-parent-3.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache.httpcomponents" name="httpcomponents-parent" version="10" file="httpcomponents-parent-10.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache.httpcomponents" name="httpcomponents-parent" version="11" file="httpcomponents-parent-11.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache" name="apache" version="13" file="apache-13.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache" name="apache" version="15" file="apache-15.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache" name="apache" version="18" file="apache-18.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache" name="apache" version="21" file="apache-21.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache" name="apache" version="23" file="apache-23.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.apache" name="apache" version="31" file="apache-31.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.ow2" name="ow2" version="1.5.1" file="ow2-1.5.1.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.slf4j" name="slf4j-parent" version="1.7.30" file="slf4j-parent-1.7.30.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.slf4j" name="slf4j-parent" version="2.0.7" file="slf4j-parent-2.0.7.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.sonatype.oss" name="oss-parent" version="7" file="oss-parent-7.pom" reason="TAK's mirror strips the POM's repositories"/>
-         <trust group="org.sonatype.oss" name="oss-parent" version="9" file="oss-parent-9.pom" reason="TAK's mirror strips the POM's repositories"/>
+         <trust group="com.google.api.grpc" name="proto-google-common-protos" version="2.17.0" file="proto-google-common-protos-2.17.0.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="com.google.api.grpc" name="proto-google-common-protos" version="2.48.0" file="proto-google-common-protos-2.48.0.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="com.sun.xml.bind.mvn" name="jaxb-parent" version="2.3.2" file="jaxb-parent-2.3.2.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="net.java" name="jvnet-parent" version="1" file="jvnet-parent-1.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="net.java" name="jvnet-parent" version="3" file="jvnet-parent-3.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache.httpcomponents" name="httpcomponents-parent" version="10" file="httpcomponents-parent-10.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache.httpcomponents" name="httpcomponents-parent" version="11" file="httpcomponents-parent-11.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache" name="apache" version="13" file="apache-13.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache" name="apache" version="15" file="apache-15.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache" name="apache" version="18" file="apache-18.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache" name="apache" version="21" file="apache-21.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache" name="apache" version="23" file="apache-23.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.apache" name="apache" version="31" file="apache-31.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.ow2" name="ow2" version="1.5.1" file="ow2-1.5.1.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.slf4j" name="slf4j-parent" version="1.7.30" file="slf4j-parent-1.7.30.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.slf4j" name="slf4j-parent" version="2.0.7" file="slf4j-parent-2.0.7.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.sonatype.oss" name="oss-parent" version="7" file="oss-parent-7.pom" reason="TPP mirror strips its repositories"/>
+         <trust group="org.sonatype.oss" name="oss-parent" version="9" file="oss-parent-9.pom" reason="TPP mirror strips its repositories"/>
       </trusted-artifacts>
    </configuration>
    <components>
