@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.core.nets
 
 import fi.opendefence.atak.voice.core.Net

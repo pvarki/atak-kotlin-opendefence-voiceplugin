@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.vox
 
 import android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO

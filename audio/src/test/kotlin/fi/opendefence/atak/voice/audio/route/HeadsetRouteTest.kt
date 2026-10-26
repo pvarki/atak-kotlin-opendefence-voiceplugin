@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.route
 
 import android.media.AudioDeviceInfo.TYPE_BLE_HEADSET

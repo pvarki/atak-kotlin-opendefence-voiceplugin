@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.core
 
 /** The voice link, as `VoiceClient` reports it (plan §11.4). TCP, TLS and authentication are phases of [CONNECTING]. */

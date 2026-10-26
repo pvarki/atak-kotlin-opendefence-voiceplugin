@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.ipc;
 
 // The service's callbacks to the plugin (plan §2.4). One-way: the service never waits on the plugin.

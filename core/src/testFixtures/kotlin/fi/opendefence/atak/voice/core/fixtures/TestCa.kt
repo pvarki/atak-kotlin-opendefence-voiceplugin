@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.core.fixtures
 
 import org.bouncycastle.asn1.x500.X500Name

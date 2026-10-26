@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.playback
 
 import fi.opendefence.atak.voice.audio.codec.SAMPLE_RATE_HZ

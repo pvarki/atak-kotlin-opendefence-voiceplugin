@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 package fi.opendefence.atak.voice.audio.route
 
 import fi.opendefence.atak.voice.audio.ManualScheduler
