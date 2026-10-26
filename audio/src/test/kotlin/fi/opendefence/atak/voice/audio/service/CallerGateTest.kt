@@ -15,6 +15,10 @@ import kotlin.test.assertTrue
 
 /** Developer ATAK's signer, the SDK's public development key: the debug build's only pin. */
 private const val SDK_ATAK = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
+
+/** Play Store ATAK-CIV's signer: the release build's only pin. */
+private const val PLAY_ATAK = "94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da" // pragma: allowlist secret
+
 private const val OTHER = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff" // pragma: allowlist secret
 
 private const val ATAK_UID = 10_123
@@ -70,7 +74,7 @@ class CallerGateTest {
 
     @Test
     fun `the release pins refuse developer ATAK, and no pins at all refuse everyone`() {
-        assertNull(gate(OTHER).attach(ATAK_UID), "a release pin set without the SDK key")
+        assertNull(gate(PLAY_ATAK).attach(ATAK_UID), "the release pin, Play ATAK's signer")
         val none = gate()
         assertNull(none.attach(ATAK_UID))
         assertFalse(none.check(ATAK_UID))
@@ -78,13 +82,12 @@ class CallerGateTest {
     }
 
     @Test
-    fun `this build type pins developer ATAK in debug only`() {
+    fun `this build type pins developer ATAK in debug and Play ATAK in release`() {
         val pins = BuildConfig.ATAK_SIGNERS.toList()
-        // Release: Play and TPP ATAK's digests are not known yet (Q10), so it pins none.
         val expected =
             when (BuildConfig.BUILD_TYPE) {
                 "debug" -> listOf(SDK_ATAK)
-                "release" -> emptyList()
+                "release" -> listOf(PLAY_ATAK)
                 else -> error("unknown build type ${BuildConfig.BUILD_TYPE}")
             }
         assertEquals(expected, pins)

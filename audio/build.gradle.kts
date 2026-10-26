@@ -61,8 +61,14 @@ android {
             buildConfigField("String[]", "ATAK_SIGNERS", "{\"$developerAtak\"}")
         }
         release {
-            // Play and TPP ATAK's signers are not known yet (Q10, N5): none, so a release build refuses every caller.
-            buildConfigField("String[]", "ATAK_SIGNERS", "{}")
+            // Play Store ATAK-CIV's one signer (O=ATAK Development Group, no rotation lineage), read with apksigner
+            // from com.atakmap.app.civ 5.6.0.12 [playstore] on 2026-10-26. TAK.gov's own ATAK-CIV download is not
+            // checked yet (Q10, N5): add its digest when known. Never the SDK key.
+            buildConfigField(
+                "String[]",
+                "ATAK_SIGNERS",
+                "{\"94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da\"}", // pragma: allowlist secret
+            )
         }
     }
     // The JaCoCo that :core already uses: no second agent or report engine to verify.
