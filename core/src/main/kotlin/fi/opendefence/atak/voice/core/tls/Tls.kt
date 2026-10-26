@@ -64,7 +64,9 @@ internal object Tls {
      * Call before the handshake. TLS 1.3 only, with no fallback (B4); SNI is [host] without one trailing dot,
      * and none for an IP literal; and the platform checks that the server's certificate names [host]
      * (endpoint identification "HTTPS") during the handshake, so a chain from a trusted CA for another name
-     * never completes one. No hostname verifier is involved. A host SNI cannot carry throws [BadServerName].
+     * never completes one. Voice sets no hostname verifier of its own; on Android, Conscrypt makes this check with
+     * the process's default hostname verifier, which ATAK and its plugins share. A host SNI cannot carry throws
+     * [BadServerName].
      */
     fun harden(
         s: SSLSocket,
