@@ -56,9 +56,13 @@ android {
     }
     buildTypes {
         // ATAK_SIGNERS: the SHA-256 digests of the ATAK signing certificates whose UID may attach (plan §4.2, J2).
+        // ATAK_PACKAGES: the packages one of which that UID must hold, so that another app signed with ATAK's key
+        // (TPP is believed to sign partners' plugins with it) cannot attach from its own process.
         debug {
             enableUnitTestCoverage = true
             buildConfigField("String[]", "ATAK_SIGNERS", "{\"$developerAtak\"}")
+            // And the instrumented test APK (namespace + ".test"), which attaches as developer ATAK in the service tests.
+            buildConfigField("String[]", "ATAK_PACKAGES", "{\"com.atakmap.app.civ\", \"fi.opendefence.atak.voice.audio.test\"}")
         }
         release {
             // Play Store ATAK-CIV's one signer (O=ATAK Development Group, no rotation lineage), read with apksigner
@@ -69,6 +73,7 @@ android {
                 "ATAK_SIGNERS",
                 "{\"94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da\"}", // pragma: allowlist secret
             )
+            buildConfigField("String[]", "ATAK_PACKAGES", "{\"com.atakmap.app.civ\"}")
         }
     }
     // The JaCoCo that :core already uses: no second agent or report engine to verify.

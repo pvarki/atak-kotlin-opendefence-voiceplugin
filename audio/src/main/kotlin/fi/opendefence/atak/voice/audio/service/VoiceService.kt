@@ -382,7 +382,7 @@ class VoiceService : Service() {
                 lower = { getSystemService(AudioManager::class.java)?.adjustStreamVolume(voiceStream(), AudioManager.ADJUST_LOWER, 0) },
                 foreign = volumeKeyForeign::rejected,
             )
-        gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), rejections)
+        gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), BuildConfig.ATAK_PACKAGES, rejections)
         val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
         scanner = BlePttScanner(this, DEVICES, audio, { name, address -> plant.pttFound(name, address) }, bluetoothOff)
         plant =

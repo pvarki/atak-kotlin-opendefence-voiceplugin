@@ -56,6 +56,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val ATAK_UID = 10_123
+private const val ATAK_PACKAGE = "com.atakmap.app.civ"
 private const val PTT_A = "00:11:22:33:44:55"
 private const val PTT_B = "66:77:88:99:AA:BB"
 
@@ -132,7 +133,14 @@ class PlantTest {
     private val opened = mutableListOf<String>()
     private val closed = mutableListOf<String>()
     private val adapterStates = mutableListOf<Pair<String, Boolean>>()
-    private val gate = CallerGate({ uid, _ -> uid == ATAK_UID }, listOf(ByteArray(PIN_BYTES)), RejectionLog { scheduler.now })
+    private val gate =
+        CallerGate(
+            signedBy = { uid, _ -> uid == ATAK_UID },
+            packagesOf = { arrayOf(ATAK_PACKAGE) },
+            pins = listOf(ByteArray(PIN_BYTES)),
+            packages = listOf(ATAK_PACKAGE),
+            rejections = RejectionLog { scheduler.now },
+        )
     private val dispatcher = PttDispatcher(scheduler, tx::start, tx::stop, tx::warn) { tx.abort(withTone = true) }
     private val voxDir = createTempDirectory("vox").toFile()
     private val voxMark = VoxPauseMark(File(voxDir, "vox-pause"))

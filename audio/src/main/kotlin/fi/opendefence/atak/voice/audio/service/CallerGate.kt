@@ -13,10 +13,13 @@ private const val NO_UID = -1
 
 /**
  * Who may drive the voice binder (crown jewel J2, plan §4.2): the caller of `attach` must be signed with one of
- * [pins], the SHA-256 digests of the ATAK signing certificates for this build type, and every later call must
- * come from the UID that attached. [signedBy] answers whether a UID's package is signed with a certificate of
- * that digest (production: [create]). An empty [pins] refuses every caller, so a build with no known ATAK signer
- * fails closed.
+ * [pins], the SHA-256 digests of the ATAK signing certificates for this build type, and its UID must hold one of
+ * [packages], the ATAK package names for this build type; every later call must come from the UID that attached.
+ * The package check matters because TAK.gov's Third-Party Pipeline is believed to sign partners' plugins with
+ * ATAK's key: the signer alone would admit any TPP-signed app with its own process. [signedBy] answers whether a
+ * UID's package is signed with a certificate of that digest, and [packagesOf] lists the UID's packages, null when
+ * they cannot be read (production: [create]). An empty [pins] or [packages], or an unreadable package list, refuses
+ * the caller: the gate fails closed.
  *
  * Runs on binder threads; [check], [mayAttach] and [isCurrent] are lock-free, the rest is synchronized and never
  * waits on other work. Each successful attach starts a new [generation], so a death or unbind that belongs to an
@@ -27,10 +30,13 @@ private const val NO_UID = -1
  */
 internal class CallerGate(
     private val signedBy: (uid: Int, sha256: ByteArray) -> Boolean,
+    private val packagesOf: (uid: Int) -> Array<String>?,
     pins: List<ByteArray>,
+    packages: Collection<String>,
     private val rejections: RejectionLog,
 ) {
     private val pins = pins.map { it.copyOf() }
+    private val packages = packages.toSet()
 
     @Volatile private var attachedUid = NO_UID
 
@@ -39,18 +45,21 @@ internal class CallerGate(
         private set
 
     /**
-     * Whether [uid] may attach, changing nothing: its signer is pinned and no other UID is attached. GatedStub asks
-     * this before the call's arguments are read; only [attach], after a successful read, commits.
+     * Whether [uid] may attach, changing nothing: it holds an allowed package, its signer is pinned and no other UID
+     * is attached. GatedStub asks this before the call's arguments are read; only [attach], after a successful read,
+     * commits.
      */
     fun mayAttach(uid: Int): Boolean {
         val current = attachedUid
         if (current != NO_UID && current != uid) return false
-        return pins.any { signedBy(uid, it) } // a package manager call: never under the lock
+        // Package manager calls: never under the lock.
+        if (packagesOf(uid)?.any { it in packages } != true) return false
+        return pins.any { signedBy(uid, it) }
     }
 
     /**
      * An `attach` from [uid]: its new generation when [mayAttach] holds, otherwise null. A re-attach is allowed from
-     * the attached UID only, and checks the signer again.
+     * the attached UID only, and checks the package and the signer again.
      */
     fun attach(uid: Int): Int? {
         if (!mayAttach(uid)) return null
@@ -86,20 +95,23 @@ internal class CallerGate(
 
     companion object {
         /**
-         * The gate on the platform's package manager: a UID passes when a package of it is signed with a pinned
-         * certificate (current signer or one in its rotation history), checked by digest with no reflection. A package
-         * signed by several certificates never passes: SigningDetails.hasSha256Certificate answers only for a single
-         * signer.
+         * The gate on the platform's package manager: a UID passes when it holds one of [packages] (getPackagesForUid,
+         * null for an unknown UID) and a package of it is signed with a pinned certificate (current signer or one in
+         * its rotation history), checked by digest with no reflection. A package signed by several certificates never
+         * passes: SigningDetails.hasSha256Certificate answers only for a single signer.
          */
         fun create(
             context: Context,
             pins: List<ByteArray>,
+            packages: Array<String>,
             rejections: RejectionLog,
         ): CallerGate {
             val pm = context.packageManager
             return CallerGate(
                 signedBy = { uid, sha256 -> pm.hasSigningCertificate(uid, sha256, PackageManager.CERT_INPUT_SHA256) },
+                packagesOf = pm::getPackagesForUid,
                 pins = pins,
+                packages = packages.toList(),
                 rejections = rejections,
             )
         }

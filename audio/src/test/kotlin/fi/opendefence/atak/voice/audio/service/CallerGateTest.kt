@@ -24,6 +24,12 @@ private const val OTHER = "00112233445566778899aabbccddeeff00112233445566778899a
 private const val ATAK_UID = 10_123
 private const val SQUATTER_UID = 10_456
 
+/** ATAK-CIV's package: the release build's only allowed package. */
+private const val ATAK_PACKAGE = "com.atakmap.app.civ"
+
+/** The instrumented test APK's package, which the debug build allows as well. */
+private const val TEST_PACKAGE = "fi.opendefence.atak.voice.audio.test"
+
 /** The CallerGate table of plan §7 S8 and §11.8, on a fake package manager and a manual clock. */
 class CallerGateTest {
     private var now = 0L
@@ -32,16 +38,24 @@ class CallerGateTest {
     /** Which digests each UID's package is signed with. */
     private val signers = mutableMapOf(ATAK_UID to setOf(SDK_ATAK), SQUATTER_UID to setOf(OTHER))
 
+    /** Which packages each UID holds, as getPackagesForUid answers: null for a UID it does not know. */
+    private val packagesByUid = mutableMapOf(ATAK_UID to arrayOf(ATAK_PACKAGE), SQUATTER_UID to arrayOf(TEST_PACKAGE))
+
     /**
      * hasSigningCertificate's answer for a digest, as SigningDetails.hasSha256Certificate gives it: true only when the
-     * package has exactly one signer and it is that one (rotation history is not modelled here).
+     * package has exactly one signer and it is that one (rotation history is not modelled here). Both packages are
+     * allowed unless [packages] says otherwise, as in debug.
      */
-    private fun gate(vararg pins: String) =
-        CallerGate(
-            signedBy = { uid, sha256 -> signers[uid].orEmpty().singleOrNull() == hex(sha256) },
-            pins = CallerGate.pins(arrayOf(*pins)),
-            rejections = rejections,
-        )
+    private fun gate(
+        vararg pins: String,
+        packages: List<String> = listOf(ATAK_PACKAGE, TEST_PACKAGE),
+    ) = CallerGate(
+        signedBy = { uid, sha256 -> signers[uid].orEmpty().singleOrNull() == hex(sha256) },
+        packagesOf = { uid -> packagesByUid[uid]?.copyOf() },
+        pins = CallerGate.pins(arrayOf(*pins)),
+        packages = packages,
+        rejections = rejections,
+    )
 
     private fun audits() = Log.lines.filter { "AUDIT" in it }
 
@@ -83,15 +97,53 @@ class CallerGateTest {
 
     @Test
     fun `this build type pins developer ATAK in debug and Play ATAK in release`() {
-        val pins = BuildConfig.ATAK_SIGNERS.toList()
         val expected =
             when (BuildConfig.BUILD_TYPE) {
-                "debug" -> listOf(SDK_ATAK)
-                "release" -> listOf(PLAY_ATAK)
+                "debug" -> listOf(SDK_ATAK) to listOf(ATAK_PACKAGE, TEST_PACKAGE)
+                "release" -> listOf(PLAY_ATAK) to listOf(ATAK_PACKAGE)
                 else -> error("unknown build type ${BuildConfig.BUILD_TYPE}")
             }
-        assertEquals(expected, pins)
+        assertEquals(expected, BuildConfig.ATAK_SIGNERS.toList() to BuildConfig.ATAK_PACKAGES.toList())
         CallerGate.pins(BuildConfig.ATAK_SIGNERS) // every pin parses
+    }
+
+    @Test
+    fun `a pinned signer attaches only from an allowed package`() {
+        assertNotNull(gate(SDK_ATAK, packages = listOf(ATAK_PACKAGE)).attach(ATAK_UID), "the right pair")
+        packagesByUid[ATAK_UID] = arrayOf("org.example.tpp.plugin") // another app TPP signed with ATAK's key
+        assertNull(gate(SDK_ATAK, packages = listOf(ATAK_PACKAGE)).attach(ATAK_UID))
+    }
+
+    @Test
+    fun `an allowed package with another signer is refused`() {
+        signers[ATAK_UID] = setOf(OTHER)
+        assertNull(gate(SDK_ATAK, packages = listOf(ATAK_PACKAGE)).attach(ATAK_UID))
+    }
+
+    @Test
+    fun `a UID that holds an allowed package among others attaches`() {
+        packagesByUid[ATAK_UID] = arrayOf("org.example.shared", ATAK_PACKAGE) // a shared UID
+        assertNotNull(gate(SDK_ATAK, packages = listOf(ATAK_PACKAGE)).attach(ATAK_UID))
+    }
+
+    @Test
+    fun `an unreadable package list or no allowed packages refuse the caller`() {
+        assertNull(gate(SDK_ATAK, packages = emptyList()).attach(ATAK_UID), "no allowed packages")
+        packagesByUid.remove(ATAK_UID) // getPackagesForUid answers null
+        val gate = gate(SDK_ATAK)
+        assertFalse(gate.mayAttach(ATAK_UID))
+        assertNull(gate.attach(ATAK_UID))
+        packagesByUid[ATAK_UID] = emptyArray()
+        assertNull(gate.attach(ATAK_UID))
+        assertEquals(0, gate.generation)
+    }
+
+    @Test
+    fun `a re-attach checks the package again`() {
+        val gate = gate(SDK_ATAK)
+        assertNotNull(gate.attach(ATAK_UID))
+        packagesByUid[ATAK_UID] = arrayOf("org.example.tpp.plugin") // the UID now holds another package
+        assertNull(gate.attach(ATAK_UID))
     }
 
     @Test
@@ -190,7 +242,14 @@ class CallerGateTest {
     @Test
     fun `the gate keeps its own copy of the pins`() {
         val pins = CallerGate.pins(arrayOf(SDK_ATAK))
-        val gate = CallerGate({ uid, sha256 -> uid == ATAK_UID && hex(sha256) == SDK_ATAK }, pins, rejections)
+        val gate =
+            CallerGate(
+                signedBy = { uid, sha256 -> uid == ATAK_UID && hex(sha256) == SDK_ATAK },
+                packagesOf = { arrayOf(ATAK_PACKAGE) },
+                pins = pins,
+                packages = listOf(ATAK_PACKAGE),
+                rejections = rejections,
+            )
         pins[0].fill(0)
         assertNotNull(gate.attach(ATAK_UID))
     }

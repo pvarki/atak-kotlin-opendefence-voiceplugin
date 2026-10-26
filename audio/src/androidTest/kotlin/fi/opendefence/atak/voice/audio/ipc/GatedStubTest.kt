@@ -23,6 +23,9 @@ import java.io.PrintWriter
 /** IBinder.SHELL_COMMAND_TRANSACTION, which the SDK hides: '_CMD'. */
 private const val SHELL_COMMAND_TRANSACTION = ('_'.code shl 24) or ('C'.code shl 16) or ('M'.code shl 8) or 'D'.code
 
+/** The package the gate allows: these tests check the signer side through the UID. */
+private const val ATAK = "com.atakmap.app.civ"
+
 /**
  * The generated stub behind GatedStub, on a device (plan §11.8 S8): table-driven over every transaction code, plus
  * the binder's own codes and malformed attaches. The caller here is this process's UID; "another UID" is the UID
@@ -130,7 +133,13 @@ class GatedStubTest {
         }
 
     private fun gate(signed: Int) =
-        CallerGate({ uid, _ -> uid == signed }, listOf(ByteArray(PIN_BYTES)), RejectionLog(SystemClock::elapsedRealtime))
+        CallerGate(
+            signedBy = { uid, _ -> uid == signed },
+            packagesOf = { arrayOf(ATAK) },
+            pins = listOf(ByteArray(PIN_BYTES)),
+            packages = listOf(ATAK),
+            rejections = RejectionLog(SystemClock::elapsedRealtime),
+        )
 
     private fun transact(
         binder: IBinder,

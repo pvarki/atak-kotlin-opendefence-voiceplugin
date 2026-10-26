@@ -57,11 +57,18 @@ internal class ServiceRig : AutoCloseable {
     val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val connections = mutableListOf<Connection>()
 
-    /** True when this test APK is signed with a pinned ATAK signer: the takDebugKey settings, in debug. */
+    /**
+     * True when this test APK passes the build's gate: signed with a pinned ATAK signer (the takDebugKey settings)
+     * and its package allowed, in debug.
+     */
     val pinned: Boolean =
         CallerGate
-            .create(context, CallerGate.pins(BuildConfig.ATAK_SIGNERS), RejectionLog(SystemClock::elapsedRealtime))
-            .mayAttach(Process.myUid())
+            .create(
+                context,
+                CallerGate.pins(BuildConfig.ATAK_SIGNERS),
+                BuildConfig.ATAK_PACKAGES,
+                RejectionLog(SystemClock::elapsedRealtime),
+            ).mayAttach(Process.myUid())
 
     /** True when this test APK is signed with the certificate of SHA-256 digest [sha256], in apksigner's form. */
     fun signedWith(sha256: String): Boolean =

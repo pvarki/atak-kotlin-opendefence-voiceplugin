@@ -20,13 +20,19 @@ internal fun ownSigner(context: Context): ByteArray {
     return MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
 }
 
-/** CallerGate's production signer check (PackageManager.hasSigningCertificate by digest) on a device. */
+/**
+ * CallerGate's production checks on a device: the signer (PackageManager.hasSigningCertificate by digest) and the
+ * package (PackageManager.getPackagesForUid).
+ */
 @RunWith(AndroidJUnit4::class)
 class CallerGateDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val me = Process.myUid()
 
-    private fun gate(vararg pins: ByteArray) = CallerGate.create(context, pins.toList(), RejectionLog(SystemClock::elapsedRealtime))
+    private fun gate(
+        vararg pins: ByteArray,
+        packages: Array<String> = arrayOf(context.packageName),
+    ) = CallerGate.create(context, pins.toList(), packages, RejectionLog(SystemClock::elapsedRealtime))
 
     @Test
     fun ourOwnSignerPinnedLetsUsAttach() {
@@ -36,6 +42,11 @@ class CallerGateDeviceTest {
     @Test
     fun aForeignDigestIsRefused() {
         assertNull(gate(ByteArray(PIN_BYTES) { 7 }).attach(me))
+    }
+
+    @Test
+    fun ourSignerOnAnotherPackageIsRefused() {
+        assertNull(gate(ownSigner(context), packages = arrayOf("com.atakmap.app.civ")).attach(me))
     }
 
     @Test
