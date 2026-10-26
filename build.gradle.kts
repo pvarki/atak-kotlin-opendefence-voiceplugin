@@ -18,7 +18,8 @@ plugins {
 }
 
 // Settings come from -P or the gitignored local.properties only, never the committed gradle.properties. Read once
-// here; the modules take extra["prop"] (the root project is configured before them).
+// here; the modules take extra["prop"], and extra["localProperties"] for what only local.properties says (the root
+// project is configured before them).
 val localProperties =
     Properties().apply {
         rootDir
@@ -29,6 +30,7 @@ val localProperties =
     }
 val prop: (String) -> String? = { key -> gradle.startParameter.projectProperties[key] ?: localProperties.getProperty(key) }
 extra["prop"] = prop
+extra["localProperties"] = localProperties
 
 // The SDK development key from the four takDebugKey settings, for :app's debug APK and :audio's instrumented test
 // APK (extra["takDebugKey"]). It changes [config] only when all four exist, so a missing one never nulls AGP's
