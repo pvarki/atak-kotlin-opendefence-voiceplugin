@@ -1,7 +1,8 @@
 # OpenDefence Voice (ATAK plugin)
 
-Push-to-talk voice for ATAK on the OpenDefence voice server. The design and its slices are VOICE-PLUGIN-PLAN.md
-in the planning repo; the build conventions come from OpenDefence's ATAK Kotlin template.
+Push-to-talk voice for ATAK on the OpenDefence voice server, one APK per ATAK line: 5.6 on `main` and 5.8 on
+`atak-5.8`. The design and its slices are VOICE-PLUGIN-PLAN.md in the planning repo; the build conventions come from
+OpenDefence's ATAK Kotlin template.
 
 TODO(owner): the pvarki agent standard block arrives with harness 1.0.0 (template plan, D8). Nothing is copied
 from the unreleased harness branch.
@@ -9,11 +10,15 @@ from the unreleased harness branch.
 ## Commands
 
 - Setup: a JDK 17 to 24, and `local.properties` with `sdk.dir`, `sdk.path` and the four `takDebugKey*` settings
-  (README). Settings come from `-P` or `local.properties` only, never the committed `gradle.properties`.
+  (README). Settings come from `-P` or `local.properties` only, never the committed `gradle.properties`. A checkout
+  that builds both ATAK lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8`, and sets no `sdk.path`.
 - Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed, instructions and branches:
   `core/build.gradle.kts` and `audio/build.gradle.kts` hold the numbers).
 - Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then
-  `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`.
+  `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`. It builds the line
+  `atakVersion` in `gradle.properties` names. The other line from the same checkout: add `-PatakVersion=5.8.0` (or
+  `5.6.0`), and `-Psdk.path=<that SDK>` unless `local.properties` names it as `sdk.path.<major.minor>`. Run both
+  lines' gates before a PR.
 - Instrumented tests, run by the owner on a handset or emulator in five runs (README, Device tests): with the
   `takDebugKey*` settings, again with `-PforeignTestSigner=true`, the cases without `RECORD_AUDIO` with `noMic=true`
   on a fresh install, N19 on its own, and before a release once more against the release build type:
@@ -27,14 +32,16 @@ from the unreleased harness branch.
   `prek install --hook-type pre-commit --hook-type commit-msg`.
 - Dependency change: empty `<components>` in `gradle/verification-metadata.xml` (Gradle never prunes, and the
   build refuses a missing file). From an empty `GRADLE_USER_HOME`, run
-  `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then the full gate the
-  same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
+  `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate
+  the same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
   against the repository's published one. Review the diff.
 - TPP zip: CI attaches it to each release, from the tag it made; take it only from a tag on reviewed `main` (the
-  whole release: `docs/RUNBOOK.md`):
+  whole release: `docs/RUNBOOK.md`). The 5.8 zip comes from a `v<version>-atak5.8` tag on reviewed `atak-5.8`, which
+  CI does not archive (MAINTAINING.md). TPP builds the line that the tag's `gradle.properties` names:
 
   ```sh
   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-*.zip' -D <scratch>
+  git fetch origin atak-5.8 --tags && git merge-base --is-ancestor v<version>-atak5.8 origin/atak-5.8 && git archive --format=zip --prefix=OpenDefenceVoice/ --add-virtual-file=OpenDefenceVoice/POINT_OF_CONTACT.txt:contact@opendefence.fi -o <scratch>/OpenDefenceVoice-<version>-atak5.8.zip v<version>-atak5.8
   ```
 
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
@@ -89,25 +96,39 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   the user joined: can-talk needs the session there, and a move not ours out of it, or the loss of its channel, ends
   the standing join until the user joins again (P26).
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
-- J5, the release path: the TPP zip from `git archive` of a tag on reviewed `main`; `v*` tags cannot move.
-- J6, the build supply chain: wrapper sha256, strict dependency verification, the takdev pin, exact versions, the
-  fences, actions pinned by SHA.
+- J5, the release path: the TPP zip from `git archive` of a tag on reviewed `main` or `atak-5.8`; `v*` tags cannot
+  move.
+- J6, the build supply chain: wrapper sha256, strict dependency verification, the sha256 pins of each ATAK line's
+  takdev and main.jar, exact versions, the fences, actions pinned by SHA.
 
 ## Gotchas
 
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
-- One build per ATAK major.minor. `atakVersion`, `atakSdkVersion`, the catalog's `kotlinStdlib`, the ATAK-ships list
-  and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, and takdev's version and sha256
-  pin in `app/build.gradle.kts` move together, from the new SDK's `docs/dependencies.txt`, its debug key and its
-  `atak-gradle-takdev.jar`. Re-check the first part of `proguard-rules.pro`, `minSdk` and the README support
-  table against the new SDK.
+- One build per ATAK line (major.minor), from one source tree. `main` builds 5.6, the line Google Play ships, and
+  `atak-5.8` is `main` with `atakVersion=5.8.0` and nothing else: every change lands on `main`, and `atak-5.8` takes
+  it by merging `main` (MAINTAINING.md). Code compiles and behaves on both lines through the API both main.jars share:
+  no reflection, no version checks, no code on `atak-5.8` alone.
+- A new line adds an entry to the line table in `app/build.gradle.kts`: its SDK release, the sha256 of that SDK's
+  `main.jar` and `atak-gradle-takdev.jar`, and takdev's version. The lines share the catalog's `kotlinStdlib`, the
+  ATAK-ships list and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, the first part
+  of `proguard-rules.pro`, `minSdk` and the release builds' ATAK signer pins: check each against the new SDK's
+  `docs/dependencies.txt`, `proguard-release-keep.txt` and debug key, and the new line's released ATAK. Shared
+  library versions follow the oldest line: `kotlinStdlib` and every compileOnly version are no newer than any line
+  ships (5.6 ships kotlin-stdlib 2.2.0, 5.8 ships 2.2.21). A line that needs other values cannot share `main`. Add it
+  to the README support table, and sweep its main.jar before its first tag (Interim Kotlin rules).
+- takdev reads `sdk.path` from `local.properties` before `-P` or anything the build sets, and takes `main.jar` from an
+  ATAK source tree or the SDK two folders up before any `sdk.path`. So the build resolves one SDK folder and takes
+  takdev from it. It refuses `takdev.plugin`, and a `local.properties` `sdk.path` or a checkout layout that would give
+  takdev another SDK. Both SDKs ship the same development key.
 - Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
   bundled stdlib is the one owner-approved exception (plan N13). It reaches `:app`'s runtime classpaths through
   the dependency on `:audio`, by exact coordinates only; `:app` excludes the JetBrains annotations it pulls in.
   `-keep class kotlin.**` keeps the stdlib at `kotlin`; only R8's own `$$ExternalSynthetic*` helpers land in
   `atakplugin`.
-- takdev 3.5.3 blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x patches, which run
-  on JDK 17 to 24 only.
+- takdev 3.5.3 (the 5.6 line) blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x
+  patches, which run on JDK 17 to 24 only.
+- takdev 3.6.0 (the 5.8 line) adds `installRequiredNdk`, which starts the Android SDK's sdkmanager on CI; the build
+  turns it off. Voice has no native code.
 - No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,
   capture, playback and output threads (plan §11.3). `odvoice-audio`, `odvoice-capture`, `odvoice-play` and
   `odvoice-out` run at `THREAD_PRIORITY_URGENT_AUDIO`: each blocks between turns, a turn waits only with a bound, and
@@ -126,7 +147,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
 - TPP builds in devkit mode (`-Ptakrepo.force`, `.url`, `.user`, `.password`): takdev and the SDK
   (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`) come from
-  artifacts.tak.gov, pinned to `atakSdkVersion` and from that repo only. Dependency verification has no hashes for
+  artifacts.tak.gov, pinned to the line table's SDK release and from that repo only. Dependency verification has no hashes for
   them yet, so a TPP build fails until they are recorded (owner decision). The build in RUNBOOK step 3 runs in local
   mode, so it does not show this failure.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
@@ -159,6 +180,12 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   execution, class loaders, reflection, custom trust managers or hostname verifiers, WebViews and HTML rendering.
   A source pattern cannot close reflection, so review covers the rest. TLS uses the platform's PKIX with explicit
   anchors (plan §4.3), so it needs no exception.
+- Both ATAK lines check against the same fences, and Voice has no class scan, so the template's ATAK deny rules do
+  not run here and review covers every ATAK API. A line needs a reviewed sweep of its main.jar before its first tag:
+  5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`, `CertificateManager.getSockFactory2`,
+  `TLSUtils.createSSLSocketFactory2` and `com/atakmap/comms/authflow/`, and code that compiles on 5.6 reaches some
+  5.8 stores through APIs both lines share. A name that only 5.8 has fails the 5.6 local gate and the 5.6 release
+  build.
 
 ## Related repos
 
