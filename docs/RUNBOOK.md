@@ -33,7 +33,7 @@ plugin template's README describes under "Devkit hashes"; never add a trust entr
    `main` (AGENTS.md, Commands), and download its zip:
 
    ```sh
-   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-*.zip' -D <scratch>
+   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>.zip' -D <scratch>
    ```
 
 3. Unpack it in `<scratch>`, outside any git work tree (`git -C <scratch> rev-parse` fails), and copy in

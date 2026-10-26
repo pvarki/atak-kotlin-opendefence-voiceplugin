@@ -35,13 +35,15 @@ from the unreleased harness branch.
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate
   the same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
   against the repository's published one. Review the diff.
-- TPP zip: CI attaches it to each release, from the tag it made; take it only from a tag on reviewed `main` (the
-  whole release: `docs/RUNBOOK.md`). The 5.8 zip comes from a `v<version>-atak5.8` tag on reviewed `atak-5.8`, which
-  CI does not archive (MAINTAINING.md). TPP builds the line that the tag's `gradle.properties` names:
+- TPP zip: CI attaches one per line to the `v<version>` release: `OpenDefenceVoice-<version>.zip` from the tag it
+  makes on `main` (`push_to_main.yml`), and `OpenDefenceVoice-<version>-atak5.8.zip` from the `v<version>-atak5.8`
+  tag a maintainer pushes on `atak-5.8` (`push_atak58_tag.yml`). Take each only from a tag on its reviewed branch
+  (the whole release: `docs/RUNBOOK.md` and MAINTAINING.md). TPP builds the line that the tag's `gradle.properties`
+  names:
 
   ```sh
-  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-*.zip' -D <scratch>
-  git fetch origin atak-5.8 --tags && git merge-base --is-ancestor v<version>-atak5.8 origin/atak-5.8 && git archive --format=zip --prefix=OpenDefenceVoice/ --add-virtual-file=OpenDefenceVoice/POINT_OF_CONTACT.txt:contact@opendefence.fi -o <scratch>/OpenDefenceVoice-<version>-atak5.8.zip v<version>-atak5.8
+  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>.zip' -D <scratch>
+  git fetch origin atak-5.8 --tags && git merge-base --is-ancestor v<version>-atak5.8 origin/atak-5.8 && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak5.8.zip' -D <scratch>
   ```
 
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`

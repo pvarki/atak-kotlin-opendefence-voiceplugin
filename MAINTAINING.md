@@ -31,13 +31,14 @@ After `main`'s release (RUNBOOK, steps 1 and 2):
    `git fetch origin atak-5.8 --tags` and check that `git diff v<version> origin/atak-5.8` shows only the
    `atakVersion` line, then tag `origin/atak-5.8` as `v<version>-atak5.8` and push the tag, once 5.8's first-tag
    conditions are met ([ATAK lines](#atak-lines)).
-2. CI archives only `main`'s tags. Archive this one, never the working tree, and only a tag on reviewed `atak-5.8`,
-   with the same root folder and point-of-contact file as CI:
+2. CI (`push_atak58_tag.yml`) attaches `OpenDefenceVoice-<version>-atak5.8.zip`, the 5.8 TPP submission made from
+   that tag as `main`'s is, to the `v<version>` release. It refuses a tag that is not on `atak-5.8`, or whose
+   `gradle.properties` names another version or another ATAK line. Take it only from a tag on reviewed `atak-5.8`:
 
    ```sh
-   git fetch origin atak-5.8 --tags && git merge-base --is-ancestor v<version>-atak5.8 origin/atak-5.8 && git archive --format=zip --prefix=OpenDefenceVoice/ --add-virtual-file=OpenDefenceVoice/POINT_OF_CONTACT.txt:contact@opendefence.fi -o <scratch>/OpenDefenceVoice-<version>-atak5.8.zip v<version>-atak5.8
+   git fetch origin atak-5.8 --tags && git merge-base --is-ancestor v<version>-atak5.8 origin/atak-5.8 && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak5.8.zip' -D <scratch>
    ```
 
 3. Run RUNBOOK steps 3 to 5 on it, with the 5.8 SDK as `sdk.path` in the unpacked zip's `local.properties`, and
-   compare against a fresh archive of `v<version>-atak5.8`. The named TAK.gov account holder submits it as a
+   compare it against a fresh archive of `v<version>-atak5.8`. The named TAK.gov account holder submits it as a
    release of its own.
