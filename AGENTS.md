@@ -147,9 +147,10 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
   against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
-- TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password`; its log does not show how it sets them):
-  takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`, `:mapping`
-  and `:apk`) come from artifacts.tak.gov, and from that repo only: takdev at the line table's version, the SDK at the
+- TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
+  gradle.properties): takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, and `:coreRules`, `:mapping`
+  and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise) come from
+  artifacts.tak.gov, and from that repo only: takdev at the line table's version, the SDK at the
   newest patch release of `atakVersion` there, as in the SDK's samples (that repo has not had the local SDK's exact
   release). Nobody here can hash them, so `verification-metadata.xml` trusts takdev's version and the line's SDK patch
   releases (owner decisions 2026-10-26); the fence accepts no other trust. A new line adds its own trust lines. The

@@ -13,6 +13,12 @@
          <trust group="com\.atakmap\.app\.civ\.odk" name="apk" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.odk" name="coreRules" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.odk" name="mapping" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="apk" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="coreRules" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="mapping" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="apk" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com.atakmap.gradle" name="atak-gradle-takdev" version="3.6.0"/>
          <trust group="com.atakmap.gradle" name="atak-connected-test" version="5.8.0.7"/>
          <trust group="com\.atakmap\.app\.civ\.common" name="api" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
@@ -20,6 +26,12 @@
          <trust group="com\.atakmap\.app\.civ\.odk" name="apk" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.odk" name="coreRules" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.odk" name="mapping" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="apk" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="coreRules" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="mapping" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="apk" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com.google.api.grpc" name="proto-google-common-protos" version="2.17.0" file="proto-google-common-protos-2.17.0.pom" reason="TPP mirror strips its repositories"/>
          <trust group="com.google.api.grpc" name="proto-google-common-protos" version="2.48.0" file="proto-google-common-protos-2.48.0.pom" reason="TPP mirror strips its repositories"/>
          <trust group="com.sun.xml.bind.mvn" name="jaxb-parent" version="2.3.2" file="jaxb-parent-2.3.2.pom" reason="TPP mirror strips its repositories"/>
