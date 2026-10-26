@@ -65,15 +65,15 @@ and still reports success, so it takes runs 1 to 4, and before every release run
    `service_start_foreground_anr_delay_ms`, pass their sum plus a margin as
    `-Pandroid.testInstrumentationRunnerArguments.n19WaitMs=<ms>`:
    `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.service.ForeignForegroundStartTest -Pandroid.testInstrumentationRunnerArguments.n19=true`.
-5. Before every release, against the release build type, whose `ATAK_SIGNERS` is empty, with the `takDebugKey*`
-   settings: `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. The switch
+5. Before every release, against the release build type, whose `ATAK_SIGNERS` and `ATAK_PACKAGES` admit only Play
+   ATAK, with the `takDebugKey*` settings:
+   `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. The switch
    passes the SDK development key's digest to the test run, and `theReleaseBuildRefusesTheSdkSignedTestApk` and
    `aCallerSignedWithAnotherKeyIsRefusedOnEveryCall` fail, rather than skip, when the test APK is not SDK-signed or
    the release pins accept it. The service refuses every call (`adb logcat -s ODVoice` shows AUDIT
-   `caller_rejected`), `TlsOnDeviceTest` passes, and the cases that need a pinned caller skip. While `ATAK_SIGNERS`
-   is empty the refusal never reaches the package manager: until the release signer pins exist (plan Q10), this run
-   adds two checks to the JVM tests, that the test APK is SDK-signed and that the release build as built has no pin
-   that accepts it.
+   `caller_rejected`), `TlsOnDeviceTest` passes, and the cases that need a pinned caller skip. This run adds two
+   checks to the JVM tests, that the test APK is SDK-signed and that the release build as built, on the device's
+   package manager, admits neither its package nor its signer.
 
 ## Release
 

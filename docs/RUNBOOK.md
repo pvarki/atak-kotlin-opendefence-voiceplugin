@@ -56,9 +56,11 @@ the tag; a second baseline is a second release from its own tag.
    signs the release.
 
 5. Check the TPP-signed APK, the one that ships, before the E2 PR. The lists live in `app/build.gradle.kts`:
-   - `apksigner verify --print-certs <apk>` names TPP's signer. Until the release signer pins hold TPP's and
-     production ATAK's digests (plan Q10, N5), a release build binds no service and refuses every caller: it fails
-     closed;
+   - `apksigner verify --print-certs <apk>` names TPP's signer. Both release pins hold Play Store ATAK-CIV's
+     signer, `94cf4bac…8961da` (read from 5.6.0.12 on 2026-10-26): `:app`'s `SERVICE_SIGNERS_SHA256` assumes TPP
+     signs our APK with it, and `:audio`'s `ATAK_SIGNERS`, with `ATAK_PACKAGES` `com.atakmap.app.civ`, admits Play
+     ATAK. A different digest here means that pin is wrong: correct it, or the release binds no service. TAK.gov's
+     own ATAK-CIV download is not pinned yet (plan Q10, N5);
    - `aapt2 dump permissions <apk>` requests exactly `surfacePermissions`, so never `INTERNET`;
    - `apkanalyzer manifest print <apk> | grep -B4 'android:exported="true"'` shows exactly `surfaceExported`;
    - `apkanalyzer manifest print <apk> | grep -E 'android:(process|foregroundServiceType)='` shows exactly

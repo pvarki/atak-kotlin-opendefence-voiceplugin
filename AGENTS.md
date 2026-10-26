@@ -79,7 +79,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - J1, the TAK client key and p12 password, in ATAK's store: read inside the `dial` supplier before every dial into
   an in-memory KeyStore, zeroed after loading, never held in an `:app` field, logged or sent over the binder. Any
   new runtime dependency in `:core` or `:app` is a crown-jewel change.
-- J2, the microphone and every frame: `CallerGate` in `onTransact` (signer pin at `attach`, UID on every call),
+- J2, the microphone and every frame: `CallerGate` in `onTransact` (signer and package pins at `attach`, UID on every call),
   input ids `INPUT_SCREEN`/`INPUT_KEY` only, size- and queue-checked `play`; capture only with can-talk and in the
   foreground, during a burst or while VOX is armed; frames outside a burst reach the VOX detector and nothing else,
   except VOX's 40 ms onset ring (the two frames that open its gate), which only the burst they open may send.
