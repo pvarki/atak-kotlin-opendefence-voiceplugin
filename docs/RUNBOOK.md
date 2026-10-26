@@ -22,9 +22,9 @@ the tag; a second baseline is a second release from its own tag, on its own bran
 
 ## Build the TPP zip
 
-TPP builds in devkit mode (AGENTS.md, TPP gotcha): takdev and the ATAK SDK come from artifacts.tak.gov, and
-strict dependency verification needs their hashes. Someone with artifacts.tak.gov access records them, as the
-plugin template's README describes under "Devkit hashes"; never add a trust entry instead.
+TPP builds in devkit mode (AGENTS.md, TPP gotcha): takdev and the ATAK SDK come from artifacts.tak.gov. Nobody
+here can hash them, so `gradle/verification-metadata.xml` trusts exactly those pinned artifacts (owner decision
+2026-10-26; the plugin template's README, "TPP and dependency verification"). TPP needs no other access.
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.

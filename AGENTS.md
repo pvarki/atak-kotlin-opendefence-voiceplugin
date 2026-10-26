@@ -148,10 +148,10 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
 - TPP builds in devkit mode (`-Ptakrepo.force`, `.url`, `.user`, `.password`): takdev and the SDK
-  (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`) come from
-  artifacts.tak.gov, pinned to the line table's SDK release and from that repo only. Dependency verification has no hashes for
-  them yet, so a TPP build fails until they are recorded (owner decision). The build in RUNBOOK step 3 runs in local
-  mode, so it does not show this failure.
+  (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`, `:mapping` and `:apk`) come
+  from artifacts.tak.gov, pinned to the line table's SDK release and from that repo only. Nobody here can hash them,
+  so `verification-metadata.xml` trusts exactly those pins (owner decision 2026-10-26); the fence accepts no other
+  trust. A new line or SDK release adds its own exact pins. The build in RUNBOOK step 3 runs in local mode.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
 - ODMain's in-ATAK contract (`contract/IN-ATAK.md`, version 1, unreleased) and its bar fixtures (`BarApiTest.kt`,
