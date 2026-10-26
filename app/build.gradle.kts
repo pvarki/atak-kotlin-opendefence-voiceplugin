@@ -5,7 +5,7 @@ import javax.inject.Inject
 
 buildscript {
     // This block compiles on its own, without the imports or the script's other declarations.
-    // Settings come from -P or the gitignored local.properties only, read by the root build script.
+    // Settings come from any Gradle property source or the gitignored local.properties, read by the root build script.
     @Suppress("UNCHECKED_CAST")
     val prop = project.rootProject.extensions.extraProperties["prop"] as (String) -> String?
     val local = project.rootProject.extensions.extraProperties["localProperties"] as java.util.Properties
@@ -67,10 +67,11 @@ buildscript {
                 java.security.DigestInputStream(file.inputStream(), digest).use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
                 return digest.digest().joinToString("") { "%02x".format(it) }
             }
-            // Local mode: one SDK folder, the line's, gives both takdev and main.jar. -Psdk.path, else sdk.path.<line>
-            // (a checkout that builds both lines), else sdk.path, else the SDK samples layout (two folders up).
+            // Local mode: one SDK folder, the line's, gives both takdev and main.jar. A Gradle property sdk.path, else
+            // sdk.path.<line> (a checkout that builds both lines), else sdk.path, else the SDK samples layout (two
+            // folders up).
             val named =
-                project.gradle.startParameter.projectProperties["sdk.path"]
+                project.findProperty("sdk.path")?.toString()
                     ?: local.getProperty("sdk.path.$line")
                     ?: local.getProperty("sdk.path")
             val samples = rootDir.resolve("../..").canonicalFile

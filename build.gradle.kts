@@ -17,9 +17,10 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
 }
 
-// Settings come from -P or the gitignored local.properties only, never the committed gradle.properties. Read once
-// here; the modules take extra["prop"], and extra["localProperties"] for what only local.properties says (the root
-// project is configured before them).
+// Settings come from any Gradle property source, as the SDK's own template reads them (TPP's log does not show how it
+// sets takrepo.*), else the gitignored local.properties; never from a committed gradle.properties. Read once here; the
+// modules take extra["prop"], and extra["localProperties"] for what only local.properties says (the root project is
+// configured before them).
 val localProperties =
     Properties().apply {
         rootDir
@@ -28,7 +29,18 @@ val localProperties =
             ?.reader()
             ?.use(::load)
     }
-val prop: (String) -> String? = { key -> gradle.startParameter.projectProperties[key] ?: localProperties.getProperty(key) }
+val prop: (String) -> String? = { key -> findProperty(key)?.toString() ?: localProperties.getProperty(key) }
+
+// A committed setting would reach every build, TPP's included, and takrepo.url picks where the trusted com.atakmap
+// artifacts come from.
+val committed =
+    allprojects
+        .map { it.projectDir.resolve("gradle.properties") }
+        .filter { it.isFile }
+        .flatMap { file -> Properties().apply { file.reader().use(::load) }.stringPropertyNames() }
+check(committed.none { it.startsWith("takrepo.") || it == "sdk.path" || it.startsWith("sdk.path.") || it == "takdev.plugin" }) {
+    "takrepo.*, sdk.path, sdk.path.<line> and takdev.plugin must not be in a committed gradle.properties"
+}
 extra["prop"] = prop
 extra["localProperties"] = localProperties
 

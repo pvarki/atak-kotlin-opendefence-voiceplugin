@@ -10,8 +10,9 @@ from the unreleased harness branch.
 ## Commands
 
 - Setup: a JDK 17 to 24, and `local.properties` with `sdk.dir`, `sdk.path` and the four `takDebugKey*` settings
-  (README). Settings come from `-P` or `local.properties` only, never the committed `gradle.properties`. A checkout
-  that builds both ATAK lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8`, and sets no `sdk.path`.
+  (README). Settings come from any Gradle property source or `local.properties`, never a committed
+  `gradle.properties` (the build refuses one). A checkout that builds both ATAK lines names each SDK as
+  `sdk.path.5.6` and `sdk.path.5.8`, and sets no `sdk.path`.
 - Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed, instructions and branches:
   `core/build.gradle.kts` and `audio/build.gradle.kts` hold the numbers).
 - Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then

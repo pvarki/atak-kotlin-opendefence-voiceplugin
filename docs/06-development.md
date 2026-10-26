@@ -18,9 +18,9 @@ building, testing and releasing ODVoice.
   checks also need the SDK's `cmdline-tools;latest`, for `apkanalyzer`.
 - **`local.properties`,** which git ignores, with `sdk.dir`, `sdk.path` and the SDK's own development key for debug
   builds: `takDebugKeyFile`, `takDebugKeyFilePassword`, `takDebugKeyAlias` and `takDebugKeyPassword`. Settings come from
-  `-P` or `local.properties` only, never from the committed `gradle.properties`. A checkout that builds both lines
-  names each SDK as `sdk.path.5.6` and `sdk.path.5.8` instead, with no `sdk.path`: takdev reads a plain `sdk.path`
-  first, so the build refuses one that is not the line's SDK.
+  any Gradle property source or `local.properties`, never from a committed `gradle.properties`. A checkout that
+  builds both lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8` instead, with no `sdk.path`: takdev reads a
+  plain `sdk.path` first, so the build refuses one that is not the line's SDK.
 
 A build uses one SDK folder for takdev and `main.jar`, and fails unless it holds the line's SDK release, which the line
 table in `app/build.gradle.kts` pins. Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch
