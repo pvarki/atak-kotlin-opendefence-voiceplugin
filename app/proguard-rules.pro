@@ -31,7 +31,7 @@
 -keepclassmembers class * { @gov.tak.api.annotation.DontObfuscate *; }
 
 # Unique per plugin; takdev's lint rejects the SDK sample's name. Renamed with the plugin.
--repackageclasses atakplugin.ODVoice
+-repackageclasses atakplugin.OdVoice
 
 # --- Plugin rules below: -keep and -dontwarn only ---
 # :audio's kotlin-stdlib ships in the APK for the plugin's own process. Keep it at kotlin.*, where ATAK's copy
