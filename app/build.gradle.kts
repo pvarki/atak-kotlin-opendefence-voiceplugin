@@ -86,6 +86,24 @@ extra["takrepoPassword"] = prop("takrepo.password").orEmpty()
 // Devkit mode (TPP): takdev takes the newest SDK in the TAK repo unless pinned. Pin the SDK this line is built
 // against, so its artifacts keep the hashes dependency verification records.
 extra["takrepo.devkit.version"] = atakSdkVersion
+if (devKit) {
+    // Every com.atakmap artifact comes from the TAK repo only, never Google or Central. Declared before takdev
+    // applies, because takdev uses its own repositories while it applies.
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven(prop("takrepo.url")!!) {
+                    name = "takrepoAtak"
+                    credentials {
+                        username = prop("takrepo.user")
+                        password = prop("takrepo.password")
+                    }
+                }
+            }
+            filter { includeGroupByRegex("""com\.atakmap(\..+)?""") }
+        }
+    }
+}
 apply(plugin = "atak-takdev-plugin")
 
 repositories {
