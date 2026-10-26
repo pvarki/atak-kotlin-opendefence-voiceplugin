@@ -69,6 +69,8 @@ val takDebugKey = rootProject.extra["takDebugKey"] as (ApkSigningConfig) -> Bool
 val sdkKeySha256 = rootProject.extra["sdkKeySha256"] as String
 
 val atakVersion = providers.gradleProperty("atakVersion").get()
+val atakSdkVersion = providers.gradleProperty("atakSdkVersion").get()
+check(atakSdkVersion.startsWith("$atakVersion.")) { "atakSdkVersion $atakSdkVersion is not an ATAK $atakVersion SDK" }
 val pluginVersion = providers.gradleProperty("pluginVersion").get()
 val devKit = prop("takrepo.url") != null
 
@@ -81,6 +83,9 @@ extra["isDevKitEnabled"] =
 extra["takrepoUrl"] = prop("takrepo.url").orEmpty()
 extra["takrepoUser"] = prop("takrepo.user").orEmpty()
 extra["takrepoPassword"] = prop("takrepo.password").orEmpty()
+// Devkit mode (TPP): takdev takes the newest SDK in the TAK repo unless pinned. Pin the SDK this line is built
+// against, so its artifacts keep the hashes dependency verification records.
+extra["takrepo.devkit.version"] = atakSdkVersion
 apply(plugin = "atak-takdev-plugin")
 
 repositories {
