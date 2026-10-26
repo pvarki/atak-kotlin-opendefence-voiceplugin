@@ -1,0 +1,16 @@
+# GitHub Pages: Settings → Pages → Deploy from a branch, folder /docs. The same file in every OpenDefence plugin.
+title: OpenDefence Voice
+description: Developer docs for ODVoice, the OpenDefence ATAK plugin for push-to-talk voice.
+remote_theme: just-the-docs/just-the-docs@2ed4c0af735e95af5c0dcf7a605b07d903005b4e # v0.12.0
+plugins: # the theme's own; a remote theme does not bring them
+  - jekyll-remote-theme
+  - jekyll-include-cache
+  - jekyll-seo-tag
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+mermaid:
+  version: "11.15.0" # as docs.opendefence.fi
+aux_links:
+  docs.opendefence.fi: https://docs.opendefence.fi
+footer_content: "Unreleased: API version 1 may still change."
