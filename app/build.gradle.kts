@@ -203,7 +203,7 @@ android {
     val serviceSigners = "SERVICE_SIGNERS_SHA256"
     buildTypes {
         debug {
-            matchingFallbacks += "sdk" // takdev's devkit variants; which mode TPP builds in is unproven (D7)
+            matchingFallbacks += "sdk" // takdev's devkit variants, which TPP builds with
             // The ATAK SDK's development key, from the root build script: public, so trusted in debug builds only.
             buildConfigField("String[]", serviceSigners, "{\"$sdkKeySha256\"}")
         }
