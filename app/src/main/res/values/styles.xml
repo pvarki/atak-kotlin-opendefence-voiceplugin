@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Derived from TAK-XVoice app/src/main/res/layout/xv_main.xml and xv_settings.xml at odvoice-port-base (f0209df),
+     Copyright 2026 XV contributors; modified by OpenDefence: the pane's control styles. -->
 <resources>
     <!-- ATAK's own theme is dark Holo. Code sets this resource, not the deprecated android.R.style field. -->
     <style name="PluginTheme" parent="@android:style/Theme.Holo" />

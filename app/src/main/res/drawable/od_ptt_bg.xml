@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The PTT at rest, after TAK-XVoice's xv_button_bg (odvoice-port-base, f0209df): held, it shows an amber outline,
-     never the transmitting red, until the service says the burst is on the air. -->
+<!-- Derived from TAK-XVoice app/src/main/res/drawable/xv_button_bg.xml at odvoice-port-base (f0209df), Copyright 2026
+     XV contributors; modified by OpenDefence: the PTT at rest. Held, it shows an amber outline, never the
+     transmitting red, until the service says the burst is on the air. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
         <shape android:shape="rectangle">

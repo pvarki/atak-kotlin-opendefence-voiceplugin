@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Derived from TAK-XVoice app/src/main/java/com/atakmap/android/xv/ui/XvDropDownReceiver.kt at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
 package fi.opendefence.atak.voice
 
 import android.content.Context
