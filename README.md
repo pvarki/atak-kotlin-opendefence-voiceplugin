@@ -119,3 +119,9 @@ always upgrades.
 | CI cache, SBOM, PGP verification                     | CI time hurts, or TPP or a customer asks                             |
 | CODEOWNERS                                           | Harness adoption, with real names; then require code-owner review    |
 | A styles repository                                  | Two shipped plugins share real UI code beyond one theme              |
+
+## Licence
+
+OpenDefence Voice is proprietary software. Copyright 2026 OpenDefence. All rights reserved ([LICENSE](LICENSE)). The
+parts that [NOTICE](NOTICE) lists are open-source software under their own licences, and their texts are the
+`LICENSE-*.txt` files. The APK carries LICENSE, NOTICE and those texts under `assets/licenses/`.
