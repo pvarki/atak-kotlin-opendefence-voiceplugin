@@ -20,7 +20,9 @@ nothing visible changes.
 - A JDK 17 to 24: Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works; CI uses Temurin 17.
 - The Android SDK with `platforms;android-36` and `build-tools;35.0.0` (AGP 8.13's default). The build never
   downloads SDK packages.
-- The ATAK CIV 5.6.0.18 SDK from TAK.gov.
+- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.18 for 5.6 (`main`) and 5.8.0.7 for
+  5.8 (`atak-5.8`, [MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in
+  this repo.
 - prek and bump-my-version, per user (`uv tool install prek`, `uv tool install bump-my-version`), and for the
   release checks the SDK's `cmdline-tools;latest` (apkanalyzer).
 - `local.properties` (gitignored), with the SDK's own development key for debug builds:
@@ -34,13 +36,25 @@ nothing visible changes.
   takDebugKeyPassword=<the same place>
   ```
 
+  To build both lines from one checkout, replace `sdk.path` with `sdk.path.5.6=<5.6 SDK folder>` and
+  `sdk.path.5.8=<5.8 SDK folder>`: takdev reads a plain `sdk.path` before anything else, so it would build every line
+  against that SDK, and the build refuses that. Both SDKs ship the same development key.
+
+  A build uses one SDK folder for takdev and `main.jar`, and fails unless that folder holds the line's SDK release
+  (the line table in `app/build.gradle.kts`). With no `sdk.path` set, a checkout in an SDK's `samples/` folder uses
+  that SDK. A checkout inside another SDK or an ATAK source tree fails, because takdev would take that `main.jar`.
+
   Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch takdev to devkit mode, which
-  fails dependency verification until its hashes are recorded (template plan, D7), and its `takdev.plugin` must
-  name the jar, not a folder.
+  fails dependency verification until its hashes are recorded (template plan, D7), and the build refuses its
+  `takdev.plugin`: takdev comes from the SDK folder.
 
 ## Commands
 
-See [AGENTS.md](AGENTS.md#commands).
+See [AGENTS.md](AGENTS.md#commands). The full gate builds the line that `atakVersion` in `gradle.properties` names,
+5.6 on `main`. The 5.8 line from the same checkout, with `sdk.path.5.8` in `local.properties` or
+`-Psdk.path=<5.8 SDK folder>`: `./gradlew -PatakVersion=5.8.0 check :app:assembleCivDebug :app:assembleCivRelease`.
+A plugin loads only in the ATAK line it was built for: install the developer ATAK of that line (`atak.apk` in its
+SDK folder).
 
 ## Device tests
 
@@ -89,21 +103,24 @@ device.
 | ATAK        | minSdk | Handsets                    | PTT                                                                                                | Codec                                       | Verified | By         |
 | ----------- | ------ | --------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------- | ---------- |
 | 5.6.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
+| 5.8.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 
 Origin: template v1.0.0+261011 (25b9598).
 
 ## Versioning
 
 `X.Y.Z+YYMMDD` in `.bumpversion.toml`, written into `gradle.properties` by `bump-my-version`. The Android
-versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`), so moving to a newer ATAK
-always upgrades.
+versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`, ATAK 5.8 `508010203`), so moving
+to a newer ATAK always upgrades. Both lines carry the same version.
 
 ## Rulesets (set by hand; templates do not copy them)
 
-- `main`: a PR with one approval and last-push approval, linear history, rebase merging only (turn off squash
-  and merge commits in the repo settings), no force-push, deletion or bypass, and these required checks:
+- `main`: a PR with one approval and last-push approval, linear history, rebase as the only allowed merge method
+  (turn off squash merging in the repo settings), no force-push, deletion or bypass, and these required checks:
   `general-check / Run Pre-Commit Checks using Prek`, `general-check / Validate .bumpversion.toml` and
   `sdk-free`. Require code-owner review once CODEOWNERS exists.
+- `atak-5.8`: as `main`, but without linear history and with merge commits as the only allowed merge method,
+  because it takes `main` by merging. The repo settings allow merge commits for it.
 - `refs/tags/v*`: block updates and deletions, with no bypass. Creation stays open, so the release job can tag.
 
 ## Cut on purpose, and when to add it
