@@ -150,6 +150,29 @@ apply(plugin = "atak-takdev-plugin")
 // ndkVersion, it starts the Android SDK's sdkmanager, which downloads outside dependency verification. Voice has no
 // native code and needs no NDK.
 tasks.matching { it.name == "installRequiredNdk" }.configureEach { enabled = false }
+// Devkit mode: takdev logs only "Failed to resolve remote" when the SDK does not resolve. Resolve the SDK release
+// itself and name the version found or each failure's causes; Gradle's messages carry no credentials.
+if (devKit) {
+    val sdk = extra["atakSdkVersion"] as String
+
+    fun causes(t: Throwable) = generateSequence(t) { it.cause }.joinToString(" <- ") { it.message?.lineSequence()?.first() ?: "$it" }
+    for (module in listOf("api", "javadoc")) {
+        val probe = configurations.detachedConfiguration(dependencies.create("com.atakmap.app.civ.common:$module:$sdk"))
+        probe.incoming.resolutionResult.root.dependencies.forEach {
+            when (it) {
+                is org.gradle.api.artifacts.result.ResolvedDependencyResult -> logger.lifecycle("ATAK SDK $module: ${it.selected.id}")
+                is org.gradle.api.artifacts.result.UnresolvedDependencyResult -> logger.lifecycle("ATAK SDK $module: ${causes(it.failure)}")
+            }
+        }
+        probe.incoming
+            .artifactView {
+                lenient(
+                    true,
+                )
+            }.artifacts.failures
+            .forEach { logger.lifecycle("ATAK SDK $module artifact: ${causes(it)}") }
+    }
+}
 
 repositories {
     // takdev adds a project repository, which hides the settings repositories here.
