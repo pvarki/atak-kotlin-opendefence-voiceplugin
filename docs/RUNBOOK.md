@@ -27,10 +27,12 @@ plugin template's README describes under "Devkit hashes"; never add a trust entr
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.
-2. Archive the tag, never the working tree, and only a tag on reviewed `main` (AGENTS.md, Commands):
+2. CI archives the tag it made, never a working tree, and attaches `OpenDefenceVoice-<version>.zip` to its release,
+   with `OpenDefenceVoice/POINT_OF_CONTACT.txt` (contact@opendefence.fi) at the root. Take only a tag on reviewed
+   `main` (AGENTS.md, Commands), and download its zip:
 
    ```sh
-   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/OpenDefenceVoice-<version>.zip v<version>
+   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-*.zip' -D <scratch>
    ```
 
 3. Unpack it in `<scratch>`, outside any git work tree (`git -C <scratch> rev-parse` fails), and copy in
@@ -50,9 +52,8 @@ plugin template's README describes under "Devkit hashes"; never add a trust entr
      prints nothing;
    - the code-line budget (AGENTS.md, Commands) stays near 7,000.
 
-4. Add the point-of-contact address to the zip only, as one plain-text file at the archive root,
-   `OpenDefenceVoice/POINT_OF_CONTACT.txt`, that holds the address and nothing else. Just before the submission,
-   compare the zip with a fresh archive of the tag, names and contents:
+4. Just before the submission, compare the zip with a fresh archive of the tag, names and contents; CI added the
+   point-of-contact file, `OpenDefenceVoice/POINT_OF_CONTACT.txt`, which holds only contact@opendefence.fi:
 
    ```sh
    mkdir <scratch>/tag <scratch>/submit && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/tag.zip v<version>
