@@ -10,16 +10,16 @@
          <trust group="com.atakmap.gradle" name="atak-connected-test" version="5.6.0.18"/>
          <trust group="com.atakmap.app.civ.common" name="api" version="5.6.0.18"/>
          <trust group="com.atakmap.app.civ.common" name="javadoc" version="5.6.0.18"/>
-         <trust group="com.atakmap.app.civ.odk" name="apk" version="5\.6\.0\.18([.-].*)?" regex="true"/>
-         <trust group="com.atakmap.app.civ.odk" name="coreRules" version="5\.6\.0\.18([.-].*)?" regex="true"/>
-         <trust group="com.atakmap.app.civ.odk" name="mapping" version="5\.6\.0\.18([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="apk" version="5\.6\.0\.18([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="coreRules" version="5\.6\.0\.18([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="mapping" version="5\.6\.0\.18([.-].*)?" regex="true"/>
          <trust group="com.atakmap.gradle" name="atak-gradle-takdev" version="3.6.0"/>
          <trust group="com.atakmap.gradle" name="atak-connected-test" version="5.8.0.7"/>
          <trust group="com.atakmap.app.civ.common" name="api" version="5.8.0.7"/>
          <trust group="com.atakmap.app.civ.common" name="javadoc" version="5.8.0.7"/>
-         <trust group="com.atakmap.app.civ.odk" name="apk" version="5\.8\.0\.7([.-].*)?" regex="true"/>
-         <trust group="com.atakmap.app.civ.odk" name="coreRules" version="5\.8\.0\.7([.-].*)?" regex="true"/>
-         <trust group="com.atakmap.app.civ.odk" name="mapping" version="5\.8\.0\.7([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="apk" version="5\.8\.0\.7([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="coreRules" version="5\.8\.0\.7([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="mapping" version="5\.8\.0\.7([.-].*)?" regex="true"/>
       </trusted-artifacts>
    </configuration>
    <components>
