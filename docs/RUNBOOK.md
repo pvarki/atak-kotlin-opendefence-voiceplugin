@@ -6,7 +6,8 @@ nav_order: 8
 # Release and support runbook
 
 One release is one TPP zip for one ATAK baseline. The baseline is `atakVersion` in `gradle.properties`, fixed in
-the tag; a second baseline is a second release from its own tag.
+the tag; a second baseline is a second release from its own tag, on its own branch
+([MAINTAINING.md](../MAINTAINING.md#atak-lines)).
 
 ## Before the merge
 
