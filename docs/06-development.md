@@ -12,16 +12,20 @@ building, testing and releasing ODVoice.
 
 - **A JDK 17 to 24.** Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works, and CI uses Temurin 17.
 - **The Android SDK** with `platforms;android-36` and `build-tools;35.0.0`. The build never downloads SDK packages.
-- **The ATAK-CIV 5.6.0.18 SDK** from TAK.gov. It may not be redistributed: never in git, a CI cache, an artifact or a
-  zip.
+- **The ATAK-CIV SDK** from TAK.gov for each ATAK line you build: 5.6.0.18 for 5.6 (`main`) and 5.8.0.7 for 5.8
+  (`atak-5.8`). It may not be redistributed: never in git, a CI cache, an artifact or a zip.
 - **prek and bump-my-version,** one per user: `uv tool install prek` and `uv tool install bump-my-version`. The release
   checks also need the SDK's `cmdline-tools;latest`, for `apkanalyzer`.
 - **`local.properties`,** which git ignores, with `sdk.dir`, `sdk.path` and the SDK's own development key for debug
   builds: `takDebugKeyFile`, `takDebugKeyFilePassword`, `takDebugKeyAlias` and `takDebugKeyPassword`. Settings come from
-  `-P` or `local.properties` only, never from the committed `gradle.properties`.
+  `-P` or `local.properties` only, never from the committed `gradle.properties`. A checkout that builds both lines
+  names each SDK as `sdk.path.5.6` and `sdk.path.5.8` instead, with no `sdk.path`: takdev reads a plain `sdk.path`
+  first, so the build refuses one that is not the line's SDK.
 
-Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch takdev to devkit mode, which fails
-dependency verification until its hashes are recorded, and its `takdev.plugin` must name the jar, not a folder.
+A build uses one SDK folder for takdev and `main.jar`, and fails unless it holds the line's SDK release, which the line
+table in `app/build.gradle.kts` pins. Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch
+takdev to devkit mode, which fails dependency verification until its hashes are recorded, and the build refuses its
+`takdev.plugin`: takdev comes from the SDK folder.
 
 ## What builds without the SDK
 
@@ -34,6 +38,7 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Test without the SDK                | `./gradlew -PsdkFree=true check`                                                                                                                         |
 | The full local gate                 | `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then the `INTERNET` check below                                                         |
+| The other ATAK line's gate          | The same with `-PatakVersion=5.8.0` (or `5.6.0`); run both lines' gates before a PR                                                                      |
 | Lint and format                     | `prek run --all-files`, and `./gradlew ktlintFormat`                                                                                                     |
 | Hooks, once per clone               | `prek install --hook-type pre-commit --hook-type commit-msg`                                                                                             |
 | Bump the version, once per PR, last | `bump-my-version bump <part>`, where the part is `patch`, `minor` or `major`                                                                             |
@@ -43,7 +48,8 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
   `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`.
 - **A dependency change:** empty `<components>` in `gradle/verification-metadata.xml`, because Gradle never prunes it.
   From an empty `GRADLE_USER_HOME`, run
-  `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then the full gate the same way.
+  `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate the
+  same way.
   Add the other OS's hash by hand for each OS-specific artifact, after checking its sha1 against the repository's
   published one, and review the diff.
 - **Coverage floors:** `check` fails below them, and a run with no tests counts as 0 %. `:core` needs 75 % of

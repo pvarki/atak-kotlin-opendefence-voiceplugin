@@ -250,6 +250,8 @@ the AUDIT lines.
 
 ## Versions and ATAK baselines
 
-One build serves one ATAK major and minor: `atakVersion` in `gradle.properties`, 5.6.0 today. The plugin's version is
-`X.Y.Z+YYMMDD`, and the Android `versionCode` puts the ATAK baseline first, so ATAK 5.6 with 1.2.3 gives `506010203` and
-a newer ATAK always upgrades. A new ATAK baseline is a new build, and a new release from its own tag.
+One build serves one ATAK line, a major and minor: `atakVersion` in `gradle.properties`, 5.6.0 on `main` and 5.8.0 on
+`atak-5.8`, from the same source tree. The line table in `app/build.gradle.kts` pins each line's SDK release, its
+`main.jar` and its takdev. The plugin's version is `X.Y.Z+YYMMDD`, and the Android `versionCode` puts the ATAK baseline
+first, so ATAK 5.6 with 1.2.3 gives `506010203`, 5.8 gives `508010203`, and a newer ATAK always upgrades. Each line is
+its own release from its own tag ([MAINTAINING.md](../MAINTAINING.md#atak-lines)).
