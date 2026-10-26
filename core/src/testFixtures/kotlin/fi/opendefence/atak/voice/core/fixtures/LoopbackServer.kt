@@ -156,7 +156,8 @@ class LoopbackServer private constructor(
             val trust = KeyStore.getInstance("PKCS12").apply { load(null, null) }
             clientCa.forEachIndexed { i, cert -> trust.setCertificateEntry("ca$i", cert) }
             val tmf = TrustManagerFactory.getInstance("PKIX").apply { init(trust) }
-            return SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, tmf.trustManagers, null) }
+            // A TLSv1.3 context still serves TLS 1.2 when [tls] enables only that, for the refusal cases.
+            return SSLContext.getInstance("TLSv1.3").apply { init(kmf.keyManagers, tmf.trustManagers, null) }
         }
     }
 }

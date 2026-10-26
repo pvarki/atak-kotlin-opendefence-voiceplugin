@@ -31,15 +31,17 @@ internal object Tls {
     private val random = SecureRandom()
 
     /**
-     * A socket factory that trusts exactly [Dial.anchors] and presents [Dial.key]. An empty anchor set writes
-     * AUDIT `tls_rejected reason=no_anchor` and throws [GeneralSecurityException] before any connection.
+     * A socket factory that trusts exactly [Dial.anchors] and presents [Dial.key], from a TLSv1.3 context. A
+     * context's name only sets its sockets' defaults, so [harden] still pins each socket to TLS 1.3. An empty
+     * anchor set writes AUDIT `tls_rejected reason=no_anchor` and throws [GeneralSecurityException] before any
+     * connection.
      */
     fun socketFactory(d: Dial): SSLSocketFactory {
         if (d.anchors.isEmpty()) {
             log.log(Audit, "tls_rejected reason=no_anchor")
             throw GeneralSecurityException("no trust anchor")
         }
-        val context = SSLContext.getInstance("TLS")
+        val context = SSLContext.getInstance(TLS13)
         context.init(keyManagers(d.key), trustManagers(d.anchors), null)
         return context.socketFactory
     }

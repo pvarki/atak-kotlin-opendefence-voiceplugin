@@ -66,7 +66,7 @@ class TlsTrustTest {
         withDefaultTrustStore(public.cert) {
             // The premise: the platform's default trust manager accepts this server.
             val defaults = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
-            val platform = SSLContext.getInstance("TLS").apply { init(null, defaults.trustManagers, null) }
+            val platform = SSLContext.getInstance("TLSv1.3").apply { init(null, defaults.trustManagers, null) }
             dial(platform.socketFactory, server.port).close()
             // Our anchors alone, never the platform's on top of them.
             assertChainRefused(assertFailsWith<SSLHandshakeException> { dial(server, ours.cert) })
