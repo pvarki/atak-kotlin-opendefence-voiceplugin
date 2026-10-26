@@ -148,11 +148,16 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
   against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
-- TPP builds in devkit mode (`-Ptakrepo.force`, `.url`, `.user`, `.password`): takdev and the SDK
-  (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`, `:mapping` and `:apk`) come
-  from artifacts.tak.gov, pinned to the line table's SDK release and from that repo only. Nobody here can hash them,
-  so `verification-metadata.xml` trusts exactly those pins (owner decision 2026-10-26); the fence accepts no other
-  trust. A new line or SDK release adds its own exact pins. The build in RUNBOOK step 3 runs in local mode.
+- TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password`; its log does not show how it sets them):
+  takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, `com.atakmap.app.civ.odk:coreRules`, `:mapping`
+  and `:apk`) come from artifacts.tak.gov, pinned to the line table's SDK release and from that repo only. Nobody here
+  can hash them, so `verification-metadata.xml` trusts exactly those pins (owner decision 2026-10-26); the fence accepts
+  no other trust. A new line or SDK release adds its own exact pins. The build in RUNBOOK step 3 runs in local mode.
+- TPP's init script routes every repository through TAK's mirror first, which serves the Gradle Plugin Portal's
+  copies: `also-trust` holds their exact sha256 where the bytes differ from Central's or Google's. After a Kotlin or
+  AGP bump, build `:app:assembleCivRelease` from an empty Gradle home with an init script that puts
+  `gradlePluginPortal()` first in `pluginManagement` and `dependencyResolutionManagement`, compare each failing
+  artifact with its Central or Google copy, and add an exact `also-trust` for it.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
 - ODMain's in-ATAK contract (`contract/IN-ATAK.md`, version 1, unreleased) and its bar fixtures (`BarApiTest.kt`,
