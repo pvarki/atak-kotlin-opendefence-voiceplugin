@@ -18,6 +18,10 @@ import kotlin.test.assertNotNull
 
 /** The SDK's development key, the debug build's one service pin. */
 private const val SDK_KEY = "ccb0994def1e512877a02bf84ef1099ebae3d156dd78e638b77f5c31c9ac7234" // pragma: allowlist secret
+
+/** Play Store ATAK-CIV's signer, which TPP is assumed to sign this APK with: the release build's only pin. */
+private const val PLAY_ATAK = "94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da" // pragma: allowlist secret
+
 private const val PKG = "fi.opendefence.atak.voice"
 
 /** PlantClient's rules (plan §11.3, §11.6, §7 S9 commit 5) over a fake service; main is a queue the test runs. */
@@ -635,13 +639,10 @@ class PlantClientTest {
     }
 
     @Test
-    fun `debug pins exactly the SDK development key, release pins nothing`() {
+    fun `debug pins exactly the SDK development key, release exactly Play ATAK's signer`() {
         val pins = BuildConfig.SERVICE_SIGNERS_SHA256.map(PlantClient::sha256Of)
-        if (BuildConfig.DEBUG) {
-            assertContentEquals(PlantClient.sha256Of(SDK_KEY), pins.single())
-        } else {
-            assertEquals(emptyList(), pins) // the SDK key is public: a release binds no service until its pin is known
-        }
+        // The SDK key is public: never in a release.
+        assertContentEquals(PlantClient.sha256Of(if (BuildConfig.DEBUG) SDK_KEY else PLAY_ATAK), pins.single())
     }
 
     @Test

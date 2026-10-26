@@ -139,9 +139,15 @@ android {
             buildConfigField("String[]", serviceSigners, "{\"$sdkKeySha256\"}")
         }
         release {
-            // Unsigned: TAK.gov's TPP signs it. Its signer is not known yet (Q10, N5): with no pin, a release
-            // build binds no service.
-            buildConfigField("String[]", serviceSigners, "{}")
+            // Unsigned: TAK.gov's TPP signs it. This pins Play Store ATAK-CIV's signer (com.atakmap.app.civ
+            // 5.6.0.12, read with apksigner on 2026-10-26), assuming TPP signs our APK with that key; RUNBOOK step
+            // 5's apksigner check confirms or corrects it (Q10, N5). A wrong pin fails closed: the release binds no
+            // service.
+            buildConfigField(
+                "String[]",
+                serviceSigners,
+                "{\"94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da\"}", // pragma: allowlist secret
+            )
             isMinifyEnabled = true
             proguardFiles("proguard-rules.pro") // never proguard-android-optimize.txt
             matchingFallbacks += "odk"
