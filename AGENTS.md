@@ -33,7 +33,7 @@ from the unreleased harness branch.
 - TPP zip, only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md`):
 
   ```sh
-  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=odvoice/ -o <scratch>/odvoice-<version>.zip v<version>
+  git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/OpenDefenceVoice-<version>.zip v<version>
   ```
 
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`

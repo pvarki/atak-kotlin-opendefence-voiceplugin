@@ -21,7 +21,7 @@ the tag; a second baseline is a second release from its own tag.
 2. Archive the tag, never the working tree, and only a tag on reviewed `main` (AGENTS.md, Commands):
 
    ```sh
-   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=odvoice/ -o <scratch>/odvoice-<version>.zip v<version>
+   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/OpenDefenceVoice-<version>.zip v<version>
    ```
 
 3. Unpack it in `<scratch>`, outside any git work tree (`git -C <scratch> rev-parse` fails), and copy in
@@ -30,7 +30,7 @@ the tag; a second baseline is a second release from its own tag.
 
    ```sh
    mkdir -p <scratch>/bin && printf '#!/bin/sh\necho "git $*" >> <scratch>/git-trap.log\nexit 127\n' > <scratch>/bin/git && chmod +x <scratch>/bin/git
-   cd <scratch>/odvoice && PATH=<scratch>/bin:$PATH ./gradlew --no-daemon check :app:assembleCivRelease
+   cd <scratch>/OpenDefenceVoice && PATH=<scratch>/bin:$PATH ./gradlew --no-daemon check :app:assembleCivRelease
    ```
 
    `<scratch>/git-trap.log` must stay absent: if takdev calls `git`, stop and raise it with the owner. `check` fails
@@ -42,18 +42,18 @@ the tag; a second baseline is a second release from its own tag.
    - the code-line budget (AGENTS.md, Commands) stays near 7,000.
 
 4. Add the point-of-contact address to the zip only, as one plain-text file at the archive root,
-   `odvoice/POINT_OF_CONTACT.txt`, that holds the address and nothing else. Just before the submission, compare the
-   zip with a fresh archive of the tag, names and contents:
+   `OpenDefenceVoice/POINT_OF_CONTACT.txt`, that holds the address and nothing else. Just before the submission,
+   compare the zip with a fresh archive of the tag, names and contents:
 
    ```sh
-   mkdir <scratch>/tag <scratch>/submit && git archive --format=zip --prefix=odvoice/ -o <scratch>/tag.zip v<version>
-   unzip -q <scratch>/tag.zip -d <scratch>/tag && unzip -q <scratch>/odvoice-<version>.zip -d <scratch>/submit
+   mkdir <scratch>/tag <scratch>/submit && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/tag.zip v<version>
+   unzip -q <scratch>/tag.zip -d <scratch>/tag && unzip -q <scratch>/OpenDefenceVoice-<version>.zip -d <scratch>/submit
    diff -r <scratch>/tag <scratch>/submit
    ```
 
-   It prints exactly one line, `Only in <scratch>/submit/odvoice: POINT_OF_CONTACT.txt`; any other line stops the
-   release. The named TAK.gov account holder then submits the zip to the Third-Party Pipeline, which builds and
-   signs the release.
+   It prints exactly one line, `Only in <scratch>/submit/OpenDefenceVoice: POINT_OF_CONTACT.txt`; any other line
+   stops the release. The named TAK.gov account holder then submits the zip to the Third-Party Pipeline, which builds
+   and signs the release.
 
 5. Check the TPP-signed APK, the one that ships, before the E2 PR. The lists live in `app/build.gradle.kts`:
    - `apksigner verify --print-certs <apk>` names TPP's signer. Both release pins hold Play Store ATAK-CIV's
