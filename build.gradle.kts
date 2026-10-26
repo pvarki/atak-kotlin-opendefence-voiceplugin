@@ -17,10 +17,10 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
 }
 
-// Settings come from any Gradle property source, as the SDK's own template reads them (TPP's log does not show how it
-// sets takrepo.*), else the gitignored local.properties; never from a committed gradle.properties. Read once here; the
-// modules take extra["prop"], and extra["localProperties"] for what only local.properties says (the root project is
-// configured before them).
+// Settings come from any Gradle property source, as the SDK's own template reads them, else the gitignored
+// local.properties. TPP's build host writes its own into gradle.properties; the commit hook keeps them out of the
+// committed one (gradle-properties-build-host). Read once here; the modules take extra["prop"], and
+// extra["localProperties"] for what only local.properties says (the root project is configured before them).
 val localProperties =
     Properties().apply {
         rootDir
@@ -31,27 +31,17 @@ val localProperties =
     }
 val prop: (String) -> String? = { key -> findProperty(key)?.toString() ?: localProperties.getProperty(key) }
 
-// A committed setting would reach every build, TPP's included, and takrepo.url picks where the trusted com.atakmap
-// artifacts come from.
-val committed =
-    allprojects
-        .map { it.projectDir.resolve("gradle.properties") }
-        .filter { it.isFile }
-        .flatMap { file ->
-            Properties()
-                .apply { file.reader().use(::load) }
-                .let { p -> p.stringPropertyNames().map { it to p.getProperty(it) } }
-        }
-// Gradle also turns systemProp.org.gradle.project.<key> and -Dorg.gradle.project.<key> (in org.gradle.jvmargs) into
-// project properties.
-check(
-    committed.none { (key, value) ->
-        key.startsWith("takrepo.") || key == "sdk.path" || key.startsWith("sdk.path.") || key == "takdev.plugin" ||
-            "org.gradle.project." in key || "org.gradle.project." in value
-    },
-) {
-    "takrepo.*, sdk.path, sdk.path.<line>, takdev.plugin and org.gradle.project.* must not be in a committed gradle.properties"
-}
+// Which build-host settings gradle.properties carries, by name only: their values may hold the TAK credential.
+allprojects
+    .map { it.projectDir.resolve("gradle.properties") }
+    .filter { it.isFile }
+    .flatMap { file ->
+        Properties()
+            .apply { file.reader().use(::load) }
+            .stringPropertyNames()
+            .filter { it.startsWith("takrepo.") || it.startsWith("sdk.path") || it == "takdev.plugin" || "org.gradle.project." in it }
+    }.takeIf { it.isNotEmpty() }
+    ?.let { logger.lifecycle("gradle.properties sets ${it.sorted().joinToString()}") }
 extra["prop"] = prop
 extra["localProperties"] = localProperties
 

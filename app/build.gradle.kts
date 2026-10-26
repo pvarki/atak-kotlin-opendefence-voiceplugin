@@ -6,6 +6,7 @@ import javax.inject.Inject
 buildscript {
     // This block compiles on its own, without the imports or the script's other declarations.
     // Settings come from any Gradle property source or the gitignored local.properties, read by the root build script.
+    // TPP's build host writes its own into gradle.properties (gradle-properties-build-host keeps them out of git).
     @Suppress("UNCHECKED_CAST")
     val prop = project.rootProject.extensions.extraProperties["prop"] as (String) -> String?
     val local = project.rootProject.extensions.extraProperties["localProperties"] as java.util.Properties
@@ -59,6 +60,7 @@ buildscript {
     }
     dependencies {
         if (takrepo != null) {
+            project.logger.lifecycle("ATAK SDK $sdkVersion: devkit mode, from ${java.net.URI(takrepo).host}")
             classpath("com.atakmap.gradle:atak-gradle-takdev:$takdevVersion") // exact pin, never a dynamic version
         } else {
             fun sha256(file: File): String? {
@@ -95,6 +97,7 @@ buildscript {
             project.extensions.extraProperties["sdk.path"] = sdk.path
             val jar = sdk.resolve("atak-gradle-takdev.jar")
             check(sha256(jar) == takdevSha256) { "$jar is not takdev $takdevVersion, which the ATAK $sdkVersion SDK ships" }
+            project.logger.lifecycle("ATAK SDK $sdkVersion: local, $sdk")
             classpath(files(jar))
         }
     }

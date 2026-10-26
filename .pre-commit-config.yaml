@@ -119,6 +119,15 @@ repos:
         entry: '<trust\s(?!file="\.\*-(javadoc|sources)\[\.\]jar" regex="true"/>|group="com\.atakmap\.gradle" name="atak-gradle-takdev" version="[0-9]+\.[0-9]+\.[0-9]+"/>|group="com\.atakmap\.gradle" name="atak-connected-test" version="[0-9]+(\.[0-9]+){3}"/>|group="com\.atakmap\.app\.civ\.common" name="(api|javadoc)" version="[0-9]+(\.[0-9]+){3}"/>|group="com\\\.atakmap\\\.app\\\.civ\\\.odk" name="(apk|coreRules|mapping)" version="[0-9]+(\\\.[0-9]+){3}\(\[\.-\]\.\*\)\?" regex="true"/>|group="[A-Za-z0-9_.-]+" name="(?P<n>[A-Za-z0-9_.-]+)" version="(?P<v>[A-Za-z0-9_.-]+)" file="(?P=n)-(?P=v)\.pom" reason="TPP mirror strips its repositories"/>)|<verify-metadata>\s*false|<verify-signatures>\s*true|<trusted-key\b|org\.gradle\.dependency\.verification'
         args: [--multiline]
         files: '^gradle/verification-metadata\.xml$|^gradle\.properties$'
+      # TPP's build host writes its own settings into gradle.properties. A committed one must not set them first:
+      # takrepo.url picks where the trusted com.atakmap artifacts come from, and Gradle turns
+      # systemProp.org.gradle.project.<key> and -Dorg.gradle.project.<key> in org.gradle.jvmargs into project properties.
+      - id: gradle-properties-build-host
+        name: gradle.properties leaves build-host settings to the build host
+        language: pygrep
+        stages: [pre-commit]
+        entry: '^\s*(takrepo\.|sdk\.path|takdev\.plugin)|org\.gradle\.project\.'
+        files: '(^|/)gradle\.properties$'
       # wrapper-validation checks the jar only, never the distribution.
       - id: gradle-wrapper-pinned
         name: The Gradle distribution is pinned by sha256
