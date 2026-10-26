@@ -107,7 +107,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
 - One build per ATAK line (major.minor), from one source tree. `main` names 5.6, the line Google Play ships, and CI
   bakes each line's TPP zip from the same tag (MAINTAINING.md). Code compiles and behaves on every line through the
-  API their main.jars share: no reflection, no version checks.
+  API their main.jars share: no reflection, no version checks. Code that only one line needs goes in
+  `app/src/atak<major.minor>/kotlin`, which only that line compiles; review covers it, as Voice has no class scan, and
+  the full gate runs on every line.
 - A new line adds an entry to the line table in `app/build.gradle.kts`: its SDK release, the sha256 of that SDK's
   `main.jar` and `atak-gradle-takdev.jar`, and takdev's version. The lines share the catalog's `kotlinStdlib`, the
   ATAK-ships list and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, the first part

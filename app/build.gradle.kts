@@ -187,6 +187,8 @@ android {
         versionName = pluginVersion
         versionCode = versionCodeOf(pluginVersion, atakVersion)
     }
+    // Code that only one ATAK line needs: src/atak<major.minor>/kotlin, built only when atakVersion names that line.
+    sourceSets["main"].kotlin.srcDir("src/atak${atakVersion.substringBeforeLast('.')}/kotlin")
     flavorDimensions += "application"
     productFlavors {
         create("civ") {
