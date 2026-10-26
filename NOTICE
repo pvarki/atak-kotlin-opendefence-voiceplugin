@@ -1,13 +1,18 @@
 OpenDefence Voice
+Copyright 2026 OpenDefence. All rights reserved.
 
-The APK carries this NOTICE, the Apache License 2.0 text (LICENSE) and each
-licence text named below under assets/licenses/.
+OpenDefence Voice is proprietary software (LICENSE). The parts named below come
+from open-source projects and stay under their own licences. The APK carries
+this NOTICE, LICENSE and the licence texts named below under assets/licenses/.
+LICENSE-Apache-2.0.txt is the text for the Apache-licensed parts named below; it
+does not license OpenDefence Voice itself.
 
 This product includes software derived from TAK-XVoice
 (https://github.com/TX-RX/TAK-XVoice), licensed under the Apache License,
-Version 2.0. The files taken from it name their origin in a "Derived from
-TAK-XVoice" header. They were taken at commit f0209df (tag odvoice-port-base)
-and modified by OpenDefence. TAK-XVoice's NOTICE carries this attribution:
+Version 2.0 (LICENSE-Apache-2.0.txt). The files taken from it name their origin
+in a "Derived from TAK-XVoice" header. They were taken at commit f0209df (tag
+odvoice-port-base) and modified by OpenDefence. TAK-XVoice's NOTICE carries this
+attribution:
 
   XV — ATAK voice plugin
   Copyright 2026 XV contributors
@@ -28,8 +33,8 @@ core/LICENSE-protobuf.txt (LICENSE-protobuf.txt):
   Copyright 2008 Google Inc.
 
 The plugin bundles kotlin-stdlib 2.2.0 (https://github.com/JetBrains/kotlin),
-licensed under the Apache License, Version 2.0. Its NOTICE, license/NOTICE.txt
-at tag v2.2.0, carries this attribution:
+licensed under the Apache License, Version 2.0 (LICENSE-Apache-2.0.txt). Its
+NOTICE, license/NOTICE.txt at tag v2.2.0, carries this attribution:
 
   Kotlin Compiler
   Copyright 2010-2024 JetBrains s.r.o and respective authors and developers
@@ -39,3 +44,10 @@ BSD 3-Clause licence. Its text, license/third_party/threetenbp_license.txt at
 tag v2.2.0, is app/LICENSE-threetenbp.txt (LICENSE-threetenbp.txt):
 
   Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos
+
+The Gradle wrapper, gradlew and gradle/wrapper/gradle-wrapper.jar, comes
+unchanged from Gradle (https://github.com/gradle/gradle), licensed under the
+Apache License, Version 2.0 (LICENSE-Apache-2.0.txt). The APK does not carry
+it. gradlew names its copyright in its header:
+
+  Copyright © 2015-2021 the original authors.
