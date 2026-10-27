@@ -197,13 +197,15 @@ depend on how it signs.
 
 - **Debug builds** pin the ATAK SDK's development key on both sides of the binder. Its private half is public, so debug
   builds load only in developer ATAK and belong on test handsets only.
-- **Release, the service pin:** `:app` pins `SERVICE_SIGNERS_SHA256`, the signers it accepts for ODVoice's own service,
-  to Play Store ATAK-CIV's signer, `94cf4bac…8961da`, read from `com.atakmap.app.civ` 5.6.0.12 on 2026-10-26. That
-  assumes TPP signs ODVoice's APK with the same key. Step 5 of the [release runbook](RUNBOOK.md) checks it on the signed
-  APK with `apksigner verify --print-certs`. A wrong pin fails closed: the release binds no service, and the pane says
-  "Audio service not trusted".
-- **Release, the caller pin:** `:audio`'s `ATAK_SIGNERS` holds the same digest, and `ATAK_PACKAGES` is
-  `com.atakmap.app.civ`, so only Play ATAK may attach.
+- **Release, the service pin:** `:app` binds ODVoice's service only if the plugin package is signed with one of
+  `SERVICE_SIGNERS_SHA256`: TPP's plugin signer, TAK Product Center's "ATAK Untrusted Plugin Release" key,
+  `f24a3805…bb8c17`, read with `apksigner` from TPP's signed 1.15.4 on 2026-10-27. TPP signs every third-party plugin
+  with that key, so the pin proves the service is TPP-signed, not that it is ODVoice's. It refuses a package swapped for
+  one signed with another key, a debug build for one, but not another TPP-signed APK under ODVoice's package name. Step
+  5 of the [release runbook](RUNBOOK.md) checks every TPP-signed APK against it. A wrong pin fails closed: the release
+  binds no service, and the pane says "Audio service not trusted".
+- **Release, the caller pin:** `:audio`'s `ATAK_SIGNERS` holds ATAK-CIV's signer, `94cf4bac…8961da` (Play's 5.6.0.12
+  and TAK.gov's 5.8.0.8), and `ATAK_PACKAGES` is `com.atakmap.app.civ`, so only that ATAK may attach.
 - **Not pinned yet:** TAK.gov's own ATAK-CIV download.
 - **The release candidate run:** device test run 5 uses the release build type and fails, rather than skips, unless the
   test APK is SDK-signed and the release pins refuse it.

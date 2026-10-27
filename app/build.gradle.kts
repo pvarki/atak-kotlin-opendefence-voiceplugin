@@ -232,14 +232,14 @@ android {
             buildConfigField("String[]", serviceSigners, "{\"$sdkKeySha256\"}")
         }
         release {
-            // Unsigned: TAK.gov's TPP signs it. This pins Play Store ATAK-CIV's signer (com.atakmap.app.civ
-            // 5.6.0.12, read with apksigner on 2026-10-26), assuming TPP signs our APK with that key; RUNBOOK step
-            // 5's apksigner check confirms or corrects it (Q10, N5). A wrong pin fails closed: the release binds no
-            // service.
+            // Unsigned: TAK.gov's TPP signs it, with TAK Product Center's "ATAK Untrusted Plugin Release" key (read with
+            // apksigner from TPP's signed 1.15.4 on 2026-10-27). TPP signs every third-party plugin with it, so it keeps out
+            // other keys and does not prove the APK is ours (docs/04-security.md). RUNBOOK step 5 checks every TPP-signed
+            // APK against this pin. A wrong pin fails closed: the release binds no service.
             buildConfigField(
                 "String[]",
                 serviceSigners,
-                "{\"94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da\"}", // pragma: allowlist secret
+                "{\"f24a38057275fcecf67be975ab803d12f75dc23581bef69cba9eb03a15bb8c17\"}", // pragma: allowlist secret
             )
             isMinifyEnabled = true
             proguardFiles("proguard-rules.pro") // never proguard-android-optimize.txt

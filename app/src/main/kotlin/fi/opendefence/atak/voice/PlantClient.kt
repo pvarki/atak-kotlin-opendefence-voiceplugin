@@ -42,8 +42,7 @@ internal enum class PlantLink {
  * The plugin's side of the voice binder (plan §2.4, §11.2, §11.3), in ATAK's process. It binds the service in
  * [pkg], the plugin's own APK, by explicit component, and only after the package's signer matched one of [pins]
  * ([signedBy]; production: `PackageManager.hasSigningCertificate` with `CERT_INPUT_SHA256`). No pin, or no
- * match, logs AUDIT `service_signer_rejected` and binds nothing; the release build has no pin yet, so it fails
- * closed.
+ * match, logs AUDIT `service_signer_rejected` and binds nothing: it fails closed.
  *
  * Every bind is a new generation: [bindGen] and [plant] are written on ATAK's main thread only and read from any
  * thread. On connect the client attaches a new listener for the new generation, and every callback of an older
