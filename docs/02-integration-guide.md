@@ -32,7 +32,8 @@ at commit 841f2da, and the contract is to be checked again when that branch reac
   Two devices with one slot would keep kicking each other off. So ODVoice derives the slot from the device UID, and
   refuses to connect without one.
 - The server certificate must chain to a CA that is named as the issuer of the device's own client certificate, and
-  name the TAK host. ODVoice accepts no other CA, public ones included.
+  name the voice server, `mumble.<domain>` for the TAK host `tak.<domain>`. ODVoice accepts no other CA, public ones
+  included, and no other name: Murmur has its own so that it never holds a key for TAK's.
 
 ### The channel tree and permissions
 
