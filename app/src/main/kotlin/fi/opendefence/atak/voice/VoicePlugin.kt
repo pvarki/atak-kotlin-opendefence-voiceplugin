@@ -28,6 +28,7 @@ import fi.opendefence.atak.voice.audio.ipc.permissionIntent
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.VoiceClient
+import fi.opendefence.atak.voice.core.VoiceHost
 import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.devices.HoldKey
 import fi.opendefence.atak.voice.devices.SamsungKey
@@ -748,11 +749,16 @@ class VoicePlugin(
             show(context.getString(R.string.status_no_tak_server))
             return
         }
+        val voiceHost = VoiceHost.of(next.host)
+        if (voiceHost == null) {
+            show(context.getString(R.string.status_no_voice_server))
+            return
+        }
         Log.i(TAG, "voice client for a new TAK server")
         val created =
             VoiceClient(
                 dial = { AtakIdentity.load(next) },
-                next.host,
+                voiceHost,
                 VoiceClient.PORT,
                 core,
                 timing = BuildConfig.DEBUG,

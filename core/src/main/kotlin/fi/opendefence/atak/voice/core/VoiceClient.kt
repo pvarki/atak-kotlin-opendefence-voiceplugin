@@ -63,7 +63,7 @@ import java.util.concurrent.TimeUnit
  */
 class VoiceClient(
     private val dial: () -> Dial,
-    /** Fixed: root A builds a new client when the TAK host changes. */
+    /** The voice server's host ([VoiceHost]). Fixed: root A builds a new client when the TAK host changes. */
     val host: String,
     private val port: Int,
     private val scheduler: ScheduledExecutorService,

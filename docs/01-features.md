@@ -14,11 +14,12 @@ supported baselines, handsets, PTT devices and the codec.
 
 ## Connection and identity
 
-- **One connection:** from ATAK's process to the TAK server's host, on TCP port 64738 (Mumble's default). It carries the
-  control messages and the voice, so there is no UDP. ODVoice announces Mumble 1.4.0, which gives it listeners while
-  Murmur keeps the legacy voice framing.
+- **One connection:** from ATAK's process to the voice server, `mumble.<domain>` for the TAK server `tak.<domain>`, on
+  TCP port 64738 (Mumble's default). It carries the control messages and the voice, so there is no UDP. ODVoice
+  announces Mumble 1.4.0, which gives it listeners while Murmur keeps the legacy voice framing.
 - **Which server:** the first TAK server that ATAK is connected to. With none, the pane says "Connect ATAK to the TAK
-  server first". A new server or port gets a new client.
+  server first". A TAK server not named `tak.<domain>` has no voice server, and the pane says so. A new server or port
+  gets a new client.
 - **The credential:** ATAK's client certificate, read from ATAK's own stores: the entry for that server first, then
   ATAK's default. It is read again before every connection, so a re-enrolled certificate applies at the next one. The
   p12 bytes and ODVoice's copy of the password are zeroed once loaded, and no field in `:app` holds the key.
@@ -27,7 +28,7 @@ supported baselines, handsets, PTT devices and the codec.
   UID, so a device keeps its slot. A blank CN, a CN that contains `---` or ends in `-`, and a blank device UID are
   refused: there is no fallback name.
 - **The trust:** TLS 1.3 only, with no fallback. The server's chain must end at a CA that is named as the issuer of
-  the device's own client certificate, and must name the TAK host. That CA comes from ATAK's truststore, or from the
+  the device's own client certificate, and must name the voice server's host. That CA comes from ATAK's truststore, or from the
   client certificate's own chain if it signed the certificate. The system's CAs are never added, and the host name is
   checked before any Mumble message goes out.
 - **The link:** Closed, Connecting, Synced, Backoff or Refused. The pane shows it as a status line with a dot: green

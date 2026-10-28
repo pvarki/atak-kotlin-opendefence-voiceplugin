@@ -13,8 +13,9 @@ planning repository, `pvarki/markdown-opendefence-pm`.
 
 ODVoice is built for the OpenDefence platform. The parts it relies on:
 
-- **TAK Server:** ATAK connects to it, and ODVoice takes the voice server's host from that connection.
-- **The voice server:** Murmur with the platform's agent, on the TAK host at TCP port 64738. The agent applies Deploy
+- **TAK Server:** ATAK connects to it, and ODVoice takes the voice server's host from that connection: `mumble.<domain>`
+  for `tak.<domain>`.
+- **The voice server:** Murmur with the platform's agent, on `mumble.<domain>` at TCP port 64738. The agent applies Deploy
   App's state: it refuses revoked users, places and moves sessions, and removes listeners that a user may not have.
   [The contract](02-integration-guide.md#the-voice-server-contract) says what ODVoice assumes of it.
 - **Deploy App and the data package:** they put the client certificate and the CA into ATAK. ODVoice reads both from
