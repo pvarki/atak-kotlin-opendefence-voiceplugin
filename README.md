@@ -92,7 +92,8 @@ and still reports success, so it takes runs 1 to 4, and before every release run
 ## Release
 
 [docs/RUNBOOK.md](docs/RUNBOOK.md) holds the release: the device tests before the merge, the TPP zip from a tag on
-reviewed `main`, the release checks, publishing on the update server, and support.
+reviewed `main`, the release checks, the TPP-signed APKs and the Signed build workflow, publishing on the update
+server, and support.
 
 Debug builds carry the SDK development key and load only in developer ATAK. Never put one on an operational
 device.

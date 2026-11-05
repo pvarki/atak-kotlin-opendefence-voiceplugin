@@ -121,8 +121,8 @@ Runs 3 and 4 have long commands: the README's Device tests section holds all fiv
 ## Release
 
 One release is one TPP zip for one ATAK baseline, built from a tag on reviewed `main`. [The runbook](RUNBOOK.md) holds the
-whole of it: the device tests before the merge, the zip, the release checks, publishing on the update server and
-support. It is not copied here.
+whole of it: the device tests before the merge, the zip, the release checks, the TPP-signed APKs and the Signed build
+workflow, publishing on the update server and support. It is not copied here.
 
 - **CI:** a pull request runs `general-check` and `sdk-free`. A push to `main` tags `v<version>` and writes the release
   notes. Dependabot proposes GitHub Actions monthly, and only releases a week old.

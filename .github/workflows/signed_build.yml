@@ -1,0 +1,17 @@
+name: Signed build
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag, v<version>, with each line's TPP-signed APK attached
+        required: true
+permissions: {} # each job opts in
+concurrency:
+  group: signed-build-${{ inputs.tag }}
+jobs:
+  signed:
+    permissions:
+      contents: write # remove a refused APK, attach SHA256SUMS, publish the release
+    uses: pvarki/python-atak-tpp-preflight/.github/workflows/signed_build.yml@1d22aafc521cc530c1cd85cb2b48e43898c80305 # 0.3.0+261109
+    with:
+      tag: ${{ inputs.tag }}

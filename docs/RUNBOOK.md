@@ -83,9 +83,24 @@ and dependency verification"). TPP needs no other access.
      exactly `surfaceServiceTypes`, so never `phoneCall`;
    - `unzip -l <apk>` lists `requiredLicences` under `assets/licenses/`, and no `.proto` entry.
 
+6. Attach each line's APK to the same release as `OpenDefenceVoice-<version>-atak<line>.apk`, then run the Signed
+   build workflow for the tag. `tpp-upload` (python-atak-tpp-preflight) does both from TPP's downloads, naming each
+   APK from its manifest. By hand:
+
+   ```sh
+   gh release upload v<version> OpenDefenceVoice-<version>-atak5.6.apk OpenDefenceVoice-<version>-atak5.8.apk
+   gh workflow run signed_build.yml -f tag=v<version>
+   ```
+
+   It checks each APK against the tag: TPP's certificate as its only signer, the package, the version and the ATAK
+   line, and no debug build. It removes an APK that fails. Once every line's APK has passed, it attaches `SHA256SUMS`
+   and makes the release a full release, the latest one unless a newer version is already out. Until then the release
+   stays a pre-release, and a run that ends short of publishing makes a full release a pre-release again. Testers take
+   the APKs from the latest release.
+
 ## Publish (E2, platform side)
 
-The plugin repo publishes nothing itself. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
+The plugin repo puts nothing on the update server. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
 `product.infz` under `update/<baseline>/`, behind CODEOWNERS on `update/`, and bumps its version (plan §5.6, E2).
 The platform then bumps the image in `k8s/app-tak`. Before the first release, confirm how ATAK picks the
 `update/<baseline>/` folder, and run the plan's Phase 2 exit test: a clean Play ATAK imports the data package,

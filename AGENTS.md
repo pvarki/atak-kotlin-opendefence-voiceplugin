@@ -104,7 +104,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   the standing join until the user joins again (P26).
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
 - J5, the release path: the TPP zips from `git archive` of a tag on reviewed `main`, one per ATAK line; `v*` tags
-  cannot move.
+  cannot move; a release stays a pre-release until `signed_build.yml` has checked every line's APK against TPP's
+  pinned certificate, the package, the version and the line.
 - J6, the build supply chain: wrapper sha256, strict dependency verification, the sha256 pins of each ATAK line's
   takdev and main.jar, osv-scanner by sha256, the APK's dependency lock, exact versions, the fences, actions pinned
   by SHA.
