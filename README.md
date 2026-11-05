@@ -142,7 +142,7 @@ to a newer ATAK always upgrades. Both lines carry the same version.
 | Compose, more styles or widgets                      | The first custom widget, or an owner decision on Compose             |
 | Native code, mil or gov flavors, App Bundle files    | The first native library, a mil or gov order, AAB distribution       |
 | A plugin CI job with the SDK                         | The SDK-in-CI decision; a skipped job is a check that cannot fail    |
-| CI cache, SBOM, PGP verification                     | CI time hurts, or TPP or a customer asks                             |
+| CI cache, PGP verification                           | CI time hurts, or TPP or a customer asks                             |
 | CODEOWNERS                                           | Harness adoption, with real names; then require code-owner review    |
 | A styles repository                                  | Two shipped plugins share real UI code beyond one theme              |
 

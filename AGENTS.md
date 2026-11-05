@@ -40,8 +40,9 @@ from the unreleased harness branch.
   (aapt2, protoc), after checking its sha1 against the repository's published one. Review the diff, and
   `app/gradle.lockfile`: it is what the APK ships, and the vulnerability scan reads it.
 - TPP zip: CI attaches one per line in `LINES` to the `v<version>` release, `OpenDefenceVoice-<version>-atak<line>.zip`,
-  from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion` set to the
-  line, which TPP builds. Take them only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and
+  and an SBOM, from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion`
+  set to the line, which TPP builds. The release stays a pre-release until `signed_build.yml` has checked each line's
+  TPP-signed APK. Take the zips only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and
   MAINTAINING.md):
 
   ```sh

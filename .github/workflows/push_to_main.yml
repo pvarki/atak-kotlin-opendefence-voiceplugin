@@ -31,7 +31,7 @@ jobs:
           attach-to-release: "true"
       # The TPP submission zips, one per supported ATAK line: git archive of the tag just made on reviewed main, with
       # only atakVersion set to the line, because TPP builds the line gradle.properties names. TPP names the APK after
-      # the root folder.
+      # the root folder. It also attaches the SBOM and leaves the release a pre-release until TPP's signed APKs are in.
       - if: steps.tag.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,15 +40,31 @@ jobs:
           ROOT: OpenDefenceVoice
           LINES: 5.6.0 5.8.0 # a line joins with its SDK pins, a reviewed sweep of its main.jar and signer pins that admit it
         run: |
+          # Unsigned until TPP has signed every line: signed_build.yml checks those APKs and publishes the release.
+          # A re-run adds only what is missing and leaves a release signed_build.yml published as it is.
+          names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          grep -qx SHA256SUMS <<<"$names" || gh release edit "$TAG" --prerelease
           export GIT_INDEX_FILE="$RUNNER_TEMP/tpp-index" # the checkout's own index stays untouched
           for line in $LINES; do
+            zip="$ROOT-$VERSION-atak${line%.*}.zip"
+            ! grep -qxF "$zip" <<<"$names" || continue
             git read-tree "$TAG"
             blob="$(git show "$TAG:gradle.properties" | sed "s/^atakVersion=.*/atakVersion=$line/" | git hash-object -w --stdin)"
             git update-index --cacheinfo "100644,$blob,gradle.properties"
             tree="$(git write-tree)"
             git show "$tree:gradle.properties" | grep -qx "atakVersion=$line" || { echo "::error::$TAG has no atakVersion line"; exit 1; }
-            zip="$ROOT-$VERSION-atak${line%.*}.zip"
             git archive --format=zip --prefix="$ROOT/" --add-virtual-file="$ROOT/POINT_OF_CONTACT.txt:contact@opendefence.fi" \
               -o "$zip" "$tree"
             gh release upload "$TAG" "$zip"
           done
+          # What the APK ships, as a CycloneDX SBOM: the libraries the tag's app/gradle.lockfile locks.
+          sbom="$ROOT-$VERSION-sbom.cdx.json"
+          if ! grep -qxF "$sbom" <<<"$names"; then
+            lock="$(git show "$TAG:app/gradle.lockfile")" # a tag without the lock stops here, not with an empty SBOM
+            sed -e '/^#/d' -e '/^empty=/d' -e 's/=.*//' <<<"$lock" |
+              jq -R -n --arg name "$ROOT" --arg version "$VERSION" '{bomFormat: "CycloneDX", specVersion: "1.5",
+                version: 1, metadata: {component: {type: "application", name: $name, version: $version}},
+                components: [inputs | select(length > 0) | split(":") as [$g, $n, $v]
+                  | {type: "library", group: $g, name: $n, version: $v, purl: "pkg:maven/\($g)/\($n)@\($v)"}]}' >"$sbom"
+            gh release upload "$TAG" "$sbom"
+          fi
