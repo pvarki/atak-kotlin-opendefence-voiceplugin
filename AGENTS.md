@@ -48,6 +48,8 @@ from the unreleased harness branch.
   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak*.zip' -D <scratch>
   ```
 
+- Vulnerabilities: `vulnerabilities.yml`, daily. A finding in `app/gradle.lockfile` fails it; accept one only in
+  `osv-scanner.toml`, with `ignoreUntil` and a reason (README, Vulnerabilities).
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
   prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
 - Code lines (budget about 9,500, raised by the owner on 2026-10-14): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
@@ -103,7 +105,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - J5, the release path: the TPP zips from `git archive` of a tag on reviewed `main`, one per ATAK line; `v*` tags
   cannot move.
 - J6, the build supply chain: wrapper sha256, strict dependency verification, the sha256 pins of each ATAK line's
-  takdev and main.jar, exact versions, the fences, actions pinned by SHA.
+  takdev and main.jar, osv-scanner by sha256, the APK's dependency lock, exact versions, the fences, actions pinned
+  by SHA.
 
 ## Gotchas
 

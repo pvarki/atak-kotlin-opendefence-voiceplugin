@@ -1,0 +1,17 @@
+name: Vulnerabilities
+on:
+  schedule:
+    - cron: "17 4 * * *" # daily: advisories arrive without a commit
+  pull_request:
+    paths:
+      - app/gradle.lockfile
+      - gradle/verification-metadata.xml
+      - osv-scanner.toml
+      - .github/workflows/vulnerabilities.yml
+  workflow_dispatch:
+permissions: {} # each job opts in
+jobs:
+  osv:
+    permissions:
+      contents: read
+    uses: pvarki/python-atak-tpp-preflight/.github/workflows/vulnerabilities.yml@1d22aafc521cc530c1cd85cb2b48e43898c80305 # 0.3.0+261109

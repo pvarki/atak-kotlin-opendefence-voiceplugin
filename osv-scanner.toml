@@ -1,0 +1,7 @@
+# Vulnerabilities accepted in what the APK ships (app/gradle.lockfile), each with an end date and a reason. The daily
+# scan (.github/workflows/vulnerabilities.yml) fails on any other. One entry per advisory:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-01-31
+# reason = "Why it does not reach this plugin, and what ends the exception"

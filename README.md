@@ -97,6 +97,17 @@ reviewed `main`, the release checks, publishing on the update server, and suppor
 Debug builds carry the SDK development key and load only in developer ATAK. Never put one on an operational
 device.
 
+## Vulnerabilities
+
+`.github/workflows/vulnerabilities.yml` runs daily, on pull requests that change dependencies, and by hand. It checks
+two lists against OSV's database, which it downloads whole, so no package name leaves the run:
+
+- What the APK ships, `app/gradle.lockfile`. A known vulnerability fails the run, and GitHub mails whoever last
+  changed the workflow's schedule. Update the library, or accept the advisory in `osv-scanner.toml` with an end date
+  and a reason; either way it is a pull request, so a release.
+- What the build runs, `gradle/verification-metadata.xml`. AGP, lint and the compilers bring their own libraries, none
+  of them in the APK. Their findings are listed in the run's summary and never fail it.
+
 ## Support
 
 | ATAK        | minSdk | Handsets                    | PTT                                                                                                | Codec                                       | Verified | By         |
