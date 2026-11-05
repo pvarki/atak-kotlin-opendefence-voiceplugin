@@ -5,6 +5,8 @@
 build/
 # Machine-local settings: SDK paths, TAK repo credentials, debug-key passwords
 local.properties
+# --write-locks also writes a lock for the version catalog, which this build does not lock
+settings-gradle.lockfile
 # takdev working files. takdev also applies espresso/testSetup.gradle on its own, so the SDK's espresso
 # folder stays out of the tree.
 .takdev/

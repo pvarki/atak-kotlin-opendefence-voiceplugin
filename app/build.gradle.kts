@@ -380,3 +380,10 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
     testImplementation(testFixtures(project(":core"))) // the in-memory test CA; bcpkix stays test-only (B5)
 }
+
+// What the APK ships is locked: a new or changed library fails the build until app/gradle.lockfile is rewritten, so
+// it shows in review, and the vulnerability scan reads that file (README, Vulnerabilities).
+dependencyLocking { lockMode.set(LockMode.STRICT) }
+configurations.matching { it.name == "civReleaseRuntimeClasspath" }.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}

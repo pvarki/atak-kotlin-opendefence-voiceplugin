@@ -34,8 +34,11 @@ from the unreleased harness branch.
 - Dependency change: empty `<components>` in `gradle/verification-metadata.xml` (Gradle never prunes, and the
   build refuses a missing file). From an empty `GRADLE_USER_HOME`, run
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate
-  the same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
-  against the repository's published one. Review the diff.
+  the same way with `--write-locks` added: the APK's lock refuses a library it does not list, so the lock is written
+  in that run, or the run stops there with the metadata half written (`--write-locks` also writes a root
+  `settings-gradle.lockfile`, which git ignores). Add the other OS's hash by hand for each OS-specific artifact
+  (aapt2, protoc), after checking its sha1 against the repository's published one. Review the diff, and
+  `app/gradle.lockfile`: it is what the APK ships, and the vulnerability scan reads it.
 - TPP zip: CI attaches one per line in `LINES` to the `v<version>` release, `OpenDefenceVoice-<version>-atak<line>.zip`,
   from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion` set to the
   line, which TPP builds. Take them only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and

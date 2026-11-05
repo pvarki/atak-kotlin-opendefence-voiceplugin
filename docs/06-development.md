@@ -50,9 +50,12 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
 - **A dependency change:** empty `<components>` in `gradle/verification-metadata.xml`, because Gradle never prunes it.
   From an empty `GRADLE_USER_HOME`, run
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate the
-  same way.
+  same way with `--write-locks` added: the APK's lock refuses a library it does not list, so the lock is written in
+  that run, or the run stops there with the metadata half written (`--write-locks` also writes a root
+  `settings-gradle.lockfile`, which git ignores).
   Add the other OS's hash by hand for each OS-specific artifact, after checking its sha1 against the repository's
-  published one, and review the diff.
+  published one. Review the diff, and `app/gradle.lockfile`: it is what the APK ships, and the vulnerability scan reads
+  it.
 - **Coverage floors:** `check` fails below them, and a run with no tests counts as 0 %. `:core` needs 75 % of
   instructions and of branches. `:audio` needs 61 % and 67 %. They hold what the JVM tests reach: the Android shells,
   such as the voice service and the BLE scanner's platform calls, run only on a device and count against them.
