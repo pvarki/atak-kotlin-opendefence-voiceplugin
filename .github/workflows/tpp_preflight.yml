@@ -1,0 +1,29 @@
+name: TPP preflight
+on:
+  pull_request:
+  workflow_dispatch:
+permissions: {} # each job opts in
+concurrency:
+  group: tpp-preflight-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    # The pull request's build runs beside the ATAK SDKs, which the job reads from a private package: everyone who can
+    # push a branch here can read them (README, TPP preflight). Dependabot's pull requests, whoever pushes to them, wait
+    # for a manual run after someone has read the change. A fork's would run its own copy of this file, so the
+    # repository does not run workflows from fork pull requests.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read # the ATAK SDK package
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: pvarki/python-atak-tpp-preflight@3c77a048085894a8d0d81a58c6ba90050fa6f306 # 0.2.0+261105
