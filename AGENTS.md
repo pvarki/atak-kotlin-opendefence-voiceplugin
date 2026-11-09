@@ -51,11 +51,11 @@ from the unreleased harness branch.
 
 - Vulnerabilities: `vulnerabilities.yml`, daily. A finding in `app/gradle.lockfile` fails it; accept one only in
   `osv-scanner.toml`, with `ignoreUntil` and a reason (README, Vulnerabilities).
-- TPP preflight: pull requests from this repository's own branches (not forks, not Dependabot) replay TPP's build on a
-  GitHub-hosted runner (`tpp_preflight.yml`; README, TPP preflight). The job reads each line's SDK from the private
-  package `ghcr.io/pvarki/atak-civ-sdk`, so anyone who can push a branch here can read the SDK: write access is only
-  for people who may hold it. The repository needs read access to the package (Manage Actions access) and access to
-  the action's repository (python-atak-tpp-preflight, `docs/ci.md`).
+- TPP preflight: pull requests from this repository's own branches (not forks, not Dependabot) replay TPP's build
+  (`tpp_preflight.yml`; README, TPP preflight). Anyone who can push a branch here can read the ATAK SDK through
+  it: write access is only for people who may hold it.
+- Shared CI: `signed_build.yml` and `vulnerabilities.yml` only call python-atak-tpp-preflight's reusable workflows,
+  pinned by full sha. Change what they do there (that repository's `docs/ci.md`).
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
   prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
 - Code lines (budget about 9,500, raised by the owner on 2026-10-14): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.

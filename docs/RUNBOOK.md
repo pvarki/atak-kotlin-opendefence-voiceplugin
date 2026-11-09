@@ -92,11 +92,9 @@ and dependency verification"). TPP needs no other access.
    gh workflow run signed_build.yml -f tag=v<version>
    ```
 
-   It checks each APK against the tag: TPP's certificate as its only signer, the package, the version and the ATAK
-   line, and no debug build. It removes an APK that fails. Once every line's APK has passed, it attaches `SHA256SUMS`
-   and makes the release a full release, the latest one unless a newer version is already out. Until then the release
-   stays a pre-release, and a run that ends short of publishing makes a full release a pre-release again. Testers take
-   the APKs from the latest release.
+   It checks each APK against the tag and removes one that fails. Once every line's APK has passed, it
+   publishes the release (python-atak-tpp-preflight's `docs/ci.md`, Signed build). Testers take the APKs from
+   the latest release.
 
 ## Publish (E2, platform side)
 
