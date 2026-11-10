@@ -37,6 +37,7 @@ import fi.opendefence.atak.voice.audio.focus.AudioControllerImpl
 import fi.opendefence.atak.voice.audio.focus.WARM_WINDOW_MS
 import fi.opendefence.atak.voice.audio.gatt.BitmaskGattPttReader
 import fi.opendefence.atak.voice.audio.gatt.BlePttScanner
+import fi.opendefence.atak.voice.audio.headset.HeadsetTalk
 import fi.opendefence.atak.voice.audio.ipc.ARM_ACTION
 import fi.opendefence.atak.voice.audio.ipc.ARM_TOKEN
 import fi.opendefence.atak.voice.audio.ipc.GatedStub
@@ -148,6 +149,7 @@ class VoiceService : Service() {
     private val detector = VoxDetector()
     private lateinit var dispatcher: PttDispatcher
     private lateinit var volumeKey: VolumeKeySession
+    private lateinit var headsetTalk: HeadsetTalk
     private lateinit var scanner: BlePttScanner
     private lateinit var gate: CallerGate
     private lateinit var plant: Plant
@@ -381,6 +383,7 @@ class VoiceService : Service() {
                 lower = { getSystemService(AudioManager::class.java)?.adjustStreamVolume(voiceStream(), AudioManager.ADJUST_LOWER, 0) },
                 foreign = volumeKeyForeign::rejected,
             )
+        headsetTalk = HeadsetTalk.create(this, audio, armed = { tx.foreground }, key = { down -> plant.headset(down) })
         gate = CallerGate.create(this, CallerGate.pins(BuildConfig.ATAK_SIGNERS), BuildConfig.ATAK_PACKAGES, rejections)
         val bluetoothOff = { plant.fault(FAULT_BLUETOOTH_OFF) }
         scanner = BlePttScanner(this, DEVICES, audio, { name, address -> plant.pttFound(name, address) }, bluetoothOff)
@@ -390,6 +393,7 @@ class VoiceService : Service() {
                 tx = tx,
                 vox = vox,
                 volumeKey = volumeKey,
+                headsetTalk = headsetTalk,
                 voxSensitivity = { position ->
                     if (detector.sensitivity(position)) {
                         voxSensitivities.hit()?.let { auditMark.write("vox_sensitivity position=$position", it) }
@@ -678,5 +682,7 @@ class VoiceService : Service() {
         override fun setVoxSensitivity(position: Int) = plant.setVoxSensitivity(position)
 
         override fun setVolumeKey(on: Boolean) = plant.setVolumeKey(on)
+
+        override fun setHeadsetTalk(on: Boolean) = plant.setHeadsetTalk(on)
     }
 }

@@ -490,6 +490,7 @@ class VoicePlugin(
                 plant?.setVoxSensitivity(voxSensitivity())
                 plant?.setVox(voxWanted()) // a replayed true never lifts a pause; the service keeps it
                 plant?.setVolumeKey(volumeKeyOutside())
+                plant?.setHeadsetTalk(prefs?.headsetPtt == true)
                 if (mapView?.hasWindowFocus() == true) arm()
                 if (!attached) {
                     attached = true
@@ -645,6 +646,15 @@ class VoicePlugin(
     private fun setVox(on: Boolean) {
         prefs?.vox = on
         plant?.setVox(voxWanted())
+        if (on && !granted(Manifest.permission.BLUETOOTH_CONNECT)) askPermission()
+        render()
+    }
+
+    // "Headset PTT": stored, then sent. The headset's talk event reaches the service only with BLUETOOTH_CONNECT, so
+    // turning it on asks for it, as VOX does.
+    private fun setHeadsetPtt(on: Boolean) {
+        prefs?.headsetPtt = on
+        plant?.setHeadsetTalk(on)
         if (on && !granted(Manifest.permission.BLUETOOTH_CONNECT)) askPermission()
         render()
     }
@@ -829,6 +839,7 @@ class VoicePlugin(
             VoxUi(voxWanted(), voxState),
             voxSensitivity(),
             prefs?.volumeKeyPtt == true,
+            prefs?.headsetPtt == true,
         )
     }
 
@@ -881,6 +892,7 @@ class VoicePlugin(
                         vox = ::setVox,
                         voxSensitivity = ::setVoxSensitivity,
                         volumeKeyPtt = ::setVolumeKeyPtt,
+                        headsetPtt = ::setHeadsetPtt,
                     )
                 paneView = view
                 render()

@@ -142,17 +142,21 @@ class PlantClientTest {
         val plant = FakePlant()
         client.connect(plant)
         client.letGo()
-        assertEquals(listOf("attach", "canTalk false", "select null", "scan false", "volume key false"), plant.calls)
+        assertEquals(
+            listOf("attach", "canTalk false", "select null", "scan false", "volume key false", "headset talk false"),
+            plant.calls,
+        )
         assertEquals(1, unbinds)
     }
 
     @Test
-    fun `the tone, VOX and volume key settings reach the attached service`() {
+    fun `the tone, VOX, volume key and headset talk settings reach the attached service`() {
         val client = client()
         client.setTones(true) // unbound: dropped
         client.setVox(true)
         client.setVoxSensitivity(70)
         client.setVolumeKey(true)
+        client.setHeadsetTalk(true)
         client.bind()
         val plant = FakePlant()
         client.connect(plant)
@@ -160,7 +164,11 @@ class PlantClientTest {
         client.setVox(false)
         client.setVoxSensitivity(30)
         client.setVolumeKey(true)
-        assertEquals(listOf("attach", "tones true", "vox false", "sensitivity 30", "volume key true"), plant.calls)
+        client.setHeadsetTalk(true)
+        assertEquals(
+            listOf("attach", "tones true", "vox false", "sensitivity 30", "volume key true", "headset talk true"),
+            plant.calls,
+        )
     }
 
     @Test
@@ -752,4 +760,6 @@ private class FakePlant : IVoicePlant {
     override fun setVoxSensitivity(position: Int) = record("sensitivity $position")
 
     override fun setVolumeKey(on: Boolean) = record("volume key $on")
+
+    override fun setHeadsetTalk(on: Boolean) = record("headset talk $on")
 }
