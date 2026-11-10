@@ -148,6 +148,7 @@ internal class PlantClient(
         guarded("let go ptt device") { selectPtt(null) }
         guarded("let go ptt scan") { scanPtt(false) }
         guarded("let go volume key") { setVolumeKey(false) }
+        guarded("let go headset talk") { setHeadsetTalk(false) }
         guarded("let go unbind") { unbind() }
     }
 
@@ -179,6 +180,8 @@ internal class PlantClient(
     fun setVoxSensitivity(position: Int) = call { it.setVoxSensitivity(position) }
 
     fun setVolumeKey(on: Boolean) = call { it.setVolumeKey(on) }
+
+    fun setHeadsetTalk(on: Boolean) = call { it.setHeadsetTalk(on) }
 
     /**
      * Main: VOX runs against the user's stored wish (VoicePlugin), so its switch goes off again, with AUDIT

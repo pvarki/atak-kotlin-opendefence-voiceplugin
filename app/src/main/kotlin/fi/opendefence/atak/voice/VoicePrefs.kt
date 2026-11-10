@@ -54,6 +54,11 @@ internal class VoicePrefs(
         get() = sp.getBoolean(VOLUME_KEY_PTT, false)
         set(value) = sp.edit { putBoolean(VOLUME_KEY_PTT, value) }
 
+    /** Off unless the user turned it on in Settings: a Bluetooth headset's talk button then talks, also locked. */
+    var headsetPtt: Boolean
+        get() = sp.getBoolean(HEADSET_PTT, false)
+        set(value) = sp.edit { putBoolean(HEADSET_PTT, value) }
+
     /** Whether the service's VOX [state] goes against the stored wish: another caller turned VOX on, or an off was lost. */
     fun voxStray(state: Int): Boolean = state != IVoiceListener.VOX_OFF && !vox
 
@@ -80,5 +85,6 @@ internal class VoicePrefs(
         private const val VOX = "vox"
         private const val VOX_SENSITIVITY = "vox_sensitivity"
         private const val VOLUME_KEY_PTT = "volume_key_ptt"
+        private const val HEADSET_PTT = "headset_ptt"
     }
 }

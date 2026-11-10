@@ -66,6 +66,15 @@ class VoicePrefsTest {
     }
 
     @Test
+    fun `headset PTT is off until turned on`() {
+        assertFalse(prefs.headsetPtt)
+        prefs.headsetPtt = true
+        assertTrue(VoicePrefs(sp).headsetPtt)
+        prefs.headsetPtt = false
+        assertFalse(VoicePrefs(sp).headsetPtt)
+    }
+
+    @Test
     fun `VOX's sensitivity is the default until moved, and a stored one out of range reads as the default`() {
         assertEquals(VOX_SENSITIVITY_DEFAULT, prefs.voxSensitivity)
         for (position in listOf(0, VOX_SENSITIVITY_MAX, VOX_SENSITIVITY_DEFAULT)) {
@@ -97,6 +106,7 @@ class VoicePrefsTest {
         prefs.vox = true
         prefs.voxSensitivity = 70
         prefs.volumeKeyPtt = true
+        prefs.headsetPtt = true
         prefs.clear()
         assertNull(prefs.netPath)
         assertNull(prefs.pttAddress)
@@ -108,6 +118,7 @@ class VoicePrefsTest {
                 "vox" to true,
                 "vox_sensitivity" to 70,
                 "volume_key_ptt" to true,
+                "headset_ptt" to true,
             ),
             sp.values,
         )

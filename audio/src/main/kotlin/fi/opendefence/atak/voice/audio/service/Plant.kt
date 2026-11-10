@@ -6,6 +6,7 @@ import android.util.Log
 import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.WarnLimiter
 import fi.opendefence.atak.voice.audio.gatt.PttReader
+import fi.opendefence.atak.voice.audio.headset.HeadsetTalk
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
@@ -17,6 +18,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.MAX_OPUS_BYTES
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.PREPARE_GAP_MS
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
+import fi.opendefence.atak.voice.audio.tx.INPUT_HEADSET
 import fi.opendefence.atak.voice.audio.tx.INPUT_VOLUME
 import fi.opendefence.atak.voice.audio.tx.PttDispatcher
 import fi.opendefence.atak.voice.audio.tx.TxController
@@ -37,15 +39,15 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
  * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt], [selectPtt],
- * [setVox], [setVoxSensitivity] and [setVolumeKey] check their arguments, post to the audio thread ([audio], odvoice-audio) and return;
- * they never block. `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the plugin can never release an input
- * of the APK's own, and `play` drops a packet over MAX_OPUS_BYTES before it reaches [playback]'s queue bound. `prepare`
- * passes on ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers together: CallerGate admits ATAK's UID,
- * which every ATAK plugin shares. `selectPtt` takes only an address in the platform's form, and `setVoxSensitivity`
- * only a position from 0 to VOX_SENSITIVITY_MAX. Refusals log a rate-limited WARNING that never echoes the caller's
- * string. Every call but `attach`, `play` and `prepare` runs only while the attach the gate admitted it under is still
- * in force when its turn comes: a call that passed the gate just before a death or unbind does nothing after the
- * teardown.
+ * [setVox], [setVoxSensitivity], [setVolumeKey] and [setHeadsetTalk] check their arguments, post to the audio thread
+ * ([audio], odvoice-audio) and return; they never block. `pttDown`/`pttUp` take only INPUT_SCREEN and INPUT_KEY, so the
+ * plugin can never release an input of the APK's own, and `play` drops a packet over MAX_OPUS_BYTES before it reaches
+ * [playback]'s queue bound. `prepare` passes on ([keyUp]) at most one key-up per PREPARE_GAP_MS from all callers
+ * together: CallerGate admits ATAK's UID, which every ATAK plugin shares. `selectPtt` takes only an address in the
+ * platform's form, and `setVoxSensitivity` only a position from 0 to VOX_SENSITIVITY_MAX. Refusals log a rate-limited
+ * WARNING that never echoes the caller's string. Every call but `attach`, `play` and `prepare` runs only while the
+ * attach the gate admitted it under is still in force when its turn comes: a call that passed the gate just before a
+ * death or unbind does nothing after the teardown.
  *
  * PTT devices (plan §11.2, P12): [scan] turns the scanner on or off, and found devices go to the plugin
  * ([pttFound]). [openPtt] opens a reader for exactly the selected address, under a new reader id; a new selection
@@ -89,6 +91,7 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * The volume key session ([volumeKey], VOICE-ROADMAP M11) takes the plugin's setting from [setVolumeKey], hears each arm,
  * and is turned off at every attach's end, which releases its press. Its press and release ([volume]) are the APK's
  * own input, [INPUT_VOLUME], which the binder can never send, and its press lifts a VOX pause as any manual press.
+ * The headset's talk button ([headsetTalk]) works the same way from [setHeadsetTalk], with its own input [INPUT_HEADSET].
  */
 internal class Plant(
     private val audio: Executor,
@@ -96,6 +99,7 @@ internal class Plant(
     private val vox: Vox,
     private val voxSensitivity: (position: Int) -> Unit,
     private val volumeKey: VolumeKeySession,
+    private val headsetTalk: HeadsetTalk,
     private val dispatcher: PttDispatcher,
     private val playback: (session: Int, opus: ByteArray, last: Boolean) -> Unit,
     private val gate: CallerGate,
@@ -172,6 +176,7 @@ internal class Plant(
         if (!tx.foreground) arm(startId)
         vox.evaluate()
         volumeKey.evaluate()
+        headsetTalk.evaluate()
     }
 
     fun setCanTalk(on: Boolean) =
@@ -193,6 +198,8 @@ internal class Plant(
     }
 
     fun setVolumeKey(on: Boolean) = postAttached { volumeKey.setting(on) }
+
+    fun setHeadsetTalk(on: Boolean) = postAttached { headsetTalk.setting(on) }
 
     fun pttDown(inputId: String?) {
         val id = binderInput(inputId) ?: return
@@ -246,6 +253,16 @@ internal class Plant(
             vox.pressed()
         } else {
             dispatcher.up(INPUT_VOLUME)
+        }
+    }
+
+    /** Audio thread: a headset's talk button went down or up (HeadsetTalk). */
+    fun headset(down: Boolean) {
+        if (down) {
+            dispatcher.down(INPUT_HEADSET)
+            vox.pressed()
+        } else {
+            dispatcher.up(INPUT_HEADSET)
         }
     }
 
@@ -403,13 +420,14 @@ internal class Plant(
     }
 
     // The teardown's first steps, and every attach's: no listener or arm token, no transmit, no held or locked-out
-    // input, no scan, no device and no volume key.
+    // input, no scan, no device, no volume key and no headset talk.
     private fun endAttach() {
         unlink?.invoke()
         unlink = null
         listener = null
         armToken = null
         volumeKey.setting(false)
+        headsetTalk.setting(false)
         tx.abort(withTone = false)
         dispatcher.releaseAll()
         scan(false)
