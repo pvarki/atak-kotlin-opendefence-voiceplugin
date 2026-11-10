@@ -42,7 +42,7 @@ permission fits. `CallerGate` is the check instead, in `onTransact` in front of 
 After the gate, the service still bounds what a caller can ask:
 
 - `pttDown` and `pttUp` take only `screen` and `key`. Any other id is dropped with a rate-limited warning that never
-  echoes the caller's string. The BLE, VOX and volume inputs are ids the binder can never send.
+  echoes the caller's string. The BLE, VOX, volume and headset inputs are ids the binder can never send.
 - `play` drops a packet over 1,000 bytes, and one that arrives while the playback queue is full.
 - `selectPtt` takes only a Bluetooth address in the platform's form, and `setVoxSensitivity` only 0 to 100.
 - `prepare` passes on about one key-up per 500 ms, for all callers together.
@@ -95,6 +95,7 @@ Compared with ATAK without the plugin:
   the link needs one;
 - with Volume-up PTT on, ATAK's own volume-key handling turned off in ATAK, and a media session that takes the volume
   keys outside it;
+- with Headset PTT on, a receiver for the Bluetooth app's headset vendor event while the service is armed;
 - with VOX on, a microphone that stays open on the headset while VOX is armed, and on Bluetooth a call that stays up;
 - protobuf-javalite in ATAK's process, and kotlin-stdlib bundled in the APK's own.
 
@@ -171,6 +172,10 @@ Mumble-style VOX change touched all five.
 - **P28:** an app that the user enabled as an accessibility service can drive the pane's PTT or the VOX box while the
   screen is on and unlocked, and so send room audio as the user after the screen locks.
 - **P19:** other plugins in ATAK's process, under [known limits](#known-limits).
+- **Headset PTT:** the vendor event is a protected broadcast that only Android's Bluetooth app can send, so no app can
+  forge it. But any connected Bluetooth headset that sends `+XEVENT=TALK,1` can key the microphone while Headset PTT is
+  on and the service is armed, the phone locked included. Pairing is the only check: ODVoice does not pin a headset
+  address. The 30 s cap holds.
 
 ## Known limits
 
