@@ -81,8 +81,8 @@ Rules: `Nets` holds the tree, the permissions and the blocks, and decides in one
 ## Transmit
 
 ATAK's window coming to the front arms the audio service, and it stays armed until the plugin unbinds it. Once armed,
-BLE and volume-up presses work with ATAK in the background or the phone locked. Without the arm, a press shows "Open
-ATAK to restore PTT", or "Microphone permission needed" when the grant is missing.
+BLE, volume-up and headset presses work with ATAK in the background or the phone locked. Without the arm, a press shows
+"Open ATAK to restore PTT", or "Microphone permission needed" when the grant is missing.
 
 | Input              | Where it works                                         | Notes                                                                        |
 | ------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
@@ -90,6 +90,7 @@ ATAK to restore PTT", or "Microphone permission needed" when the grant is missin
 | BLE PTT button     | ATAK in the background, with the screen locked too     | Scan in Settings > Devices and pick one. The known family is Pryme BT-PTT-Z. |
 | Samsung Active Key | ATAK in front, on the XCover and Tab Active models     | The models that XVoice listed.                                               |
 | Volume up          | ATAK in front, in other apps and with the phone locked | Off until you turn on Volume-up PTT.                                         |
+| Headset talk key   | ATAK in front, in other apps and with the phone locked | Off until you turn on Headset PTT. Known to send it: FalconClaw FC-PTT.      |
 | VOX                | Headset only                                           | Off until you turn it on. See [VOX](#vox).                                   |
 
 - **The PTT's face** says whether a press can go out, and if not why: HOLD TO TX, WAIT (held, the microphone not live
@@ -109,6 +110,12 @@ ATAK to restore PTT", or "Microphone permission needed" when the grant is missin
   not in front and no phone call rings or runs. While it exists, the volume keys change no volume in any app: volume
   up is the PTT, and volume down lowers the volume of the stream voice plays on by one step, the media volume on the
   speaker, wired and USB routes and the call volume otherwise.
+- **Headset PTT:** a Bluetooth headset or PTT whose talk button sends the hands-free vendor command
+  `AT+XEVENT=TALK,1` at the press and `TALK,0` at the release. Android's Bluetooth app passes it on as the headset
+  vendor event, and ODVoice listens for it only while the setting is on and the service is armed. A press while a
+  phone call rings or runs is ignored, and the headset's link going down releases a held press. It needs the Bluetooth
+  permission, which the pane asks for when you turn it on. The headset stays an ordinary audio device: its microphone
+  and speaker work as any Bluetooth headset's.
 - **One burst, many inputs:** the inputs form an OR-gate. The first input held starts the burst, and it lasts until
   the last is released. Each input id is its own, so releasing one never releases another, with two exceptions. The
   Samsung Active Key and volume up in ATAK share the id `key`: on a phone with both, releasing either releases `key`,
@@ -194,8 +201,8 @@ rate-limited.
   faults, VOX's line and the nets you listen to. Nothing above the PTT changes height, so the PTT never moves.
 - **Nets and Members:** a heading per container with its nets, each with a Join where Enter allows it and a Listen
   toggle where listening is allowed. Members shows who is in your net.
-- **Settings:** Devices (the PTT device picker), TX/RX (PTT tones, Volume-up PTT, VOX and its sensitivity) and Server
-  (Voice on and power-saving mode).
+- **Settings:** Devices (the PTT device picker), TX/RX (PTT tones, Volume-up PTT, Headset PTT, VOX and its
+  sensitivity) and Server (Voice on and power-saving mode).
 - **Faults:** the audio service is not running, not trusted or refused, microphone permission is needed (with an Allow
   microphone button), "Open ATAK to restore PTT", the microphone failed, or Bluetooth is off.
 - **Plain text only:** every text goes through `setText`, never HTML. Reject and kick reasons and BLE device names are
@@ -212,8 +219,8 @@ button carries no badge. The [integration guide](02-integration-guide.md#odmains
 ## What is stored
 
 - **In ATAK's data directory:** the net you joined, the selected PTT device's address and the settings (PTT tones, Voice
-  on, power saving, VOX, VOX sensitivity and Volume-up PTT). ATAK's Clear content removes the net and the device. The
-  listen toggles live in memory only.
+  on, power saving, VOX, VOX sensitivity, Volume-up PTT and Headset PTT). ATAK's Clear content removes the net and the
+  device. The listen toggles live in memory only.
 - **In the APK's own no-backup directory:** VOX's pause mark and the time of the last AUDIT line, which keeps the AUDIT
   rate limits across a process restart.
 - **Never stored:** keys, passwords, audio and positions. The APK's own files are kept out of Android backup and
