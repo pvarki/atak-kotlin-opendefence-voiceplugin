@@ -97,7 +97,9 @@ internal class HeadsetTalk(
 
     /** Receiver [id] heard a headset's link go down: a held press ends. */
     fun linkLost(id: Int) {
-        if (id == this.id) releaseHeld()
+        if (id != this.id) return
+        Log.i(TAG, "headset talk link lost held=${held.bit}")
+        releaseHeld()
     }
 
     private fun releaseHeld() {

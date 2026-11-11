@@ -133,12 +133,15 @@ class HeadsetTalkTest {
     @Test
     fun `a lost link releases a held press, and only the open receiver's counts`() {
         hold()
+        Log.lines.clear()
         talk.linkLost(checkNotNull(receiver()) + 1)
         assertEquals(listOf("press"), log)
         talk.linkLost(checkNotNull(receiver()))
         assertEquals(listOf("press", "release"), log)
         talk.linkLost(checkNotNull(receiver()))
         assertEquals(listOf("press", "release"), log, "nothing held")
+        val lines = listOf("headset talk link lost held=1", "headset talk link lost held=0")
+        assertEquals(lines.map { "I/ODVoice: $it" }, Log.lines, "traced, the other receiver's not")
     }
 
     @Test
