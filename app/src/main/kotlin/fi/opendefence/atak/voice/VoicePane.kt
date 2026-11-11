@@ -35,8 +35,9 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   FAULT_MIC_PERMISSION, VOX's line ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing
  *   above the PTT changes height, so the PTT never moves.
  * - Nets: a heading per container, then each net with a join where Enter allows it, the net the server put the
- *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. [listen] reports
- *   a toggle; root A keeps the toggles in memory.
+ *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main, and the joined
+ *   net's Leave ([leave]) ends the join and stays on Nets. [listen] reports a toggle; root A keeps the toggles in
+ *   memory.
  * - Members: who is in the session's net, by callsign.
  * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
@@ -65,6 +66,7 @@ import fi.opendefence.atak.voice.core.identity.Username
 internal class VoicePane(
     private val context: Context,
     private val join: (path: String) -> Unit,
+    private val leave: () -> Unit,
     private val listen: (path: String, on: Boolean) -> Unit,
     private val ptt: (down: Boolean) -> Unit,
     askPermission: () -> Unit,
@@ -433,8 +435,8 @@ internal class VoicePane(
 
     // A heading per container, then one row per net, indented by depth, with its name (and "listening" while the
     // server reports our listener there, or "No access to <path>" while it blocks one we ask), a join where Enter
-    // allows it ("Joined" and disabled in the joined net) and a listen toggle where it is listenable. Rebuilt only
-    // when a row changed, or after a toggle, so the toggle shows what root A asks for rather than the tap.
+    // allows it, Leave in the joined net, and a listen toggle where it is listenable. Rebuilt only when a row changed,
+    // or after a toggle, so the toggle shows what root A asks for rather than the tap.
     private fun renderNets(rows: List<NetRow>) {
         if (rows == shownRows) return
         shownRows = rows
@@ -465,7 +467,7 @@ internal class VoicePane(
             name.typeface = Typeface.MONOSPACE
             name.setPaddingRelative(((row.depth - 1) * indent).toInt(), 0, 0, 0)
             line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (row.enter) line.addView(joinButton(row), spaced())
+            if (row.enter || row.joined) line.addView(joinButton(row), spaced())
             if (row.listenable) line.addView(listenToggle(row), spaced())
             nets.addView(line)
         }
@@ -473,13 +475,16 @@ internal class VoicePane(
 
     private fun joinButton(row: NetRow): Button {
         val button = Button(context, null, 0, R.style.OdButton)
-        button.setText(context.getString(if (row.joined) R.string.net_joined else R.string.net_join))
-        // Names the net for TalkBack, and whether the user is in it.
-        button.contentDescription = context.getString(if (row.joined) R.string.net_joined_desc else R.string.net_join_desc, row.path)
-        button.isEnabled = !row.joined
-        button.onClick("join") {
-            join(row.path)
-            show(Page.MAIN)
+        button.setText(context.getString(if (row.joined) R.string.net_leave else R.string.net_join))
+        // Names the net for TalkBack, and whether the tap leaves it.
+        button.contentDescription = context.getString(if (row.joined) R.string.net_leave_desc else R.string.net_join_desc, row.path)
+        button.onClick(if (row.joined) "leave" else "join") {
+            if (row.joined) {
+                leave()
+            } else {
+                join(row.path)
+                show(Page.MAIN)
+            }
         }
         return button
     }

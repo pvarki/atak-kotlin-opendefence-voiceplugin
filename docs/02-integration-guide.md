@@ -49,8 +49,8 @@ at commit 841f2da, and the contract is to be checked again when that branch reac
   the net it joined, it joins again only when the user does. The agent only ever removes a listener, and never adds
   one.
 - A `Units/` net shows only if it, or a net below it, has Enter. Ancestors stay for context.
-- ODVoice sends five kinds of control message: Version, Authenticate, Ping, UserState (to join and to listen) and
-  PermissionQuery. It creates no channels, links or ACLs.
+- ODVoice sends five kinds of control message: Version, Authenticate, Ping, UserState (to join, to leave for the root
+  and to listen) and PermissionQuery. It creates no channels, links or ACLs.
 
 ### Voice
 

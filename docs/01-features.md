@@ -57,6 +57,9 @@ writes the AUDIT line of each refusal that has one, apart from `no_anchor`, whic
 - **Join:** pick a net in the pane: the NET header opens the list. The choice is stored, joined as soon as the server
   allows it, and joined again after a reconnect. Talk is allowed only while the session is in the net the user last
   joined.
+- **Leave:** the joined net's row offers Leave. It stops talk at once, forgets the stored net, and moves the session to
+  the root ("no net") once the server allows Enter there, so the net is no longer heard and the user no longer shows in
+  it. Where the root stays closed, the session remains in the net without talk. Listened nets stay as they are.
 - **Moved out:** if the server moves the session out of that net (an admin's move, or the net is renamed, moved or
   removed), the PTT reads JOIN A NET and the card says `No longer in <net>`. Once the client has read the move,
   nothing more is sent until the user joins a net again. Voice written just before still reaches the new net.
@@ -199,8 +202,8 @@ rate-limited.
 
 - **Main:** the status line and dot, the PTT card (the NET header, the card line, the member count and the PTT), then the
   faults, VOX's line and the nets you listen to. Nothing above the PTT changes height, so the PTT never moves.
-- **Nets and Members:** a heading per container with its nets, each with a Join where Enter allows it and a Listen
-  toggle where listening is allowed. Members shows who is in your net.
+- **Nets and Members:** a heading per container with its nets, each with a Join where Enter allows it (Leave in the
+  joined net) and a Listen toggle where listening is allowed. Members shows who is in your net.
 - **Settings:** Devices (the PTT device picker), TX/RX (PTT tones, Volume-up PTT, Headset PTT, VOX and its
   sensitivity) and Server (Voice on and power-saving mode).
 - **ATAK's Settings > Tool Preferences > OD Voice Preferences:** the same settings, grouped as Connection (Voice on,
