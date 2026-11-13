@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tool Preferences > OD Voice > PTT device. PttDevicePreferences writes every summary and fills the list with the
+     devices the scan found. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/prefs_ptt_selected">
+        <Preference
+            android:key="odvoice_ptt_selected"
+            android:title="@string/ptt_devices"
+            android:selectable="false"
+            android:persistent="false" />
+        <Preference
+            android:key="odvoice_ptt_forget"
+            android:title="@string/ptt_forget"
+            android:persistent="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/prefs_ptt_scan">
+        <Preference
+            android:key="odvoice_ptt_scan"
+            android:title="@string/ptt_scan"
+            android:persistent="false" />
+    </PreferenceCategory>
+    <PreferenceCategory
+        android:key="odvoice_ptt_found"
+        android:title="@string/prefs_ptt_found" />
+</PreferenceScreen>

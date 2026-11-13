@@ -117,4 +117,23 @@
     <string name="vox_paused_user">Voice activation paused</string>
     <string name="vox_waiting_net">Voice activation waits for the net</string>
     <string name="vox_not_armed">Voice activation: open ATAK to re-arm</string>
+    <!-- ATAK's Settings > Tool Preferences > OD Voice: the pane's settings under the pane's texts, and these. -->
+    <string name="prefs_parent">Tool Preferences</string>
+    <string name="prefs_title">OD Voice Preferences</string>
+    <string name="prefs_summary">Push-to-talk voice: connection, PTT device, transmit and VOX</string>
+    <string name="prefs_connection">Connection</string>
+    <string name="prefs_vox">Voice activation</string>
+    <string name="prefs_vox_sensitivity_summary">%1$d of %2$d. Default: %3$d.</string>
+    <string name="prefs_vox_sensitivity_hint">Left is less sensitive, right more.</string>
+    <string name="prefs_ok">OK</string>
+    <string name="prefs_cancel">Cancel</string>
+    <string name="prefs_ptt_selected">Selected</string>
+    <string name="prefs_ptt_scan">Scan</string>
+    <string name="prefs_scan_summary">Looks for Bluetooth PTT buttons nearby.</string>
+    <string name="prefs_ptt_found">Found devices</string>
+    <string name="prefs_ptt_use">Tap to use this device</string>
+    <string name="prefs_help">Help</string>
+    <string name="prefs_manual">User manual</string>
+    <string name="prefs_manual_summary">Opens the OD Voice user manual in a PDF viewer.</string>
+    <string name="prefs_manual_missing">Not in this build: TAK.gov-signed releases carry it.</string>
 </resources>
