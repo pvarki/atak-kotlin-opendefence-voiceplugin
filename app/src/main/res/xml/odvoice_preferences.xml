@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ATAK's Settings > Tool Preferences > OD Voice: the pane's settings, grouped. No row persists: VoicePreferences
+     shows the plugin's values and sends each change through the plugin's own setters, as the pane does. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/prefs_connection">
+        <com.atakmap.android.gui.PanCheckBoxPreference
+            android:key="odvoice_voice_on"
+            android:title="@string/voice_on"
+            android:summary="@string/voice_hint"
+            android:persistent="false" />
+        <com.atakmap.android.gui.PanCheckBoxPreference
+            android:key="odvoice_power_saving"
+            android:title="@string/power_saving"
+            android:summary="@string/power_saving_hint"
+            android:persistent="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/ptt_devices">
+        <!-- Opens PttDevicePreferences through ATAK's showScreen. VoicePreferences writes the summary. -->
+        <Preference
+            android:key="odvoice_ptt_device"
+            android:title="@string/ptt_devices"
+            android:persistent="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/transmit_section">
+        <com.atakmap.android.gui.PanCheckBoxPreference
+            android:key="odvoice_ptt_tones"
+            android:title="@string/ptt_tones"
+            android:summary="@string/ptt_tones_hint"
+            android:persistent="false" />
+        <com.atakmap.android.gui.PanCheckBoxPreference
+            android:key="odvoice_volume_key_ptt"
+            android:title="@string/volume_key_ptt"
+            android:summary="@string/volume_key_ptt_hint"
+            android:persistent="false" />
+        <com.atakmap.android.gui.PanCheckBoxPreference
+            android:key="odvoice_headset_ptt"
+            android:title="@string/headset_ptt"
+            android:summary="@string/headset_ptt_hint"
+            android:persistent="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/prefs_vox">
+        <com.atakmap.android.gui.PanCheckBoxPreference
+            android:key="odvoice_vox"
+            android:title="@string/vox"
+            android:summary="@string/vox_hint"
+            android:persistent="false" />
+        <!-- Opens a dialog with the pane's slider. VoicePreferences writes the summary. -->
+        <Preference
+            android:key="odvoice_vox_sensitivity"
+            android:title="@string/vox_sensitivity"
+            android:persistent="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/prefs_help">
+        <!-- VoicePreferences opens the PDF that TPP builds carry, or says that this build has none. -->
+        <Preference
+            android:key="odvoice_user_manual"
+            android:title="@string/prefs_manual"
+            android:summary="@string/prefs_manual_summary"
+            android:persistent="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

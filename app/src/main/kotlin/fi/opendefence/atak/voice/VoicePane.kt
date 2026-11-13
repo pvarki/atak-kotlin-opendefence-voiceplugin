@@ -20,7 +20,6 @@ import androidx.core.view.isVisible
 import com.atak.plugins.impl.PluginLayoutInflater
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
-import fi.opendefence.atak.voice.audio.ipc.redactMac
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.identity.Username
@@ -556,12 +555,7 @@ internal class VoicePane(
         }
     }
 
-    private fun label(device: PttDevice): String =
-        context.getString(
-            R.string.ptt_device_label,
-            device.name?.takeIf { it.isNotBlank() } ?: context.getString(R.string.ptt_device_unnamed),
-            redactMac(device.address),
-        )
+    private fun label(device: PttDevice): String = deviceLabel(context, device)
 
     private fun audioText(
         plant: PlantLink,

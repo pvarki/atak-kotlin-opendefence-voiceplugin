@@ -20,6 +20,7 @@ import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
 import com.atakmap.android.preference.AtakPreferences
 import com.atakmap.android.user.VolumeSwitchManager
+import com.atakmap.app.preferences.ToolsPreferenceFragment
 import com.atakmap.comms.CommsMapComponent
 import com.atakmap.comms.CotServiceRemote
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
@@ -103,6 +104,10 @@ internal fun timePress(
  * and sends one PING at each start. The link starts last and stops first, each guarded, so a failure there costs only
  * the button. The button's icon is the toolbar item's own identifier, [toolbarId].
  *
+ * ATAK's Settings > Tool Preferences > OD Voice ([VoicePreferences]) shows the pane's settings, grouped, and changes
+ * them through the same setters ([settings]); every render refreshes an open page. It registers after the service's
+ * client and unregisters first, each guarded, so a failure there costs only the page.
+ *
  * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
  *
  * The voice link keeps the CPU awake when it says so (D28, VOICE-FIELD-PLAN): a partial wake lock in ATAK's process,
@@ -175,6 +180,42 @@ class VoicePlugin(
                     override fun onClick(item: ToolbarItem) = guarded("pane") { showPane() }
                 },
             ).build()
+
+    // Tool Preferences' page: the pane's setters, and the values the pane renders.
+    private val settings =
+        object : VoiceSettings {
+            override fun view() =
+                SettingsView(
+                    voiceOn = prefs?.voiceOff != true,
+                    powerSaving = prefs?.powerSaving == true,
+                    tones = prefs?.tones == true,
+                    volumeKeyPtt = prefs?.volumeKeyPtt == true,
+                    headsetPtt = prefs?.headsetPtt == true,
+                    vox = VoxUi(voxWanted(), voxState),
+                    voxSensitivity = this@VoicePlugin.voxSensitivity(),
+                    selected = prefs?.pttAddress,
+                    devices = pttDevices.rows(prefs?.pttAddress),
+                    fault = fault,
+                )
+
+            override fun voiceOn(on: Boolean) = voiceSwitch(on)
+
+            override fun powerSaving(on: Boolean) = setPowerSaving(on)
+
+            override fun tones(on: Boolean) = setTones(on)
+
+            override fun volumeKeyPtt(on: Boolean) = setVolumeKeyPtt(on)
+
+            override fun headsetPtt(on: Boolean) = setHeadsetPtt(on)
+
+            override fun vox(on: Boolean) = setVox(on)
+
+            override fun voxSensitivity(position: Int) = setVoxSensitivity(position)
+
+            override fun scanPtt() = this@VoicePlugin.scanPtt()
+
+            override fun pickPtt(address: String?) = this@VoicePlugin.pickPtt(address)
+        }
 
     // ATAK calls its output listeners one after another, TAKServerListener's among them. A post reads the
     // server list once they have all run, and coalesces a burst of updates.
@@ -315,6 +356,18 @@ class VoicePlugin(
                                 onVox = ::voxChanged,
                             )
                     if (prefs?.voiceOff == true) show(context.getString(R.string.status_voice_off)) else plant?.bind()
+                    guarded("start preferences") {
+                        VoicePreferencePage.attach(context, settings)
+                        ToolsPreferenceFragment.register(
+                            ToolsPreferenceFragment.ToolPreference(
+                                context.getString(R.string.prefs_title),
+                                context.getString(R.string.prefs_summary),
+                                VoicePreferencePage.KEY,
+                                context.getDrawable(R.drawable.ic_plugin),
+                                VoicePreferences(),
+                            ),
+                        )
+                    }
                     // Last, and on its own: ODMain's thumb bar is extra, so a failure there costs only the button. With a
                     // ui, the toolbar item whose icon ODMain draws is up; the link is held before it starts, so the stop
                     // unregisters it whatever happens.
@@ -339,6 +392,10 @@ class VoicePlugin(
     private fun stop() {
         // 1. No more host, network or pane events.
         guarded("stop odmain") { odMain?.stop() } // the button goes before the pane and the toolbar item
+        guarded("stop preferences") {
+            VoicePreferencePage.detach()
+            ToolsPreferenceFragment.unregister(VoicePreferencePage.KEY)
+        }
         guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
         guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
         guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
@@ -841,6 +898,7 @@ class VoicePlugin(
             prefs?.volumeKeyPtt == true,
             prefs?.headsetPtt == true,
         )
+        guarded("preferences") { VoicePreferencePage.changed() }
     }
 
     // The link and the TAK server; the PTT card names the net.
