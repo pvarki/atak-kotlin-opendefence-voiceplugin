@@ -203,6 +203,11 @@ rate-limited.
   toggle where listening is allowed. Members shows who is in your net.
 - **Settings:** Devices (the PTT device picker), TX/RX (PTT tones, Volume-up PTT, Headset PTT, VOX and its
   sensitivity) and Server (Voice on and power-saving mode).
+- **ATAK's Settings > Tool Preferences > OD Voice Preferences:** the same settings, grouped as Connection (Voice on,
+  power-saving mode), PTT device (a page of its own with the selected device, Forget, Scan and the devices found),
+  Transmit (PTT tones, Volume-up PTT, Headset PTT) and Voice activation (VOX and its sensitivity, in a dialog), and
+  Help with the user manual where the build carries it. A change there acts as the pane's does; nothing is stored
+  twice.
 - **Faults:** the audio service is not running, not trusted or refused, microphone permission is needed (with an Allow
   microphone button), "Open ATAK to restore PTT", the microphone failed, or Bluetooth is off.
 - **Plain text only:** every text goes through `setText`, never HTML. Reject and kick reasons and BLE device names are
