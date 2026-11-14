@@ -50,9 +50,12 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
 - **A dependency change:** empty `<components>` in `gradle/verification-metadata.xml`, because Gradle never prunes it.
   From an empty `GRADLE_USER_HOME`, run
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate the
-  same way.
+  same way with `--write-locks` added: the APK's lock refuses a library it does not list, so the lock is written in
+  that run, or the run stops there with the metadata half written (`--write-locks` also writes a root
+  `settings-gradle.lockfile`, which git ignores).
   Add the other OS's hash by hand for each OS-specific artifact, after checking its sha1 against the repository's
-  published one, and review the diff.
+  published one. Review the diff, and `app/gradle.lockfile`: it is what the APK ships, and the vulnerability scan reads
+  it.
 - **Coverage floors:** `check` fails below them, and a run with no tests counts as 0 %. `:core` needs 75 % of
   instructions and of branches. `:audio` needs 61 % and 67 %. They hold what the JVM tests reach: the Android shells,
   such as the voice service and the BLE scanner's platform calls, run only on a device and count against them.
@@ -117,12 +120,15 @@ Runs 3 and 4 have long commands: the README's Device tests section holds all fiv
 
 ## Release
 
-One release is one TPP zip for one ATAK baseline, built from a tag on reviewed `main`. [The runbook](RUNBOOK.md) holds the
-whole of it: the device tests before the merge, the zip, the release checks, publishing on the update server and
-support. It is not copied here.
+One release is one TPP zip per supported ATAK line, all from one tag on reviewed `main`. [The runbook](RUNBOOK.md) holds
+the whole of it: the device tests before the merge, the zip, the release checks, the TPP-signed APKs and the Signed
+build workflow, publishing on the update server and support. It is not copied here.
 
-- **CI:** a pull request runs `general-check` and `sdk-free`. A push to `main` tags `v<version>` and writes the release
-  notes. Dependabot proposes GitHub Actions monthly, and only releases a week old.
+- **CI:** a pull request runs `general-check`, `sdk-free` and the TPP preflight (the README's TPP preflight section),
+  and Vulnerabilities when it changes dependencies. Vulnerabilities also runs daily. A push to `main` tags
+  `v<version>`, writes the release notes, and attaches the TPP zips and the SBOM. The release stays a pre-release until
+  Signed build has checked the TPP-signed APKs. Dependabot proposes GitHub Actions monthly, and only releases a week
+  old.
 - **Versions:** `X.Y.Z+YYMMDD` in `.bumpversion.toml`, written into `gradle.properties` by `bump-my-version`. A Dependabot
   PR needs a version-bump commit before it can merge. Dispatch the PR workflow from a branch, since on `main` it fails the
   `no-commit-to-branch` hook.

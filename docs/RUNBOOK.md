@@ -31,8 +31,9 @@ and dependency verification"). TPP needs no other access.
    already released, stop: CI did not make the tag.
 2. CI archives the tag it made, never a working tree, and attaches one `OpenDefenceVoice-<version>-atak<line>.zip`
    per line in `LINES` (`push_to_main.yml`) to its release, with `OpenDefenceVoice/POINT_OF_CONTACT.txt`
-   (contact@opendefence.fi) at the root. Take only a tag on reviewed `main` (AGENTS.md, Commands), and download its
-   zips:
+   (contact@opendefence.fi) at the root. It also attaches `OpenDefenceVoice-<version>-sbom.cdx.json`, a CycloneDX list
+   of the libraries the APK ships (`app/gradle.lockfile`), and marks the release a pre-release: it has no signed APK
+   yet. Take only a tag on reviewed `main` (AGENTS.md, Commands), and download its zips:
 
    ```sh
    git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak*.zip' -D <scratch>
@@ -82,9 +83,22 @@ and dependency verification"). TPP needs no other access.
      exactly `surfaceServiceTypes`, so never `phoneCall`;
    - `unzip -l <apk>` lists `requiredLicences` under `assets/licenses/`, and no `.proto` entry.
 
+6. Attach each line's APK to the same release as `OpenDefenceVoice-<version>-atak<line>.apk`, then run the Signed
+   build workflow for the tag. `tpp-upload` (python-atak-tpp-preflight) does both from TPP's downloads, naming each
+   APK from its manifest. By hand:
+
+   ```sh
+   gh release upload v<version> OpenDefenceVoice-<version>-atak5.6.apk OpenDefenceVoice-<version>-atak5.8.apk
+   gh workflow run signed_build.yml -f tag=v<version>
+   ```
+
+   It checks each APK against the tag and removes one that fails. Once every line's APK has passed, it
+   publishes the release (python-atak-tpp-preflight's `docs/ci.md`, Signed build). Testers take the APKs from
+   the latest release.
+
 ## Publish (E2, platform side)
 
-The plugin repo publishes nothing itself. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
+The plugin repo puts nothing on the update server. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
 `product.infz` under `update/<baseline>/`, behind CODEOWNERS on `update/`, and bumps its version (plan §5.6, E2).
 The platform then bumps the image in `k8s/app-tak`. Before the first release, confirm how ATAK picks the
 `update/<baseline>/` folder, and run the plan's Phase 2 exit test: a clean Play ATAK imports the data package,

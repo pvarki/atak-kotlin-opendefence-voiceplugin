@@ -34,17 +34,28 @@ from the unreleased harness branch.
 - Dependency change: empty `<components>` in `gradle/verification-metadata.xml` (Gradle never prunes, and the
   build refuses a missing file). From an empty `GRADLE_USER_HOME`, run
   `./gradlew --write-verification-metadata sha256 --rerun-tasks -PsdkFree=true check`, then each line's full gate
-  the same way. Add the other OS's hash by hand for each OS-specific artifact (aapt2, protoc), after checking its sha1
-  against the repository's published one. Review the diff.
+  the same way with `--write-locks` added: the APK's lock refuses a library it does not list, so the lock is written
+  in that run, or the run stops there with the metadata half written (`--write-locks` also writes a root
+  `settings-gradle.lockfile`, which git ignores). Add the other OS's hash by hand for each OS-specific artifact
+  (aapt2, protoc), after checking its sha1 against the repository's published one. Review the diff, and
+  `app/gradle.lockfile`: it is what the APK ships, and the vulnerability scan reads it.
 - TPP zip: CI attaches one per line in `LINES` to the `v<version>` release, `OpenDefenceVoice-<version>-atak<line>.zip`,
-  from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion` set to the
-  line, which TPP builds. Take them only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and
+  and an SBOM, from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion`
+  set to the line, which TPP builds. The release stays a pre-release until `signed_build.yml` has checked each line's
+  TPP-signed APK. Take the zips only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and
   MAINTAINING.md):
 
   ```sh
   git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak*.zip' -D <scratch>
   ```
 
+- Vulnerabilities: `vulnerabilities.yml`, daily. A finding in `app/gradle.lockfile` fails it; accept one only in
+  `osv-scanner.toml`, with `ignoreUntil` and a reason (README, Vulnerabilities).
+- TPP preflight: pull requests from this repository's own branches (not forks, not Dependabot) replay TPP's build
+  (`tpp_preflight.yml`; README, TPP preflight). Anyone who can push a branch here can read the ATAK SDK through
+  it: write access is only for people who may hold it.
+- Shared CI: `signed_build.yml` and `vulnerabilities.yml` only call python-atak-tpp-preflight's reusable workflows,
+  pinned by full sha. Change what they do there (that repository's `docs/ci.md`).
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
   prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
 - Code lines (budget about 9,500, raised by the owner on 2026-10-14): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
@@ -98,9 +109,11 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   the standing join until the user joins again (P26).
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
 - J5, the release path: the TPP zips from `git archive` of a tag on reviewed `main`, one per ATAK line; `v*` tags
-  cannot move.
+  cannot move; a release stays a pre-release until `signed_build.yml` has checked every line's APK against TPP's
+  pinned certificate, the package, the version and the line.
 - J6, the build supply chain: wrapper sha256, strict dependency verification, the sha256 pins of each ATAK line's
-  takdev and main.jar, exact versions, the fences, actions pinned by SHA.
+  takdev and main.jar, osv-scanner by sha256, the APK's dependency lock, exact versions, the fences, actions pinned
+  by SHA.
 
 ## Gotchas
 

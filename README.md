@@ -92,10 +92,27 @@ and still reports success, so it takes runs 1 to 4, and before every release run
 ## Release
 
 [docs/RUNBOOK.md](docs/RUNBOOK.md) holds the release: the device tests before the merge, the TPP zip from a tag on
-reviewed `main`, the release checks, publishing on the update server, and support.
+reviewed `main`, the release checks, the TPP-signed APKs and the Signed build workflow, publishing on the update
+server, and support.
 
 Debug builds carry the SDK development key and load only in developer ATAK. Never put one on an operational
 device.
+
+## Vulnerabilities
+
+`vulnerabilities.yml` runs python-atak-tpp-preflight's shared scan daily, on pull requests that change dependencies, and
+by hand (that repository's `docs/ci.md`). A known vulnerability in what the APK ships, `app/gradle.lockfile`, fails the
+run. Update the library, or accept the advisory in `osv-scanner.toml` with an end date and a reason; either way it is a
+pull request, so a release.
+
+## TPP preflight
+
+Each pull request from a branch of this repository replays TPP's build of every ATAK line (`tpp_preflight.yml`), with
+python-atak-tpp-preflight's action (that repository's `docs/ci.md`). The job reads the ATAK SDK from a private package,
+so everyone who can push a branch here can read the SDK: write access is only for people who may hold it. Dependabot's
+pull requests are skipped: run the workflow by hand on that branch, after reading the change. A fork's pull request
+would run its own copy of the workflow, so "Run workflows from fork pull requests" stays off (Settings, Actions,
+General). The check is not required.
 
 ## Support
 
@@ -130,8 +147,7 @@ to a newer ATAK always upgrades. Both lines carry the same version.
 | androidx.test, Espresso in ATAK                      | Android logic that unit tests cannot reach                           |
 | Compose, more styles or widgets                      | The first custom widget, or an owner decision on Compose             |
 | Native code, mil or gov flavors, App Bundle files    | The first native library, a mil or gov order, AAB distribution       |
-| A plugin CI job with the SDK                         | The SDK-in-CI decision; a skipped job is a check that cannot fail    |
-| CI cache, SBOM, PGP verification                     | CI time hurts, or TPP or a customer asks                             |
+| CI cache, PGP verification                           | CI time hurts, or TPP or a customer asks                             |
 | CODEOWNERS                                           | Harness adoption, with real names; then require code-owner review    |
 | A styles repository                                  | Two shipped plugins share real UI code beyond one theme              |
 
