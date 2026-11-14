@@ -100,6 +100,8 @@
     <string name="ptt_tones_hint">Permit, deny and time-limit tones on every press. Off by default: then talk once the PTT shows TRANSMITTING.</string>
     <string name="volume_key_ptt">Volume-up PTT</string>
     <string name="volume_key_ptt_hint">Volume up talks in ATAK, in other apps and with the phone locked.\nIt then no longer changes the volume.</string>
+    <string name="headset_ptt">Headset PTT</string>
+    <string name="headset_ptt_hint">A Bluetooth headset\'s or PTT\'s talk button talks in ATAK, in other apps and with the phone locked. Only for devices whose talk button sends a talk event. Needs the Bluetooth permission.</string>
     <string name="vox">Voice activation (VOX)</string>
     <string name="vox_hint">VOX sends any sound loud enough at your headset\'s microphone, without a press, under your name, even with the phone locked. Use a wired, USB-C or Bluetooth headset with a microphone, connected while the phone is unlocked; USB-C works only while unlocked. Wired and USB-C headsets miss incoming voice while VOX sends. With Bluetooth, alarms and notifications sound only in the headset. Uses more battery. A pause lasts until your next press.</string>
     <string name="vox_sensitivity">VOX sensitivity</string>

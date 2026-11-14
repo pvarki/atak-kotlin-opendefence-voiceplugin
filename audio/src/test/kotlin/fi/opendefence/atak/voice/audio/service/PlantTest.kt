@@ -9,6 +9,7 @@ import android.os.RemoteException
 import android.util.Log
 import fi.opendefence.atak.voice.audio.WARN_EVERY_MS
 import fi.opendefence.atak.voice.audio.gatt.PttReader
+import fi.opendefence.atak.voice.audio.headset.HeadsetTalk
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_ARM_REFUSED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_CAPTURE
@@ -164,6 +165,18 @@ class PlantTest {
             lower = {},
             foreign = {},
         )
+    private val headsetReceivers = mutableListOf<Int>() // the ids of the headset talk's receivers open now
+    private val headsetTalk =
+        HeadsetTalk(
+            inCall = { false },
+            armed = { tx.foreground },
+            open = { _, id ->
+                headsetReceivers += id
+                val close: () -> Unit = { headsetReceivers -= id }
+                close
+            },
+            key = { plant.headset(it) },
+        )
     private val vox: Vox =
         Vox(
             audio = scheduler,
@@ -198,6 +211,7 @@ class PlantTest {
             vox = vox,
             voxSensitivity = { sensitivities += it },
             volumeKey = volumeKey,
+            headsetTalk = headsetTalk,
             dispatcher = dispatcher,
             playback = { session, opus, last -> played += Triple(session, opus.size, last) },
             gate = gate,
@@ -562,6 +576,74 @@ class PlantTest {
         plant.setVolumeKey(false)
         scheduler.runUntilIdle()
         assertEquals(emptyList(), volumeSessions)
+    }
+
+    /** The headset's talk button, on its receiver open now. */
+    private fun headsetEdge(down: Boolean) {
+        scheduler.execute { headsetTalk.edge(headsetReceivers.single(), down) }
+        scheduler.runUntilIdle()
+    }
+
+    @Test
+    fun `the headset talk setting acts only while attached, and only from the arm`() {
+        plant.setHeadsetTalk(true) // nobody attached: dropped
+        scheduler.runUntilIdle()
+        token = plant.attach(FakeListener(), admit())
+        scheduler.runUntilIdle()
+        plant.setHeadsetTalk(true)
+        scheduler.runUntilIdle()
+        assertEquals(emptyList(), headsetReceivers, "attached, not armed")
+        arm()
+        assertEquals(1, headsetReceivers.size, "the arm adds it")
+        attach() // a re-attach starts with it off until the plugin replays it
+        assertEquals(emptyList(), headsetReceivers)
+    }
+
+    @Test
+    fun `the headset talk button talks, and the attach's end releases it and removes its receiver`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.setHeadsetTalk(true)
+        scheduler.runUntilIdle()
+        headsetEdge(down = true)
+        assertEquals(TxController.State.PRIMING, tx.state)
+        headsetEdge(down = false)
+        assertEquals(TxController.State.IDLE, tx.state)
+        headsetEdge(down = true)
+        scheduler.execute { plant.unbound(gate.generation) }
+        scheduler.runUntilIdle()
+        assertTornDown()
+        assertEquals(emptyList(), headsetReceivers)
+    }
+
+    @Test
+    fun `the headset talk setting going off releases its press`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.setHeadsetTalk(true)
+        scheduler.runUntilIdle()
+        headsetEdge(down = true)
+        plant.setHeadsetTalk(false)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.IDLE, tx.state)
+        assertNull(rig.capturing)
+        assertEquals(emptyList(), headsetReceivers)
+    }
+
+    @Test
+    fun `the headset talk button and the screen hold one burst together`() {
+        attach()
+        plant.setCanTalk(true)
+        plant.setHeadsetTalk(true)
+        scheduler.runUntilIdle()
+        headsetEdge(down = true)
+        plant.pttDown(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        headsetEdge(down = false)
+        assertEquals(TxController.State.PRIMING, tx.state, "the screen still holds it")
+        plant.pttUp(INPUT_SCREEN)
+        scheduler.runUntilIdle()
+        assertEquals(TxController.State.IDLE, tx.state)
     }
 
     @Test

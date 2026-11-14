@@ -43,7 +43,9 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
  *   ([scanStatusOf])), each device found with a "Use" ([pickPtt] with its address), and "Forget the PTT device"
  *   ([pickPtt] with null)); TX/RX holds the "PTT tones" toggle ([tones]), the "Volume-up PTT" switch
- *   ([volumeKeyPtt]), off by default, with a hint that volume up then talks in ATAK, other apps and locked, and VOX's switch
+ *   ([volumeKeyPtt]), off by default, with a hint that volume up then talks in ATAK, other apps and locked, the
+ *   "Headset PTT" switch ([headsetPtt]), off by default, with a hint that a Bluetooth headset's talk button then
+ *   talks, and VOX's switch
  *   ([vox]), off until the user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21), and
  *   VOX's sensitivity, a slider from Less to More with a Default that restores the default position
  *   ([voxSensitivity], when the thumb is released or a key or TalkBack moves it); Server holds "Voice on"
@@ -75,6 +77,7 @@ internal class VoicePane(
     vox: (on: Boolean) -> Unit,
     voxSensitivity: (position: Int) -> Unit,
     volumeKeyPtt: (on: Boolean) -> Unit,
+    headsetPtt: (on: Boolean) -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val pages: Map<Page, View> =
@@ -113,6 +116,7 @@ internal class VoicePane(
     private val pttScan: Button = view.findViewById(R.id.ptt_scan)
     private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
     private val volumeKeyBox: CheckBox = view.findViewById(R.id.volume_key_ptt)
+    private val headsetBox: CheckBox = view.findViewById(R.id.headset_ptt)
     private val voxBox: CheckBox = view.findViewById(R.id.vox)
     private val voxStatus: TextView = view.findViewById(R.id.vox_status)
     private val voxSensitivityBar: SeekBar = view.findViewById(R.id.vox_sensitivity)
@@ -172,6 +176,7 @@ internal class VoicePane(
         pttForget.onClick("ptt forget") { pickPtt(null) }
         pttTones.onClick("ptt tones") { tones(pttTones.isChecked) }
         volumeKeyBox.onClick("volume key ptt") { volumeKeyPtt(volumeKeyBox.isChecked) }
+        headsetBox.onClick("headset ptt") { headsetPtt(headsetBox.isChecked) }
         voxBox.onClick("vox") { vox(voxBox.isChecked) }
         voxSensitivityBar.max = IVoicePlant.VOX_SENSITIVITY_MAX
         voxSensitivityBar.setOnSeekBarChangeListener(
@@ -274,8 +279,8 @@ internal class VoicePane(
      * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
      * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
      * stored tone setting, [voiceOn] false while the user keeps voice off, [powerSavingOn] the stored power
-     * saving, [vox] VOX's switch and state, [voxSensitivity] its stored sensitivity, and [volumeKeyOn] the stored
-     * Volume-up PTT.
+     * saving, [vox] VOX's switch and state, [voxSensitivity] its stored sensitivity, [volumeKeyOn] the stored
+     * Volume-up PTT, and [headsetOn] the stored Headset PTT.
      */
     fun render(
         voiceStatus: String,
@@ -293,6 +298,7 @@ internal class VoicePane(
         vox: VoxUi,
         voxSensitivity: Int,
         volumeKeyOn: Boolean,
+        headsetOn: Boolean,
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
@@ -344,6 +350,7 @@ internal class VoicePane(
         renderScan()
         pttTones.isChecked = tonesOn
         volumeKeyBox.isChecked = volumeKeyOn
+        headsetBox.isChecked = headsetOn
         voiceOnBox.isChecked = voiceOn
         powerSavingBox.isChecked = powerSavingOn
         voxBox.isChecked = voxChecked(vox)

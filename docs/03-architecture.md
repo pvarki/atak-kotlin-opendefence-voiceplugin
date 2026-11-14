@@ -72,6 +72,7 @@ The user-facing pieces run in ATAK's process because they need ATAK's pane, wind
 | BLE PTT scanner and reader                   | APK         | A BLE press must work with the screen locked, and never crosses the binder          |
 | VOX                                          | APK         | It listens on the microphone                                                        |
 | The volume-key media session                 | APK         | It is audio's: it takes the volume keys outside ATAK's window                       |
+| The headset talk-key receiver                | APK         | It is Bluetooth's: it hears the headset's vendor event in any window                |
 | The discovery stub                           | `:atakstub` | ATAK finds the plugin by it. It crashes if launched, so it has a process of its own |
 
 ## Modules
@@ -95,11 +96,11 @@ process). Key sources are listed in root A, and the BLE device families in `devi
 `IVoicePlant` carries calls from ATAK to the service, and `IVoiceListener` carries the callbacks back. The two ship in
 one APK, so the interface is never versioned.
 
-| Direction       | What crosses                                                                                                                                                                                    |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ATAK to service | Opus frames to play (at most 1,000 bytes), the PTT inputs `screen` and `key`, can-talk, the settings (tones, VOX, VOX sensitivity, volume key), PTT device scan and selection, and a key-up cue |
-| Service to ATAK | Encoded frames to send, PTT states, VOX states, faults, and the PTT devices found                                                                                                               |
-| Never           | The TAK key, certificates, passwords, user names and net names. A BLE press never crosses it either                                                                                             |
+| Direction       | What crosses                                                                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ATAK to service | Opus frames to play (at most 1,000 bytes), the PTT inputs `screen` and `key`, can-talk, the settings (tones, VOX, VOX sensitivity, volume key, headset talk), PTT device scan and selection, and a key-up cue |
+| Service to ATAK | Encoded frames to send, PTT states, VOX states, faults, and the PTT devices found                                                                                                                             |
+| Never           | The TAK key, certificates, passwords, user names and net names. A BLE press never crosses it either                                                                                                           |
 
 **The lifecycle:**
 
