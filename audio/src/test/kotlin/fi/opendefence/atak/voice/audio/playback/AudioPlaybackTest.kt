@@ -977,9 +977,13 @@ class AudioPlaybackTest {
                 }
             }
         val behind = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        // A speaker holding SPEAKER_BACKLOG_SAMPLES drops its oldest audio, so what it holds leaves room for every
+        // packet still waiting, perhaps all its own, and the one being decoded.
+        val backlog = SPEAKER_BACKLOG_SAMPLES - (PLAY_QUEUE_MAX / 2 + 2) * FRAME_SAMPLES
         repeat(STRESS_PACKETS) {
-            while (p.waiting > PLAY_QUEUE_MAX / 2) { // none dropped at the queue's bound
-                assertTrue(System.nanoTime() < behind, "the playback thread stayed behind for 30 s")
+            // None dropped at the queue's bound, nor from a backlog the writer fell behind on (a cold JIT, a busy CI host).
+            while (p.waiting > PLAY_QUEUE_MAX / 2 || p.queued() > backlog) {
+                assertTrue(System.nanoTime() < behind, "the playback thread or the writer stayed behind for 30 s")
                 Thread.sleep(1)
             }
             p.play(1 + it % 3, packet(1), false) // three speakers, so the queues grow, wrap, and now and then run short
