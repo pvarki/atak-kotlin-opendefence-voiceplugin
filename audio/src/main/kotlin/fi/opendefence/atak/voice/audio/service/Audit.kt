@@ -5,6 +5,8 @@ import fi.opendefence.atak.voice.audio.TAG
 import fi.opendefence.atak.voice.audio.vox.VoxPause
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** After the first line of an AUDIT stream, at most one line for it this often, with the count since the last. */
 internal const val REJECT_LOG_EVERY_MS = 60_000L
@@ -184,13 +186,17 @@ internal class AuditMark(
             null // no mark yet
         }
 
-    /** Replaces the mark by a rename, so a reader finds the old one or the new one. A failed write keeps the old. */
+    /**
+     * Replaces the mark by an atomic move, so a reader finds the old one or the new one. A failed write keeps the old.
+     * Files.move rather than File.renameTo, which does not replace an existing file on every platform (the JVM tests'
+     * Windows hosts among them).
+     */
     @Synchronized
     private fun mark(t: Long) {
         val next = File(file.path + ".new")
         try {
             next.writeText(t.toString())
-            if (!next.renameTo(file)) next.delete()
+            Files.move(next.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } catch (_: IOException) {
             next.delete()
         }
