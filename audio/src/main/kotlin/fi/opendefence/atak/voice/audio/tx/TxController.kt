@@ -553,6 +553,7 @@ internal class TxController(
             return
         }
         state = State.TALKING
+        Log.i(TAG, "on the air")
         Timing.event("tx.talking b=%d enc_new=%d", burst.toLong(), System.nanoTime() - made)
         sent = false
         if (queuedMs == null) {
@@ -713,6 +714,7 @@ internal class TxController(
         gateOpen = false
         sent = false
         denyWaitsForSco = false
+        if (state == State.TALKING || state == State.WARNING) Log.i(TAG, "off the air")
         state = State.IDLE
         if (txEntered) {
             txEntered = false

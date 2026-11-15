@@ -84,7 +84,8 @@ internal class HeadsetTalk(
     ) {
         if (id != this.id || close == null) return
         val call = down && inCall()
-        Log.i(TAG, "headset talk down=${down.bit} taken=${(!call).bit}")
+        // A headset sends a release as it connects: an up edge with nothing held changes nothing, and is not logged.
+        if (down || held) Log.i(TAG, "headset talk down=${down.bit} taken=${(!call).bit}")
         if (call) return
         if (down) {
             if (held) return
