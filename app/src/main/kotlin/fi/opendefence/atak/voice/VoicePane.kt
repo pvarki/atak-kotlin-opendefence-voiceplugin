@@ -142,6 +142,7 @@ internal class VoicePane(
     private var shownSensitivity = -1 // the stored position the slider last showed
     private var joinedNet: String? = null // the net the user joined and is in, as the rows last showed
     private var leftNet: String? = null // the net a Leave just left, offered back by Undo until UNDO_MS passes
+    private val folds = HashMap<String, Boolean>() // the user's last tap on each foldable heading: true for open
 
     // Undo is offered for UNDO_MS after a Leave.
     private val undoEnded =
@@ -490,22 +491,26 @@ internal class VoicePane(
     // A heading per container, then one row per net, indented by depth, with its name (and "listening" while the
     // server reports our listener there, or "No access to <path>" while it blocks one we ask), a join where Enter
     // allows it ("Joined" and disabled in the joined net) and a listen toggle where it is listenable; the joined net and
-    // its Leave sit above the scroll. Rebuilt only when a row changed, or after a toggle, so the toggle shows what root
-    // A asks for rather than the tap.
+    // its Leave sit above the scroll. A foldable heading folds and unfolds its nets on a tap ([foldRows]). Rebuilt only
+    // when a row changed, or after a toggle or a fold, so the toggle shows what root A asks for rather than the tap.
     private fun renderNets(rows: List<NetRow>) {
         if (rows == shownRows) return
         shownRows = rows
         joinedNet = rows.firstOrNull { it.joined }?.path
         showCurrent()
+        drawNets(rows)
+    }
+
+    private fun drawNets(rows: List<NetRow>) {
         nets.removeAllViews()
         if (rows.isEmpty()) {
             nets.addView(text(R.style.OdDim, context.getString(R.string.nets_none)))
             return
         }
         val indent = INDENT_DP * context.resources.displayMetrics.density
-        for (row in rows) {
+        for (row in foldRows(rows, folds)) {
             if (row.depth == 0) {
-                nets.addView(text(R.style.OdSection, row.name)) // a container, never a net
+                nets.addView(if (row.name in FOLDABLE) foldHeading(rows, row.name) else text(R.style.OdSection, row.name))
                 continue
             }
             val line = LinearLayout(context)
@@ -528,6 +533,42 @@ internal class VoicePane(
             if (row.listenable) line.addView(listenToggle(row), spaced())
             nets.addView(line)
         }
+    }
+
+    // A foldable container's heading, drawn as a bar that a tap folds or unfolds: its name, the nets there the user
+    // joined or listens to, and an arrow that shows whether its nets show.
+    private fun foldHeading(
+        rows: List<NetRow>,
+        container: String,
+    ): View {
+        val open = isOpen(rows, container, folds)
+        val density = context.resources.displayMetrics.density
+        val bar = LinearLayout(context)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.minimumHeight = (ROW_MIN_DP * density).toInt()
+        bar.setBackgroundResource(R.drawable.od_button_bg)
+        val pad = (ROW_PAD_DP * 1.5f * density).toInt()
+        bar.setPadding(pad, 0, pad, 0)
+        val name = text(R.style.OdText, container)
+        name.setTypeface(null, Typeface.BOLD)
+        bar.addView(name)
+        val summary = activeIn(rows, container).joinToString(", ") { it.name }
+        val active = text(R.style.OdDim, summary)
+        active.setPaddingRelative(pad, 0, pad, 0)
+        bar.addView(active, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(text(R.style.OdText, context.getString(if (open) R.string.group_open else R.string.group_folded)))
+        val label = if (summary.isEmpty()) container else "$container, $summary"
+        bar.contentDescription = context.getString(if (open) R.string.group_open_desc else R.string.group_folded_desc, label)
+        bar.onClick("fold") {
+            folds[container] = !open
+            drawNets(rows)
+        }
+        bar.layoutParams =
+            LinearLayout
+                .LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = (ROW_GAP_DP * density).toInt() }
+        return bar
     }
 
     private fun joinButton(row: NetRow): Button {

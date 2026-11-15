@@ -63,6 +63,10 @@
     <!-- Nets. -->
     <string name="nets_title">Select net</string>
     <string name="nets_none">No nets</string>
+    <string name="group_open">▲</string>
+    <string name="group_folded">▼</string>
+    <string name="group_open_desc">%1$s, shown. Tap to hide its nets</string>
+    <string name="group_folded_desc">%1$s, hidden. Tap to show its nets</string>
     <string name="net_join">Join</string>
     <string name="net_joined">Joined</string>
     <string name="net_current">Your net</string>

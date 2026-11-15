@@ -35,7 +35,8 @@ internal data class NetRow(
 )
 
 /**
- * The tree of [voice]'s nets, in tree order: under each container, every net followed by the nets below it. [wanted]
+ * The tree of [voice]'s nets, in tree order: the containers in [CONTAINERS] order, then any other by name; under each,
+ * every net followed by the nets below it, by name. [wanted]
  * is what root A asks the client to listen to. A net shows if it offers a join or a listen toggle, or for context
  * above one that does; a container shows only above a net that shows. No state, or one without nets, gives no rows.
  */
@@ -79,7 +80,41 @@ internal fun netTree(
     return rows
 }
 
-// By path part, so "Units/1st/A" follows "Units/1st" before "Units/1st A" does.
+/** The server's containers in the order its own web client shows them; any other follows them. */
+internal val CONTAINERS = listOf("Units", "Missions", "Teams", "Roles")
+
+/** The containers whose many nets few users need: their headings fold, so Units, the user's own, stays in view. */
+internal val FOLDABLE = setOf("Missions", "Teams", "Roles")
+
+/**
+ * [rows] ([netTree]) as shown: a [FOLDABLE] container that is not open shows its heading only. A container is open
+ * by the user's last tap ([taps], by name), else while it holds the net the user joined. The user's own team and role
+ * nets are listened to by default, so a listen alone leaves it folded: its heading names them ([activeIn]).
+ */
+internal fun foldRows(
+    rows: List<NetRow>,
+    taps: Map<String, Boolean>,
+): List<NetRow> =
+    rows.filter {
+        it.depth == 0 || it.path.substringBefore('/') !in FOLDABLE ||
+            isOpen(rows, it.path.substringBefore('/'), taps)
+    }
+
+/** Whether [container]'s nets show: see [foldRows]. */
+internal fun isOpen(
+    rows: List<NetRow>,
+    container: String,
+    taps: Map<String, Boolean>,
+): Boolean = taps[container] ?: rows.any { it.joined && it.path.startsWith("$container/") }
+
+/** The nets in [container] the user joined, listens to or hears: a folded heading names them. */
+internal fun activeIn(
+    rows: List<NetRow>,
+    container: String,
+): List<NetRow> = rows.filter { it.depth > 0 && it.path.startsWith("$container/") && (it.joined || it.listened || it.heard) }
+
+// The containers in CONTAINERS order, then by path part, so "Units/1st/A" follows "Units/1st" before "Units/1st A"
+// does.
 private val TREE_ORDER =
     object : Comparator<NetRow> {
         override fun compare(
@@ -88,6 +123,8 @@ private val TREE_ORDER =
         ): Int {
             val x = a.path.split('/')
             val y = b.path.split('/')
+            val rank = rankOf(x[0]).compareTo(rankOf(y[0]))
+            if (rank != 0) return rank
             for (i in 0 until minOf(x.size, y.size)) {
                 val c = x[i].compareTo(y[i])
                 if (c != 0) return c
@@ -95,3 +132,5 @@ private val TREE_ORDER =
             return x.size - y.size
         }
     }
+
+private fun rankOf(container: String): Int = CONTAINERS.indexOf(container).takeIf { it >= 0 } ?: CONTAINERS.size

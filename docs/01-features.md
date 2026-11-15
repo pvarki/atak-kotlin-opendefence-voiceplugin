@@ -204,10 +204,12 @@ rate-limited.
 
 - **Main:** the status line and dot, the PTT card (the NET header, the card line, the member count and the PTT), then the
   faults, VOX's line and the nets you listen to. Nothing above the PTT changes height, so the PTT never moves.
-- **Nets and Members:** a heading per container with its nets, each with a Join where Enter allows it ("Joined" in
-  your net) and a Listen toggle where listening is allowed. Above the list, always in the same place, your net and its
-  Leave (then Undo for five seconds), or "No net". Join, Leave and Undo buttons share one width. Members shows who is
-  in your net.
+- **Nets and Members:** a heading per container (Units, Missions, Teams, Roles, as the server's web client orders
+  them) with its nets, each with a Join where Enter allows it ("Joined" in your net) and a Listen toggle where
+  listening is allowed. Above the list, always in the same place, your net and its Leave (then Undo for five seconds),
+  or "No net". Join, Leave and Undo buttons share one width. Missions, Teams and Roles fold: each heading is a bar
+  with an arrow that names the nets there you listen to or joined (Guard, and your own team and role by default); a
+  tap unfolds or folds it, and the one holding your net starts unfolded. Members shows who is in your net.
 - **Settings:** Devices (the PTT device picker), TX/RX (PTT tones, Volume-up PTT, Headset PTT, VOX and its
   sensitivity) and Server (Voice on and power-saving mode).
 - **ATAK's Settings > Tool Preferences > OD Voice Preferences:** the same settings, grouped as Connection (Voice on,

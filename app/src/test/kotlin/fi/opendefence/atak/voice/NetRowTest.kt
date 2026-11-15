@@ -40,7 +40,7 @@ class NetRowTest {
     }
 
     @Test
-    fun `each container gets a heading, and a net follows its parent in tree order`() {
+    fun `each container gets a heading in the server's order, and a net follows its parent in tree order`() {
         val state =
             VoiceState(
                 link = Link.SYNCED,
@@ -56,19 +56,60 @@ class NetRowTest {
             )
         assertEquals(
             listOf(
-                "Missions" to 0,
-                "Missions/Red" to 1,
-                "Teams" to 0,
-                "Teams/Red" to 1,
                 "Units" to 0,
                 "Units/1st" to 1,
                 "Units/1st/A" to 2,
                 "Units/1st A" to 1,
+                "Missions" to 0,
+                "Missions/Red" to 1,
+                "Teams" to 0,
+                "Teams/Red" to 1,
             ),
             netTree(state, emptySet()).map { it.path to it.depth },
         )
         val names = netTree(state, emptySet()).map { it.name }
-        assertEquals(listOf("Missions", "Red", "Teams", "Red", "Units", "1st", "A", "1st A"), names)
+        assertEquals(listOf("Units", "1st", "A", "1st A", "Missions", "Red", "Teams", "Red"), names)
+    }
+
+    @Test
+    fun `the containers go Units, Missions, Teams, Roles, then any other by name`() {
+        val paths = listOf("Roles/Medic", "Zulu/A", "Teams/Red", "Alpha/A", "Missions/Guard", "Units/1st")
+        val state = VoiceState(link = Link.SYNCED, nets = paths.map { net(it) })
+        val headings = netTree(state, emptySet()).filter { it.depth == 0 }.map { it.name }
+        assertEquals(listOf("Units", "Missions", "Teams", "Roles", "Alpha", "Zulu"), headings)
+    }
+
+    @Test
+    fun `Missions, Teams and Roles fold unless the user joined a net there or tapped them open, and Units never folds`() {
+        val state =
+            VoiceState(
+                link = Link.SYNCED,
+                currentPath = "Teams/Red",
+                inWantedNet = true,
+                nets =
+                    listOf(
+                        net("Units/1st"),
+                        net("Missions/Guard"),
+                        net("Teams/Blue"),
+                        net("Teams/Red"),
+                        net("Roles/HQ"),
+                        net("Roles/Medic"),
+                    ),
+            )
+        val rows = netTree(state, setOf("Roles/Medic"))
+        val shown = { taps: Map<String, Boolean> -> foldRows(rows, taps).map { it.path } }
+        assertEquals(
+            listOf("Units", "Units/1st", "Missions", "Teams", "Teams/Blue", "Teams/Red", "Roles"),
+            shown(emptyMap()),
+            "joined in Teams",
+        )
+        assertEquals(listOf("Teams/Red"), activeIn(rows, "Teams").map { it.path })
+        assertEquals(listOf("Roles/Medic"), activeIn(rows, "Roles").map { it.path }, "a listen names the net, folded")
+        assertEquals(listOf("Units", "Units/1st", "Missions", "Teams", "Roles"), shown(mapOf("Teams" to false)), "folded by a tap")
+        assertEquals(listOf("Roles", "Roles/HQ", "Roles/Medic"), shown(mapOf("Roles" to true)).takeLast(3), "unfolded by a tap")
+        val unjoined = netTree(state.copy(currentPath = null, inWantedNet = false), emptySet())
+        assertEquals(false, isOpen(unjoined, "Teams", emptyMap()))
+        assertEquals(listOf("Units", "Units/1st", "Missions", "Teams", "Roles"), foldRows(unjoined, emptyMap()).map { it.path })
     }
 
     @Test
