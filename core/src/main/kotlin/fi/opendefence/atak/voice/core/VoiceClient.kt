@@ -195,6 +195,7 @@ class VoiceClient(
             wanted = null
             lost = null
             leaving = true
+            log.info("left the joined net")
             sendWanted()
             publishNow()
         }
@@ -543,6 +544,7 @@ class VoiceClient(
         } else if (leaving && nets.canEnterRoot()) {
             state.setChannelId(Nets.ROOT)
             leaving = false
+            log.info("leave: moving to the root")
         } else if (!listenerChanges(state)) {
             return
         }

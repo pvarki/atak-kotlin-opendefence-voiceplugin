@@ -64,9 +64,16 @@
     <string name="nets_title">Select net</string>
     <string name="nets_none">No nets</string>
     <string name="net_join">Join</string>
+    <string name="net_joined">Joined</string>
+    <string name="net_current">Your net</string>
     <string name="net_leave">Leave</string>
     <string name="net_join_desc">Join %1$s</string>
+    <string name="net_joined_desc">Joined %1$s</string>
     <string name="net_leave_desc">Leave %1$s</string>
+    <string name="net_left">You left</string>
+    <string name="net_undo">Undo</string>
+    <string name="net_undo_desc">Rejoin %1$s</string>
+    <string name="net_not_joined">In %1$s, not joined: talk off</string>
     <string name="net_joining">Joining %1$s…</string>
     <string name="net_listen">Listen</string>
     <string name="net_listen_desc">Listen to %1$s</string>

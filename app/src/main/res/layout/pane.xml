@@ -261,6 +261,30 @@
                 android:text="@string/nets_title" />
         </LinearLayout>
 
+        <!-- The joined net and its Leave, outside the scroll, so leaving needs no search; for a while after a Leave,
+             the net left and its Undo; else "No net". It never hides, so the list below never moves. The pane adds the names before the button: this layout is at lint's view
+             limit. -->
+        <LinearLayout
+            android:id="@+id/net_current_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/od_card_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="8dp">
+
+            <Button
+                android:id="@+id/net_leave"
+                style="@style/OdAction"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/od_button_leave_bg"
+                android:text="@string/net_leave" />
+        </LinearLayout>
+
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="0dp"
