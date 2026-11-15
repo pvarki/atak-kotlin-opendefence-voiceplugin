@@ -160,6 +160,9 @@ internal class Nets {
     /** Enter there in a fresh answer, and joining there not blocked. */
     fun canJoin(path: String): Boolean = path !in joinBlocked && granted(path, ENTER)
 
+    /** Enter in the root in a fresh answer: a leave may move the session there. */
+    fun canEnterRoot(): Boolean = ROOT in fresh && has(ROOT, ENTER)
+
     /** Listen there in a fresh answer, and listening there not blocked. */
     fun canListen(path: String): Boolean = path !in listenBlocked && granted(path, LISTEN)
 
@@ -245,7 +248,7 @@ internal class Nets {
     private fun isNet(path: String): Boolean = '/' in path // depth 2 or more: not the root or a container
 
     companion object {
-        private const val ROOT = 0
+        const val ROOT = 0
         private const val UNITS = "Units/"
         private const val MAX_DEPTH = 32 // a loop in a broken tree ends here
 

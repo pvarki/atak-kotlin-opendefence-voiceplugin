@@ -17,6 +17,13 @@
         <item name="android:paddingEnd">16dp</item>
     </style>
 
+    <!-- A net's Join, and Leave or Undo above the nets: one width, so they line up whatever their label. -->
+    <style name="OdAction" parent="OdButton">
+        <item name="android:minWidth">80dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+    </style>
+
     <style name="OdBack">
         <item name="android:background">@android:color/transparent</item>
         <item name="android:textColor">@color/od_text</item>

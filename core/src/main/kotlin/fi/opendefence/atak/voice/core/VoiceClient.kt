@@ -117,6 +117,7 @@ class VoiceClient(
     private var nets = Nets()
     private var wanted: String? = null
     private var lost: String? = null // the user's net the standing join ended with, until the user's next join
+    private var leaving = false // the user left their net: the session moves to the root once it may
     private val wantedListens = HashSet<String>()
     private var requested: String? = null
     private var adding: String? = null // the one listener asked for and not yet answered
@@ -175,7 +176,26 @@ class VoiceClient(
         post {
             wanted = path
             lost = null
+            leaving = false
             loseIfGone()
+            sendWanted()
+            publishNow()
+        }
+    }
+
+    /**
+     * Ends the standing join: no net is wanted, and canSpeak drops at once. The session then moves to the root, "no
+     * net", once a fresh answer allows Enter there, so it neither hears the net nor shows in it; where the root stays
+     * closed it remains in the net without talk. A lost net is forgotten too. A join of ours still in flight ends in the
+     * root as well, as Murmur carries out our moves in order; once the session is in no net, a later move by the server
+     * into one is left alone.
+     */
+    fun leave() {
+        post {
+            wanted = null
+            lost = null
+            leaving = true
+            log.info("left the joined net")
             sendWanted()
             publishNow()
         }
@@ -517,9 +537,14 @@ class VoiceClient(
             wanted?.takeIf { it != requested && it != nets.currentPath(self) && nets.canJoin(it) }?.let { path ->
                 nets.idOf(path)?.let { path to it }
             }
+        if (leaving && requested == null && nets.currentPath(self) == null) leaving = false // out of every net already
         if (join != null) {
             state.setChannelId(join.second)
             requested = join.first
+        } else if (leaving && nets.canEnterRoot()) {
+            state.setChannelId(Nets.ROOT)
+            leaving = false
+            log.info("leave: moving to the root")
         } else if (!listenerChanges(state)) {
             return
         }

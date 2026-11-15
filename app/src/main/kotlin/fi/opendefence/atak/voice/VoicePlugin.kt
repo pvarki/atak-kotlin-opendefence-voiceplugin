@@ -939,6 +939,10 @@ class VoicePlugin(
                             prefs?.netPath = path
                             client?.join(path)
                         },
+                        leave = {
+                            prefs?.netPath = null
+                            client?.leave()
+                        },
                         listen = ::toggleListen,
                         ptt = { ptt(IVoicePlant.INPUT_SCREEN, it) },
                         askPermission = ::askPermission,

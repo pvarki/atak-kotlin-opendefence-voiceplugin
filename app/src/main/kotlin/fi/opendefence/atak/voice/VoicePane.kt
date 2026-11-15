@@ -35,8 +35,9 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   FAULT_MIC_PERMISSION, VOX's line ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing
  *   above the PTT changes height, so the PTT never moves.
  * - Nets: a heading per container, then each net with a join where Enter allows it, the net the server put the
- *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. [listen] reports
- *   a toggle; root A keeps the toggles in memory.
+ *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. Above the list,
+ *   the joined net with its Leave ([leave]), which ends the join and stays on Nets, where the row then offers Undo for
+ *   five seconds: a join of the net left. Without a joined net the row says "No net", so the list never moves. [listen] reports a toggle; root A keeps the toggles in memory.
  * - Members: who is in the session's net, by callsign.
  * - Settings: Devices holds the PTT device picker (the selected device and its link, "Scan for PTT devices"
  *   ([scanPtt], true when a scan started, with a line that says it runs, found nothing, or Bluetooth is off
@@ -65,6 +66,7 @@ import fi.opendefence.atak.voice.core.identity.Username
 internal class VoicePane(
     private val context: Context,
     private val join: (path: String) -> Unit,
+    private val leave: () -> Unit,
     private val listen: (path: String, on: Boolean) -> Unit,
     private val ptt: (down: Boolean) -> Unit,
     askPermission: () -> Unit,
@@ -98,6 +100,10 @@ internal class VoicePane(
     private val pttButton = PttButton(context)
     private val listening: TextView = view.findViewById(R.id.listening)
     private val nets: LinearLayout = view.findViewById(R.id.nets)
+    private val currentRow: LinearLayout = view.findViewById(R.id.net_current_row)
+    private val currentLabel = text(R.style.OdDim, "")
+    private val currentNet = text(R.style.OdText, "").apply { typeface = Typeface.MONOSPACE }
+    private val leaveButton: Button = view.findViewById(R.id.net_leave)
     private val membersTitle: TextView = view.findViewById(R.id.members_title)
     private val membersList: LinearLayout = view.findViewById(R.id.members_list)
     private val tabs: Map<Tab, Pair<Button, View>> =
@@ -134,6 +140,19 @@ internal class VoicePane(
     private var found = 0
     private var voiceShownOn = true
     private var shownSensitivity = -1 // the stored position the slider last showed
+    private var joinedNet: String? = null // the net the user joined and is in, as the rows last showed
+    private var leftNet: String? = null // the net a Leave just left, offered back by Undo until UNDO_MS passes
+    private val folds = HashMap<String, Boolean>() // the user's last tap on each foldable heading: true for open
+
+    // Undo is offered for UNDO_MS after a Leave.
+    private val undoEnded =
+        object : Runnable {
+            override fun run() =
+                guarded("undo end") {
+                    leftNet = null
+                    showCurrent()
+                }
+        }
 
     // The service stops a scan after PTT_SCAN_MS; the pane counts the same time.
     private val scanEnded =
@@ -160,7 +179,14 @@ internal class VoicePane(
         for (back in listOf(R.id.nets_back, R.id.members_back, R.id.settings_back)) {
             view.findViewById<View>(back).onClick("back") { show(Page.MAIN) }
         }
+        val names = LinearLayout(context)
+        names.orientation = LinearLayout.VERTICAL
+        names.addView(currentLabel)
+        names.addView(currentNet)
+        currentRow.addView(names, 0, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        showCurrent()
         allowMic.onClick("allow microphone") { askPermission() }
+        leaveButton.onClick("leave") { leaveOrUndo() }
         for ((tab, controls) in tabs) controls.first.onClick("tab") { showTab(tab) }
         voiceOnBox.onClick("voice on") { voiceSwitch(voiceOnBox.isChecked) }
         powerSavingBox.onClick("power saving") { powerSaving(powerSavingBox.isChecked) }
@@ -314,7 +340,7 @@ internal class VoicePane(
         netName.setText(net)
         netHeader.contentDescription = context.getString(R.string.net_pick_desc, net)
         val talk = talkersOf(voice)
-        renderCardLine(joinOf(voice, wanted), voice?.lostNet ?: wanted, talk.here)
+        renderCardLine(joinOf(voice, wanted), voice?.lostNet ?: wanted ?: voice?.currentPath, talk.here)
         val inNet = membersOf(voice)
         members.setText(context.getString(R.string.members_count, inNet.size))
         members.contentDescription = context.getString(R.string.members_desc, inNet.size)
@@ -392,7 +418,7 @@ internal class VoicePane(
     fun home() = show(Page.MAIN)
 
     // The card's one line: the user's net lost, or a join refused or on its way, each naming [net]; else who talks in
-    // the session's net, else nothing.
+    // the session's net; else that the session is in [net] without the user's join, so talk is off; else nothing.
     private fun renderCardLine(
         join: Join?,
         net: String?,
@@ -404,15 +430,46 @@ internal class VoicePane(
                 join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, net) to R.color.od_err
                 join == Join.JOINING -> context.getString(R.string.net_joining, net) to R.color.od_text_dim
                 here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.od_accent
+                join == Join.NOT_JOINED -> context.getString(R.string.net_not_joined, net) to R.color.od_warn
                 else -> "" to R.color.od_text_dim
             }
         cardLine.setText(text)
         cardLine.setTextColor(context.getColor(color))
-        val talking = join == null && here.isNotEmpty()
+        val talking = (join == null || join == Join.NOT_JOINED) && here.isNotEmpty()
         cardLine.contentDescription = if (talking) context.getString(R.string.talking_desc, callsigns(here)) else null
     }
 
     private fun callsigns(names: List<String>): String = names.joinToString(", ", transform = Username::callsign)
+
+    // Leave in the joined net's row, which then offers Undo for UNDO_MS; Undo joins the net left again, as a join does.
+    private fun leaveOrUndo() {
+        view.removeCallbacks(undoEnded)
+        val left = leftNet
+        if (left != null) {
+            leftNet = null
+            join(left)
+            show(Page.MAIN)
+        } else {
+            leftNet = joinedNet ?: return
+            leave()
+            view.postDelayed(undoEnded, UNDO_MS)
+        }
+        showCurrent()
+    }
+
+    // The row above the nets: the net left and its Undo while offered, else the joined net and its Leave, else "No
+    // net" and a disabled Leave. It always shows, so the list below never moves under a tap.
+    private fun showCurrent() {
+        val left = leftNet
+        val net = left ?: joinedNet
+        currentLabel.setText(context.getString(if (left != null) R.string.net_left else R.string.net_current))
+        currentNet.setText(net ?: context.getString(R.string.net_none))
+        leaveButton.isEnabled = net != null
+        leaveButton.setText(context.getString(if (left != null) R.string.net_undo else R.string.net_leave))
+        leaveButton.contentDescription =
+            net?.let { context.getString(if (left != null) R.string.net_undo_desc else R.string.net_leave_desc, it) }
+        leaveButton.setBackgroundResource(if (left != null) R.drawable.od_button_bg else R.drawable.od_button_leave_bg)
+    }
 
     // Ends any press first: off Main none can be held, so only leaving Main and [home] end one.
     private fun show(page: Page) {
@@ -433,20 +490,27 @@ internal class VoicePane(
 
     // A heading per container, then one row per net, indented by depth, with its name (and "listening" while the
     // server reports our listener there, or "No access to <path>" while it blocks one we ask), a join where Enter
-    // allows it ("Joined" and disabled in the joined net) and a listen toggle where it is listenable. Rebuilt only
-    // when a row changed, or after a toggle, so the toggle shows what root A asks for rather than the tap.
+    // allows it ("Joined" and disabled in the joined net) and a listen toggle where it is listenable; the joined net and
+    // its Leave sit above the scroll. A foldable heading folds and unfolds its nets on a tap ([foldRows]). Rebuilt only
+    // when a row changed, or after a toggle or a fold, so the toggle shows what root A asks for rather than the tap.
     private fun renderNets(rows: List<NetRow>) {
         if (rows == shownRows) return
         shownRows = rows
+        joinedNet = rows.firstOrNull { it.joined }?.path
+        showCurrent()
+        drawNets(rows)
+    }
+
+    private fun drawNets(rows: List<NetRow>) {
         nets.removeAllViews()
         if (rows.isEmpty()) {
             nets.addView(text(R.style.OdDim, context.getString(R.string.nets_none)))
             return
         }
         val indent = INDENT_DP * context.resources.displayMetrics.density
-        for (row in rows) {
+        for (row in foldRows(rows, folds)) {
             if (row.depth == 0) {
-                nets.addView(text(R.style.OdSection, row.name)) // a container, never a net
+                nets.addView(if (row.name in FOLDABLE) foldHeading(rows, row.name) else text(R.style.OdSection, row.name))
                 continue
             }
             val line = LinearLayout(context)
@@ -471,13 +535,51 @@ internal class VoicePane(
         }
     }
 
+    // A foldable container's heading, drawn as a bar that a tap folds or unfolds: its name, the nets there the user
+    // joined or listens to, and an arrow that shows whether its nets show.
+    private fun foldHeading(
+        rows: List<NetRow>,
+        container: String,
+    ): View {
+        val open = isOpen(rows, container, folds)
+        val density = context.resources.displayMetrics.density
+        val bar = LinearLayout(context)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.minimumHeight = (ROW_MIN_DP * density).toInt()
+        bar.setBackgroundResource(R.drawable.od_button_bg)
+        val pad = (ROW_PAD_DP * 1.5f * density).toInt()
+        bar.setPadding(pad, 0, pad, 0)
+        val name = text(R.style.OdText, container)
+        name.setTypeface(null, Typeface.BOLD)
+        bar.addView(name)
+        val summary = activeIn(rows, container).joinToString(", ") { it.name }
+        val active = text(R.style.OdDim, summary)
+        active.setPaddingRelative(pad, 0, pad, 0)
+        bar.addView(active, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(text(R.style.OdText, context.getString(if (open) R.string.group_open else R.string.group_folded)))
+        val label = if (summary.isEmpty()) container else "$container, $summary"
+        bar.contentDescription = context.getString(if (open) R.string.group_open_desc else R.string.group_folded_desc, label)
+        bar.onClick("fold") {
+            folds[container] = !open
+            drawNets(rows)
+        }
+        bar.layoutParams =
+            LinearLayout
+                .LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = (ROW_GAP_DP * density).toInt() }
+        return bar
+    }
+
     private fun joinButton(row: NetRow): Button {
-        val button = Button(context, null, 0, R.style.OdButton)
+        val button = Button(context, null, 0, R.style.OdAction)
         button.setText(context.getString(if (row.joined) R.string.net_joined else R.string.net_join))
         // Names the net for TalkBack, and whether the user is in it.
         button.contentDescription = context.getString(if (row.joined) R.string.net_joined_desc else R.string.net_join_desc, row.path)
         button.isEnabled = !row.joined
         button.onClick("join") {
+            view.removeCallbacks(undoEnded) // a join ends the Undo on offer
+            leftNet = null
             join(row.path)
             show(Page.MAIN)
         }
@@ -617,5 +719,6 @@ internal class VoicePane(
         const val ROW_MIN_DP = 48
         const val ROW_PAD_DP = 8
         const val ROW_GAP_DP = 8
+        const val UNDO_MS = 5_000L
     }
 }

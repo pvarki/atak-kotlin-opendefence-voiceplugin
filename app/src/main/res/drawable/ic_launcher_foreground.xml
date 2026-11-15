@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ic_plugin inside the adaptive icon's safe zone (66 of 108): a quarter in from each side, so no launcher mask cuts
+     the microphone. A fraction, not dp: launchers and Settings draw the layer at many sizes, and a fixed inset would
+     leave a small icon nothing to draw in. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_plugin"
+    android:inset="25%" />

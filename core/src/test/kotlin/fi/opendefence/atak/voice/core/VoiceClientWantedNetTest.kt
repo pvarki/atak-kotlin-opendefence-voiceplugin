@@ -355,4 +355,53 @@ class VoiceClientWantedNetTest {
         rig.pump()
         assertTalks()
     }
+
+    @Test
+    fun `a leave stops talk at once, moves the session to the root, and the next join talks again`() {
+        synced()
+        open(0, 12)
+        joined("Teams/Red", 12)
+        rig.client.leave()
+        rig.pump()
+        assertFalse(rig.state.canSpeak, "before the move")
+        assertFalse(rig.state.inWantedNet)
+        assertEquals(0, peer.expectJoin())
+        rig.message(user(SELF, channel = 0, actor = SELF))
+        assertNull(rig.state.currentPath)
+        assertNull(rig.state.lostNet)
+        rig.scheduler.advance(VoiceClient.SELF_STATE_GAP_MS)
+        assertSilent()
+        joined("Teams/Red", 12)
+        assertTalks()
+    }
+
+    @Test
+    fun `a leave waits for Enter in the root, and keeps the session in its net without talk meanwhile`() {
+        synced()
+        open(12)
+        joined("Teams/Red", 12)
+        rig.client.leave()
+        rig.pump()
+        assertEquals("Teams/Red", rig.state.currentPath)
+        assertSilent()
+        open(0)
+        rig.pump()
+        assertEquals(0, peer.expectJoin())
+    }
+
+    @Test
+    fun `a leave forgets a lost net, and from no net it sends nothing, nor after a server move into one`() {
+        synced()
+        open(0, 12)
+        joined("Teams/Red", 12)
+        rig.message(user(SELF, channel = 0, actor = 99))
+        assertEquals("Teams/Red", rig.state.lostNet)
+        rig.client.leave()
+        rig.pump()
+        assertNull(rig.state.lostNet)
+        assertSilent()
+        rig.message(user(SELF, channel = 12))
+        assertEquals("Teams/Red", rig.state.currentPath)
+        assertSilent()
+    }
 }
