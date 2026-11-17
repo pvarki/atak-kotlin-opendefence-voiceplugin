@@ -70,6 +70,9 @@ import fi.opendefence.atak.voice.audio.vox.VoxNotice
 import fi.opendefence.atak.voice.audio.vox.VoxPauseMark
 import fi.opendefence.atak.voice.audio.vox.VoxState
 import java.io.File
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
@@ -177,7 +180,7 @@ class VoiceService : Service() {
         // After shutdown, work is discarded rather than refused: a late platform callback (focus, devices, SCO) that
         // posts here must not throw on the platform's thread.
         audio =
-            ScheduledThreadPoolExecutor(1, urgent("odvoice-audio"), ThreadPoolExecutor.DiscardPolicy()).apply {
+            AudioExecutor(urgent("odvoice-audio")).apply {
                 executeExistingDelayedTasksAfterShutdownPolicy = false // no timer outlives onDestroy
                 removeOnCancelPolicy = true
             }
@@ -477,14 +480,15 @@ class VoiceService : Service() {
     override fun onDestroy() {
         voxPauseHook = null
         onAudio {
-            plant.unbound(gate.generation)
-            vox.shutdown() // ahead of the link's teardown, which is then no pause
-            scanner.stop()
-            capture.stop()
-            router.stop()
-            policy.stop()
-            scoLink.forceStop()
-            releaseAudio()
+            // Each step on its own: one that throws must not leave the receivers registered or the track open.
+            teardownStep("unbind") { plant.unbound(gate.generation) }
+            teardownStep("vox") { vox.shutdown() } // ahead of the link's teardown, which is then no pause
+            teardownStep("scan") { scanner.stop() }
+            teardownStep("capture") { capture.stop() }
+            teardownStep("router") { router.stop() }
+            teardownStep("policy") { policy.stop() }
+            teardownStep("sco") { scoLink.forceStop() }
+            teardownStep("audio") { releaseAudio() }
             onPlay {
                 track.close()
                 playThread.quitSafely()
@@ -686,3 +690,52 @@ class VoiceService : Service() {
         override fun setHeadsetTalk(on: Boolean) = plant.setHeadsetTalk(on)
     }
 }
+
+/** On odvoice-audio, in onDestroy: one teardown step, whose failure is logged and does not skip the steps after it. */
+private inline fun teardownStep(
+    name: String,
+    step: () -> Unit,
+) {
+    try {
+        step()
+    } catch (e: RuntimeException) {
+        Log.e(TAG, "teardown step $name failed: ${failureTrace(e)}")
+    }
+}
+
+/**
+ * odvoice-audio's executor. A task given to execute() runs inside a future, which keeps whatever it throws to itself;
+ * nothing here reads those futures, so this logs the failure instead of losing it. A periodic task is done only when
+ * it failed or was cancelled.
+ */
+private class AudioExecutor(
+    factory: ThreadFactory,
+) : ScheduledThreadPoolExecutor(1, factory, ThreadPoolExecutor.DiscardPolicy()) {
+    override fun afterExecute(
+        r: Runnable?,
+        t: Throwable?,
+    ) {
+        super.afterExecute(r, t)
+        val failure = t ?: (r as? Future<*>)?.takeIf { it.isDone }?.let(::failureOf)
+        if (failure != null) Log.e(TAG, "audio task failed: ${failureTrace(failure)}")
+    }
+
+    private fun failureOf(done: Future<*>): Throwable? =
+        try {
+            done.get()
+            null
+        } catch (e: ExecutionException) {
+            e.cause
+        } catch (_: CancellationException) {
+            null
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        }
+}
+
+/** The failure's types and frames only: a message can carry a device address, which the log never shows. */
+private fun failureTrace(failure: Throwable): String =
+    generateSequence(failure) { it.cause }.take(3).joinToString(" caused by ") { e ->
+        e.javaClass.name + e.stackTrace.take(6).joinToString("") { "\n  at $it" }
+    }
