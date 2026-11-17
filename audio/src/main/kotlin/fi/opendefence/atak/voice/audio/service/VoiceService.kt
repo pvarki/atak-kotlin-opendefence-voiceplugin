@@ -76,11 +76,16 @@ import java.util.concurrent.Future
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 private const val CHANNEL_ID = "odvoice"
 private const val NOTIFICATION_ID = 1
 private const val AUDIT_MARK_FILE = "audit-mark"
 private const val VOX_PAUSE_FILE = "vox-pause"
+
+/** How long onDestroy waits for odvoice-audio's teardown: well inside the platform's service timeout. */
+private const val TEARDOWN_WAIT_MS = 1_000L
 
 /**
  * VOX's lock (D2, plan P17), from KeyguardManager's two reads: a headset is trusted only once listed at an evaluation
@@ -479,23 +484,44 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         voxPauseHook = null
-        onAudio {
-            // Each step on its own: one that throws must not leave the receivers registered or the track open.
-            teardownStep("unbind") { plant.unbound(gate.generation) }
-            teardownStep("vox") { vox.shutdown() } // ahead of the link's teardown, which is then no pause
-            teardownStep("scan") { scanner.stop() }
-            teardownStep("capture") { capture.stop() }
-            teardownStep("router") { router.stop() }
-            teardownStep("policy") { policy.stop() }
-            teardownStep("sco") { scoLink.forceStop() }
-            teardownStep("audio") { releaseAudio() }
-            onPlay {
-                track.close()
-                playThread.quitSafely()
+        val teardown =
+            audio.submit {
+                // Each step on its own: one that throws must not leave the receivers registered or the track open.
+                teardownStep("unbind") { plant.unbound(gate.generation) }
+                teardownStep("vox") { vox.shutdown() } // ahead of the link's teardown, which is then no pause
+                teardownStep("scan") { scanner.stop() }
+                teardownStep("capture") { capture.stop() }
+                teardownStep("router") { router.stop() }
+                teardownStep("policy") { policy.stop() }
+                teardownStep("sco") { scoLink.forceStop() }
+                teardownStep("audio") { releaseAudio() }
+                onPlay {
+                    track.close()
+                    playThread.quitSafely()
+                }
             }
-        }
-        audio.shutdown() // runs what is queued, then takes nothing more
+        // The teardown unregisters the router's and the policy's receivers, which odvoice-audio registered, and the
+        // platform reports any receiver still registered when onDestroy returns as leaked. So onDestroy waits for the
+        // teardown itself, with a bound, and only then shuts the executor down: on Android a shutdown can drop a task
+        // still queued, and the teardown is often queued behind the attach's end that onUnbind posted just before.
+        awaitTeardown(teardown)
+        audio.shutdown() // takes nothing more; a teardown past the bound and still queued is dropped
         super.onDestroy()
+    }
+
+    private fun awaitTeardown(teardown: Future<*>) {
+        val started = SystemClock.elapsedRealtime()
+        try {
+            teardown.get(TEARDOWN_WAIT_MS, TimeUnit.MILLISECONDS)
+            Log.i(TAG, "service teardown done in ${SystemClock.elapsedRealtime() - started} ms")
+        } catch (_: TimeoutException) {
+            Log.w(TAG, "service teardown not done in $TEARDOWN_WAIT_MS ms")
+        } catch (_: ExecutionException) {
+            // The executor has logged it.
+        } catch (_: InterruptedException) {
+            Log.w(TAG, "service teardown wait interrupted")
+            Thread.currentThread().interrupt()
+        }
     }
 
     /** On odvoice-audio, at an attach's end and in onDestroy: focus, playback's SCO hold, its audio and track go. */
