@@ -206,6 +206,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Logging is settled: logcat through JUL (logger `ODVoice` in `:core`), with the AUDIT level for security events;
   `Log.e("ODVoice", "AUDIT …")` in the edges. Never log keys, passwords, audio, positions, full MAC addresses, or
   callsigns in AUDIT lines.
+- What ATAK and TPP do unexpectedly at run time (preference dialogs, Clear Content, signers, class loading) is in
+  [ATAK-NOTES.md](ATAK-NOTES.md); add to it what a plugin learns.
 - Dispatch the PR workflow from a branch: on `main` it fails `no-commit-to-branch`.
 - A Dependabot PR needs a version-bump commit before it can merge.
 - Deliberate deviations from the pvarki standards: no Dockerfile (the ATAK SDK cannot go in an image; the
