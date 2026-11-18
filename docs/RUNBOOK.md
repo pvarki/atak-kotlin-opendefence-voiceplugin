@@ -30,10 +30,11 @@ and dependency verification"). TPP needs no other access.
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.
 2. CI archives the tag it made, never a working tree, and attaches one `OpenDefenceVoice-<version>-atak<line>.zip`
-   per line in the tag's `gradle/atak-lines.txt` (`push_to_main.yml`) to its release, with `OpenDefenceVoice/POINT_OF_CONTACT.txt`
-   (contact@opendefence.fi) at the root. It also attaches `OpenDefenceVoice-<version>-sbom.cdx.json`, a CycloneDX list
-   of the libraries the APK ships (`app/gradle.lockfile`), and marks the release a pre-release: it has no signed APK
-   yet. Take only a tag on reviewed `main` (AGENTS.md, Commands), and download its zips:
+   per line in the tag's `gradle/atak-lines.txt` (`push_to_main.yml`) to its release, with
+   `OpenDefenceVoice/POINT_OF_CONTACT.txt` (contact@opendefence.fi) at the root. It also attaches
+   `OpenDefenceVoice-<version>-sbom.cdx.json`, a CycloneDX list of the libraries the APK ships (`app/gradle.lockfile`),
+   and marks the release a pre-release: it has no signed APK yet. Take only a tag on reviewed `main` (AGENTS.md,
+   Commands), and download its zips:
 
    ```sh
    git fetch origin main --tags && git merge-base --is-ancestor v<version> origin/main && gh release download v<version> -p 'OpenDefenceVoice-<version>-atak*.zip' -D <scratch>
