@@ -27,6 +27,8 @@ from the unreleased harness branch.
   other runs' cases and still passes; the capture cases grant `RECORD_AUDIO` themselves. Agents only compile them,
   both test APKs: `./gradlew -PsdkFree=true :audio:assembleDebugAndroidTest` and
   `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:assembleReleaseAndroidTest`.
+- Deny scan, also part of `check`: `./gradlew scanClasses` (`:core` and `:audio` alone with `-PsdkFree=true`).
+  Rules in `gradle/class-scan-rules.txt`, findings in `<module>/build/reports/class-scan/`.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
@@ -121,8 +123,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - One build per ATAK line (major.minor), from one source tree. `main` names 5.6, the line Google Play ships, and CI
   bakes each line's TPP zip from the same tag (MAINTAINING.md). Code compiles and behaves on every line through the
   API their main.jars share: no reflection, no version checks. Code that only one line needs goes in
-  `app/src/atak<major.minor>/kotlin`, which only that line compiles; review covers it, as Voice has no class scan, and
-  the full gate runs on every line.
+  `app/src/atak<major.minor>/kotlin`, which only that line compiles; the deny scan reads it, and the full gate runs
+  on every line.
 - A new line adds an entry to the line table in `app/build.gradle.kts`: its SDK release, the sha256 of that SDK's
   `main.jar` and `atak-gradle-takdev.jar`, and takdev's version. The lines share the catalog's `kotlinStdlib`, the
   ATAK-ships list and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, the first part
@@ -203,16 +205,26 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Our own files carry no licence header. A file derived from an open-source project keeps that project's SPDX
   identifier and a `Derived from <project> <path> at <commit>` header with the copyright and "modified by
   OpenDefence", and NOTICE lists the project. A third-party file taken unchanged keeps its own header.
-- Sources are Kotlin and build scripts `.kts` only. `kotlin-forbidden-apis` catches the usual spellings of process
-  execution, class loaders, reflection, custom trust managers or hostname verifiers, WebViews and HTML rendering.
-  A source pattern cannot close reflection, so review covers the rest. TLS uses the platform's PKIX with explicit
-  anchors (plan §4.3), so it needs no exception.
-- Both ATAK lines check against the same fences, and Voice has no class scan, so the template's ATAK deny rules do
-  not run here and review covers every ATAK API. A line needs a reviewed sweep of its main.jar before its first tag:
-  5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`, `CertificateManager.getSockFactory2`,
-  `TLSUtils.createSSLSocketFactory2` and `com/atakmap/comms/authflow/`, and code that compiles on 5.6 reaches some
-  5.8 stores through APIs both lines share. A name that only 5.8 has fails the 5.6 local gate and the 5.6 release
-  build.
+- Sources are Kotlin and build scripts `.kts` only. TLS uses the platform's PKIX with explicit anchors (plan §4.3),
+  so it needs no custom trust; its in-memory key stores are the deny scan's reviewed exceptions in `:core`.
+- The deny scan is the hard stop over the entry points `gradle/class-scan-rules.txt` (the template's, shared by
+  every OpenDefence plugin) enumerates in the JDK, Android, Kotlin and ATAK: reflection, class loading, process
+  execution, custom trust, process-wide JVM hooks, web content and the ATAK credential, certificate, key and token
+  stores it names. It reads the compiled classes of `:core` and of every `:audio` and `:app` variant, each module
+  its own, and also refuses invokedynamic, which the root compiler flags keep Kotlin from emitting. The libraries the
+  APK bundles are not scanned: protobuf-javalite (B5), which reads its messages through reflection, and `:audio`'s
+  kotlin-stdlib (N13), both owner-approved and locked in `app/gradle.lockfile`. A class rule also matches subtypes,
+  and a method or field rule also matches a reference through a subtype, resolved from the scanned classes, the
+  compile classpath and the build's JDK (the SDK-free `:core` scan has no android.jar). ATAK's `main.jar` itself is
+  not scanned, so an ATAK API the rules do not name passes: review covers the rest. A rule change needs security
+  review. A class that needs one rule lifted is listed in `gradle/class-scan-exceptions-<module>.txt` with its
+  reason: a security relaxation, reviewed like a rule change. Pinned rules cannot be lifted, and an unused exception
+  fails. `kotlin-forbidden-apis` is advisory early feedback on the usual spellings in source.
+- Every ATAK line checks against one rules file, and a line needs a reviewed sweep of its main.jar into the rules
+  before its first tag: 5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`,
+  `CertificateManager.getSockFactory2`, `TLSUtils.createSSLSocketFactory2` and `com/atakmap/comms/authflow/`, and
+  code that compiles on 5.6 reaches some 5.8 stores through APIs both lines share. A name that only 5.8 has fails the
+  5.6 local gate and the 5.6 release build.
 
 ## Related repos
 

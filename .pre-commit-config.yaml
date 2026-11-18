@@ -152,8 +152,8 @@ repos:
         stages: [pre-commit]
         entry: "Sources are .kt only: .java files escape the kotlin-forbidden-apis fence"
         files: '\.java$'
-      # Plugin code runs inside ATAK's process. This catches the usual spellings of process execution, dynamic
-      # code, reflection (Kotlin property forms too), custom trust and HTML rendering; review covers the rest.
+      # Plugin code runs inside ATAK's process. Early feedback on the usual spellings of process execution, dynamic
+      # code, reflection (Kotlin property forms too), custom trust and HTML rendering; scanClasses is the hard stop.
       - id: kotlin-forbidden-apis
         name: Kotlin uses no forbidden APIs
         language: pygrep

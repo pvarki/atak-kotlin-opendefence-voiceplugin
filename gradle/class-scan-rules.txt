@@ -1,0 +1,201 @@
+# What compiled plugin code may not reference: it runs in ATAK's process (AGENTS.md, J1).
+# The scanClasses tasks in build.gradle.kts read this file. It is plain text because the gradle-no-exec fence
+# refuses some of these names in a .kts file. It is a deny list: what it does not name, review covers.
+#
+#   package <a/b/>          any class in the package or below it, by name
+#   class <a/b/C>           that class and its subtypes, never by name prefix
+#   method <a/b/C> <name>   a call to that method, any overload
+#   method <a/b/> <name>    a call to a method of that name on any class in the package or below it
+#   field <a/b/C> <name>    a read or write of that field
+#
+# Method and field rules also match a reference whose owner is a subtype, as the JVM resolves it: Sub.setDefault
+# reaches Authenticator.setDefault. Supertypes come from the scanned classes, the compile classpath (android.jar and
+# main.jar in :app) and the JDK running the build.
+#
+# Every rule sits in a "## " section. The scan fails on a blank file, an empty section, a lost rule kind, or a lost
+# java/lang/reflect/, dalvik/system/ or java/lang/ClassLoader rule. It always refuses invokedynamic and every method
+# handle, method type or dynamic constant.
+#
+# A plugin that needs one rule lifted for one class lists it in gradle/class-scan-exceptions-<module>.txt, under a
+# "## " heading that says why and where it was reviewed: "allow <a/b/Class> <the rule as written here>". Only that
+# class, by its exact name, and only that rule; never a pinned rule or a handle constant; an exception nothing uses
+# fails the build. Each one is a security relaxation: it needs security review, and CODEOWNERS owns the file.
+#
+# Each line in gradle/atak-lines.txt has one sweep record: its main.jar swept into these rules and who reviewed it.
+# checkAtakLines refuses a line without one, and a record for a line no longer shipped. A pending review blocks the
+# release (README, Release).
+# Swept: ATAK 5.6, main.jar 5.6.0.26, security review: Street3r, 2026-11-04. The rules were reviewed against
+#   5.6.0.18 (2026-10-26); 5.6.0.26 has every 5.6 rule target, and its sweep, from OD Navigation, found no rule-owned,
+#   trust, preference or client class changing its public or protected members.
+# Swept: ATAK 5.8, main.jar 5.8.0.10, security review: Street3r, 2026-11-18. The rules were reviewed against 5.8.0.7
+#   (2026-10-26) and 5.8.0.8 (2026-11-04). OD Navigation's sweep of 5.8.0.8 to 5.8.0.10 found no class removed, every
+#   rule target present in both or in neither, and no public or protected member changed; its four new classes, a
+#   PKCS12 key store provider in gov/tak/platform/engine/net, are not public.
+
+## Reflection, method handles and dynamic code
+package java/lang/reflect/
+package java/lang/invoke/
+package dalvik/system/
+package kotlin/reflect/full/
+package kotlin/reflect/jvm/
+package sun/misc/
+package jdk/internal/
+class java/lang/ClassLoader
+class java/util/ServiceLoader
+method java/lang/Class forName
+method java/lang/Class newInstance
+method java/lang/System load
+method java/lang/System loadLibrary
+method android/app/Fragment instantiate
+
+## Kotlin reflection: ATAK's main.jar carries kotlin-reflect, so in :app these compile and reach any member by name
+method kotlin/reflect/KClass getMembers
+method kotlin/reflect/KDeclarationContainer getMembers
+method kotlin/reflect/KClass getConstructors
+method kotlin/reflect/ call
+method kotlin/reflect/ callBy
+
+## Process execution
+class java/lang/ProcessBuilder
+class java/lang/Process
+class java/lang/ProcessHandle
+class java/lang/Runtime
+
+## Custom certificate and hostname trust
+class javax/net/ssl/X509TrustManager
+class javax/net/ssl/X509ExtendedTrustManager
+class javax/net/ssl/HostnameVerifier
+class android/net/SSLCertificateSocketFactory
+
+## Web content and HTML rendering
+package android/webkit/
+method android/text/Html fromHtml
+# ATAK 5.8 ships Custom Tabs and Trusted Web Activities.
+package androidx/browser/
+package android/support/customtabs/
+
+## Process-wide JVM hooks: one call changes every connection, lookup or thread in ATAK
+method java/security/Security insertProviderAt
+method java/security/Security addProvider
+method java/security/Security removeProvider
+method java/security/Security setProperty
+method javax/net/ssl/SSLContext setDefault
+method javax/net/ssl/HttpsURLConnection setDefaultSSLSocketFactory
+method java/net/Authenticator setDefault
+method java/net/ProxySelector setDefault
+method java/net/CookieHandler setDefault
+method java/net/URL setURLStreamHandlerFactory
+method java/lang/System setProperty
+method java/lang/System setProperties
+method java/lang/Thread setDefaultUncaughtExceptionHandler
+
+## ATAK credential, certificate, key and token stores (main.jar 5.6.0.26)
+# ATAK 5.8's AtakPreferences.get decrypts "encrypted::" keys through it.
+class java/security/KeyStore
+# AtakPreferences.get(String, String) itself decrypts any "encrypted::" key (e.g. encrypted::mpio_https_cert) on 5.8,
+# and its signature is the same on both lines, so no rule here can tell: review checks plugin code reads no
+# "encrypted::" key.
+class com/atakmap/net/AtakAuthenticationDatabase
+class com/atakmap/net/AtakAuthenticationDatabaseAdapter
+class com/atakmap/net/AtakAuthenticationDatabaseIFace
+class com/atakmap/net/AtakAuthenticationCredentials
+class com/atakmap/net/AtakAuthenticationHandlerHTTP
+class com/atakmap/net/AtakCertificateDatabase
+class com/atakmap/net/AtakCertificateDatabaseBase
+class com/atakmap/net/AtakCertificateDatabaseAdapter
+class com/atakmap/net/AtakCertificateDatabaseIFace
+class com/atakmap/net/KeyManagerFactoryIFace
+class com/atakmap/comms/app/KeyManagerFactory
+class com/atakmap/comms/app/TrustStore
+class gov/tak/api/engine/net/ICredentialsStore
+class gov/tak/api/engine/net/ICredentialsStore$Credentials
+class gov/tak/api/engine/net/ICertificateStore
+class gov/tak/platform/engine/net/CredentialsStore
+class gov/tak/platform/engine/net/CertificateStore
+class gov/tak/api/engine/net/auth/IOAuthTokenStore
+class gov/tak/api/engine/net/auth/OAuthTokenManager
+method gov/tak/platform/engine/net/CertificateManager getCredentialsStore
+method gov/tak/platform/engine/net/CertificateManager getCertificateStore
+
+## ATAK trust and keys (main.jar 5.6.0.26); a plugin that needs ATAK's trust relaxes this in a reviewed commit
+class gov/tak/platform/engine/net/CentralTrustManager
+class com/atakmap/net/CertificateManager$CentralTrustManager
+field com/atakmap/net/CertificateManager SelfSignedAcceptingTrustManager
+method com/atakmap/net/CertificateManager addCertificate
+method com/atakmap/net/CertificateManager setKeyManagerFactory
+method gov/tak/platform/engine/net/CertificateManager addCertificate
+class com/atakmap/net/CertificateEnrollmentClient
+method com/atakmap/comms/app/TLSUtils createSSLContext
+method com/atakmap/comms/app/TLSUtils createSSLSocketFactory
+method com/atakmap/comms/app/TLSUtils createSSLSocketFactory2
+
+## ATAK network clients that present the user's TAK client key to any host the caller names (main.jar 5.6.0.26)
+# The socket factory falls back to the default client certificate for any server, and the 2-argument getSockFactory
+# turns hostname checks off. Feature APIs that reach the configured TAK server for their own purpose (mission packages,
+# updates, video, raster map sources) are not named here: review covers them.
+class com/atakmap/net/CertificateManager$ExtendedSSLSocketFactory
+method com/atakmap/net/CertificateManager getSockFactory
+# ATAK 5.8 adds a second key-carrying factory beside the first, not a subtype of it, and a second getter.
+class com/atakmap/net/CertificateManager$ExtendedSSLSocketFactory2
+method com/atakmap/net/CertificateManager getSockFactory2
+package com/atakmap/comms/http/
+class gov/tak/api/engine/net/IHttpClientBuilder
+class gov/tak/api/engine/net/IHttpClient
+class gov/tak/api/engine/net/HttpClientBuilder
+package com/atakmap/android/http/rest/
+class com/atakmap/android/network/TakServerHttpsProtocolHandler
+method com/atakmap/io/UriFactory open
+# TAK Server device profiles: settings, certificates and data packages applied to this device. 5.8 adds the "2"
+# variants, not subtypes of the first.
+class com/atakmap/net/DeviceProfileClient
+class com/atakmap/net/DeviceProfileOperation
+class com/atakmap/net/DeviceProfileRequest
+class com/atakmap/net/DeviceProfileClient2
+class com/atakmap/net/DeviceProfileOperation2
+class com/atakmap/net/DeviceProfileRequest2
+method com/atakmap/comms/app/CotPortListActivity register
+# 5.8's second TAK client, not a subtype of TakHttpClient: pinned, so an exception for the package never reaches it.
+method com/atakmap/comms/http/TakHttpClient2 get
+method com/atakmap/comms/http/TakHttpClient2 getGZip
+method com/atakmap/comms/http/TakHttpClient2 head
+
+## ATAK main.jar wrappers of the capabilities above (main.jar 5.6.0.26; sweep again on every ATAK upgrade)
+package org/apache/commons/lang/reflect/
+method org/apache/commons/lang/ClassUtils getClass
+class com/atak/plugins/impl/ClassLoaderHelper
+class org/acra/util/ReflectionHelper
+method androidx/fragment/app/Fragment instantiate
+class com/atakmap/coremap/loader/NativeLoader
+method com/atakmap/coremap/filesystem/FileSystemUtils makeSDCardWritable
+class com/atakmap/android/gui/WebViewer
+method androidx/core/text/HtmlCompat fromHtml
+
+## ATAK importers that install settings, certificates, apps, product lists or packages, or fetch remote files (main.jar 5.6.0.26)
+# The resolvers that replace the sorts extend gov/tak/api/importfiles/ImportResolver, not the sorts, so the class
+# rules on the sorts do not reach them: each is named.
+class com/atakmap/android/importfiles/sort/ImportPrefSort
+class com/atakmap/android/importfiles/sort/ImportJSONPrefSort
+class com/atakmap/android/importfiles/sort/ImportCertSort
+class com/atakmap/android/importfiles/sort/ImportAPKSort
+class com/atakmap/android/importfiles/sort/ImportINFZSort
+class com/atakmap/android/importfiles/sort/ImportMissionPackageSort
+class com/atakmap/android/importfiles/sort/ImportKMZPackageSort
+class com/atakmap/android/importfiles/sort/ImportSupportInfoSort
+class com/atakmap/android/importfiles/sort/ImportPrefResolver
+class com/atakmap/android/importfiles/sort/ImportJSONPrefResolver
+class com/atakmap/android/importfiles/sort/ImportCertResolver
+class com/atakmap/android/importfiles/sort/ImportAPKResolver
+class com/atakmap/android/importfiles/sort/ImportINFZResolver
+class gov/tak/api/importfiles/ImportMissionPackageResolver
+class com/atakmap/android/importfiles/sort/ImportKMZPackageResolver
+class com/atakmap/android/importfiles/sort/ImportSupportInfoResolver
+class com/atakmap/android/maps/ImportFileActivity
+package com/atakmap/android/importfiles/task/
+package com/atakmap/android/missionpackage/
+
+## ATAK enrolment and OAuth flows (main.jar 5.8.0.10): OAuth tokens, enrolment and their request service
+package com/atakmap/comms/authflow/
+method com/atakmap/comms/CommsMapComponent enroll
+package com/atakmap/comms/datadroidlite/
+# 5.6's request framework behind the device profile clients; 5.8 replaces it with datadroidlite.
+package com/foxykeep/datadroid/
