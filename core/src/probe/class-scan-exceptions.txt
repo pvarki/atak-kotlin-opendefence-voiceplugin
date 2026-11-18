@@ -1,0 +1,4 @@
+# Exceptions for scanProbes only: ExemptedProbe must pass, and every other probe must still be refused.
+
+## The scanner's own check of exceptions; SetPropertyProbe makes the same call and stays refused
+allow fi/opendefence/atak/voice/probe/ExemptedProbe method java/lang/System setProperty

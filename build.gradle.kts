@@ -740,6 +740,18 @@ subprojects {
         val checkSurface = tasks.register<CheckClassSurface>("checkClassSurface") { surface = scan.flatMap { it.surface } }
         tasks.register<WriteClassSurface>("writeClassSurface") { surface = scan.flatMap { it.surface } }
         tasks.named("check") { dependsOn(scan, checkSurface) }
+        // The scanner itself: the same scan over :core's probe classes must refuse every one of them.
+        extensions.getByType<SourceSetContainer>().matching { it.name == "probe" }.configureEach {
+            val probes =
+                tasks.register<ScanClasses>("scanProbes") {
+                    description = "Checks that the scan refuses every probe class."
+                    dirs.add(tasks.named<KotlinJvmCompile>(getCompileTaskName("kotlin")).flatMap { it.destinationDirectory })
+                    classpath.from(configurations.named(compileClasspathConfigurationName))
+                    refuseAll = true
+                    exceptions.setFrom(project.file("src/probe/class-scan-exceptions.txt"))
+                }
+            tasks.named("check") { dependsOn(probes) }
+        }
     }
     listOf("com.android.application", "com.android.library").forEach { id ->
         pluginManager.withPlugin(id) {

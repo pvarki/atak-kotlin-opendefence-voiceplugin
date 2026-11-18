@@ -12,7 +12,11 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-// Link against JDK 17's API, whatever newer JDK runs the build: main, test fixtures and tests alike.
+// Code the deny scan must refuse, one file per family: scanProbes (root build.gradle.kts) checks the scanner against
+// it. Compiled like main, but never on main's classpath, in the jar or in :app.
+val probe = sourceSets.create("probe")
+
+// Link against JDK 17's API, whatever newer JDK runs the build: main, test fixtures, tests and probes alike.
 tasks.withType<KotlinJvmCompile>().configureEach { compilerOptions.freeCompilerArgs.add("-Xjdk-release=17") }
 tasks.withType<JavaCompile>().configureEach { options.release = 17 } // the protoc output
 
@@ -36,6 +40,7 @@ dependencies {
     testFixturesImplementation(libs.protobuf.javalite) // the fake Murmur speaks the protobuf messages
     testFixturesImplementation(libs.bcpkix) // test only (B5); never on a main or app runtime classpath
     testImplementation(libs.kotlin.test.junit)
+    probe.compileOnlyConfigurationName(libs.kotlin.stdlib)
 }
 
 // The floor and the report measure our main Kotlin only: not the test fixtures, and not protoc's Java (sources
