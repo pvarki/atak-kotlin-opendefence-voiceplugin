@@ -14,8 +14,9 @@ protobufPlugin = "0.10.0" # 2026-04-20; Maven Central has no plugin marker, see 
 # Test fixtures only (owner-approved, B5): generates the test PKI. Never on a main or app runtime classpath.
 bouncycastle = "1.86" # 2026-09-11
 # Android, not a dependency: the plugin APK's targetSdk, which :audio's instrumented test APK carries too, so that the
-# device tests run under the platform rules the shipped APK gets.
-targetSdk = "36"
+# device tests run under the platform rules the shipped APK gets. compileSdk stays 36: AGP 8.13 compiles against
+# API 36.1 at most, and API 37 needs AGP 9, which takdev blocks.
+targetSdk = "37"
 
 [libraries]
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
