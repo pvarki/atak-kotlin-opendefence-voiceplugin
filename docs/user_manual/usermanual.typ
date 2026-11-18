@@ -68,7 +68,7 @@
 
       + Tap the *NET* header on the main page. The net list opens.
       + Tap *Join* on the net you want (open its group first). OD Voice returns to the main page.
-      In the net list, the net's button then shows *Joined*. The net is remembered and joined again after a reconnect or an ATAK restart.
+      When you open the net list again, the net's button shows *Joined*. The net is remembered and joined again after a reconnect or an ATAK restart.
       You can talk only in the net you joined.
     ],
     "images/v3-nets.png",
@@ -197,14 +197,14 @@
 #tak-slide[
   == Headset PTT Devices
 
-  Pair a headset PTT such as the FC-PTT with one device only: in testing, an FC-PTT paired with two phones once sent a
+  Pair a headset PTT such as the FC-PTT with one device only: in testing, an FC-PTT paired with two devices once sent a
   press to the other one. A press during a phone call is ignored, and a press held when the headset disconnects ends
   at once.
 
   == Bluetooth Headsets
 
   With a Bluetooth headset, the first press after a pause takes about a second while the headset's microphone link
-  opens. Hold the PTT until *TRANSMITTING*, or until the tone that says you may talk if PTT tones are on. If the link does not open in
+  opens. Hold the PTT until *TRANSMITTING*, or, if PTT tones are on, until the tone that says you may talk. If the link does not open in
   time, the PTT shows *DENIED*: press again.
 ]
 
@@ -298,10 +298,8 @@
     stroke: none,
     [Connect ATAK to the TAK server first], [Connect ATAK to your TAK server. Voice follows.],
     [This TAK server has no voice server], [The server you are connected to offers no voice.],
-    [Voice server not trusted], [The voice server's certificate does not match your unit's. Ask your
-      administrator. Voice does not retry by itself: after the fix, turn *Voice on* off and on.],
-    [Voice setup error: certificate], [ATAK has no valid certificate for voice. Check ATAK's server connection, or
-      enrol again. Then turn *Voice on* off and on.],
+    [Voice server not trusted], [The certificate does not match your unit's. Ask your administrator, then turn *Voice on* off and on.],
+    [Voice setup error: certificate], [No valid certificate for voice. Check the server connection or enrol again, then turn *Voice on* off and on.],
     [Refused: revoked, voice disabled or certificate mismatch], [Ask your administrator. Voice retries every few
       minutes.],
     [Removed by the voice server], [The server removed you, or shows its own reason. Voice retries every few minutes.],
