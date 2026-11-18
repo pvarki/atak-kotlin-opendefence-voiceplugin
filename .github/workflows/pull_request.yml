@@ -20,3 +20,34 @@ jobs:
       - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - name: Check everything that needs no ATAK SDK
         run: JAVA_HOME="${JAVA_HOME_17_X64:?}" ./gradlew --no-daemon -PsdkFree=true check
+  # The user manual compiles and its images resolve, with preview.typ standing in for the SDK's template, which CI
+  # does not have here (docs/user_manual/README.md). The PDF that ships is built by tpp-manual before submission.
+  manual-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Typst 0.13.1, pinned by sha256
+        env:
+          TYPST_URL: https://github.com/typst/typst/releases/download/v0.13.1/typst-x86_64-unknown-linux-musl.tar.xz
+          TYPST_SHA256: 7d214bfeffc2e585dc422d1a09d2b144969421281e8c7f5d784b65fc69b5673f # pragma: allowlist secret
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/typst.tar.xz" "$TYPST_URL"
+          echo "$TYPST_SHA256  $RUNNER_TEMP/typst.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/typst.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/typst-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - name: Compile the manual with the SDK-free preview
+        run: |
+          preview="$RUNNER_TEMP/manual"
+          cp -r docs/user_manual "$preview"
+          cp docs/user_manual/preview.typ "$preview/formatting.typ"
+          typst compile --ignore-system-fonts --package-cache-path "$RUNNER_TEMP/packages" \
+            "$preview/usermanual.typ" "$RUNNER_TEMP/usermanual-preview.pdf"
+          if [ -d "$RUNNER_TEMP/packages" ]; then
+            echo "::error::the manual imports a Typst package; import only formatting.typ, which brings the template's own"
+            exit 1
+          fi
