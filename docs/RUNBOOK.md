@@ -19,6 +19,20 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 - The owner runs the device steps of the slices that changed (plan §7), and records the result in the support table.
 - VOX arms on Bluetooth in every build (D4, 2026-10-23), so no release ships before VOICE-ROADMAP M6a's car-kit and
   speakerphone check has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes first.
+- Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
+  in the preflight checkout:
+
+  ```sh
+  uv run tpp-sbom-trust <this checkout>
+  uv run tpp-check <this checkout>
+  ```
+
+  After the build, TPP runs a second Gradle build for the SBOM and the dependency-check report, which looks up the
+  CycloneDX launcher's classpath and every dependency's POM. `tpp-sbom-trust` adds the files that
+  `gradle/verification-metadata.xml` does not yet list, each with its sha256, for every line in
+  `gradle/atak-lines.txt`, and checks that the step then verifies (`ATAK <line>: TPP's SBOM step verifies`). Without
+  it TPP still builds and signs the APK, but its SBOM and dependency-check steps fail. Commit the metadata change in
+  the release PR; `tpp-check` must then find no missing trust lines.
 
 ## Build the TPP zip
 
