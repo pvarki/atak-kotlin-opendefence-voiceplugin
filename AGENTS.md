@@ -160,6 +160,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Gradle never verifies `files()`, `fileTree()` or `apply(from)`; the fences refuse them, apart from takdev's
   hash-checked jar.
 - Use `object :`, never SAM lambdas, in ATAK callbacks. Never add `proguard-android-optimize.txt`.
+- Release builds move every class but the stdlib into `atakplugin.OdVoice` (`-repackageclasses`), so a relative
+  `getResourceAsStream` misses bundled files: use absolute paths (`/…`). Debug builds do not shrink, so a release
+  build is the only test of this.
 - The plugin description is one line. Versions come from `gradle.properties`, never takdev's git-based ones.
 - takdev's lint runs in release builds only, and its repackage check never fires for this layout.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
