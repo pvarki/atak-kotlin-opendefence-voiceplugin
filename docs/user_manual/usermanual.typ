@@ -45,7 +45,7 @@
       microphone*: Android asks for OpenDefence Voice's microphone, nearby devices and notifications permissions.
       Allow them all.
 
-      == The status line
+      == The Status Line
 
       The top line says how voice is connected: *Connected* and the server's name with a green dot; *Connecting*,
       *Reconnecting* or a refusal that is retried in amber; a refusal that needs you in red; *Not connected* or *Voice
@@ -64,7 +64,7 @@
       A net is a voice channel on the server, such as `Teams/Red`: the net Red in the Teams group. Nets are grouped
       under Units, Missions, Teams and Roles.
 
-      == Join a net
+      == Join a Net
 
       + Tap the *NET* header on the main page. The net list opens.
       + Tap *Join* on the net you want (open its group first). OD Voice returns to the main page.
@@ -76,7 +76,7 @@
 ]
 
 #tak-slide[
-  == Leave a net
+  == Leave a Net
 
   #with-shots(
     [
@@ -91,7 +91,7 @@
 ]
 
 #tak-slide[
-  == Groups and listening
+  == Groups and Listening
 
   #with-shots(
     [
@@ -99,7 +99,7 @@
       the group that holds your net. Tap a bar to open or close it; its arrow points down when closed. Each bar names
       the nets in it that you joined or listen to.
 
-      == Listen to a net
+      == Listen to a Net
 
       Tick *Listen* on a net to hear it without joining. Nets you may not listen to have no *Listen*. The main page
       shows the nets you listen to, and who is talking in each.
@@ -113,7 +113,7 @@
 ]
 
 #tak-slide[
-  == What the card says
+  == What the Card Says
 
   #with-shots(
     [
@@ -168,7 +168,7 @@
 ]
 
 #tak-slide[
-  == Other PTT inputs
+  == Other PTT Inputs
 
   #table(
     columns: (auto, 1fr),
@@ -187,20 +187,20 @@
   After you open ATAK the first time, the inputs work in the background as well. If the pane says *Open ATAK to restore
   PTT*, bring ATAK to the front once.
 
-  == PTT tones
+  == PTT Tones
 
   Turn on *PTT tones* in *Settings → TX/RX* for a tone when you may talk, when a press is denied and before the time
   limit. Without them, wait for *TRANSMITTING*.
 ]
 
 #tak-slide[
-  == Headset PTT devices
+  == Headset PTT Devices
 
   Pair a headset PTT such as the FC-PTT with this phone only: in testing, an FC-PTT paired with two phones once sent a
   press to the other one. A press during a phone call is ignored, and a press held when the headset disconnects ends
   at once.
 
-  == Bluetooth headsets
+  == Bluetooth Headsets
 
   With a Bluetooth headset, the first press after a pause takes about a second while the headset's microphone link
   opens. Hold the PTT until *TRANSMITTING*, or until the permit tone if PTT tones are on. If the link does not open in
@@ -260,7 +260,7 @@
 ]
 
 #tak-slide[
-  == In ATAK's settings
+  == In ATAK's Settings
 
   #with-shots(
     [
