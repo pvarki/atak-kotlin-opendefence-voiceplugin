@@ -38,8 +38,10 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           VERSION: ${{ steps.tag.outputs.version }}
           ROOT: OpenDefenceVoice
-          LINES: 5.6.0 5.8.0 # a line joins with its SDK pins, a reviewed sweep of its main.jar and signer pins that admit it
         run: |
+          # One zip per line in the tag's gradle/atak-lines.txt (MAINTAINING.md, ATAK lines), as atakVersion values.
+          LINES="$(git show "$TAG:gradle/atak-lines.txt" | sed 's/#.*//' | awk 'NF { print $1 ".0" }')"
+          [ -n "$LINES" ] || { echo "::error::$TAG lists no ATAK line in gradle/atak-lines.txt"; exit 1; }
           # Unsigned until TPP has signed every line: signed_build.yml checks those APKs and publishes the release.
           # A re-run adds only what is missing and leaves a release signed_build.yml published as it is.
           names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"

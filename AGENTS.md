@@ -13,6 +13,8 @@ from the unreleased harness branch.
   (README). Settings come from any Gradle property source or `local.properties`, never a committed
   `gradle.properties` (the commit hook refuses one; TPP's build host writes its own there). A checkout that builds
   both ATAK lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8`, and sets no `sdk.path`.
+- ATAK lines: `gradle/atak-lines.txt` lists them; `./gradlew -PsdkFree=true checkAtakLines`, also part of `check`,
+  checks their trust lines and sweep records. Adding or retiring a line: MAINTAINING.md, ATAK lines.
 - Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed, instructions and branches:
   `core/build.gradle.kts` and `audio/build.gradle.kts` hold the numbers).
 - Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then
@@ -48,7 +50,7 @@ from the unreleased harness branch.
   `settings-gradle.lockfile`, which git ignores). Add the other OS's hash by hand for each OS-specific artifact
   (aapt2, protoc), after checking its sha1 against the repository's published one. Review the diff, and
   `app/gradle.lockfile`: it is what the APK ships, and the vulnerability scan reads it.
-- TPP zip: CI attaches one per line in `LINES` to the `v<version>` release, `OpenDefenceVoice-<version>-atak<line>.zip`,
+- TPP zip: CI attaches one per line in the tag's `gradle/atak-lines.txt` to the `v<version>` release, `OpenDefenceVoice-<version>-atak<line>.zip`,
   and an SBOM, from the tag it makes on `main` (`push_to_main.yml`): `git archive` of the tag with only `atakVersion`
   set to the line, which TPP builds. The release stays a pre-release until `signed_build.yml` has checked each line's
   TPP-signed APK. Take the zips only from a tag on reviewed `main` (the whole release: `docs/RUNBOOK.md` and
@@ -132,14 +134,14 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   API their main.jars share: no reflection, no version checks. Code that only one line needs goes in
   `app/src/atak<major.minor>/kotlin`, which only that line compiles; the deny scan reads it, and the full gate runs
   on every line.
-- A new line adds an entry to the line table in `app/build.gradle.kts`: its SDK release, the sha256 of that SDK's
-  `main.jar` and `atak-gradle-takdev.jar`, and takdev's version. The lines share the catalog's `kotlinStdlib`, the
+- A new line follows the checklist in MAINTAINING.md, ATAK lines: its row in `gradle/atak-lines.txt` (its SDK
+  release, the sha256 of that SDK's `main.jar` and `atak-gradle-takdev.jar`, and takdev's version), its `com.atakmap`
+  trust lines and its main.jar's sweep record, which `checkAtakLines` checks. The lines share the catalog's `kotlinStdlib`, the
   ATAK-ships list and the SDK development key's digest (`sdkKeySha256`) in the root `build.gradle.kts`, the first part
   of `proguard-rules.pro`, `minSdk` and the release builds' ATAK signer pins: check each against the new SDK's
   `docs/dependencies.txt`, `proguard-release-keep.txt` and debug key, and the new line's released ATAK. Shared
   library versions follow the oldest line: `kotlinStdlib` and every compileOnly version are no newer than any line
-  ships (5.6 ships kotlin-stdlib 2.2.0, 5.8 ships 2.2.21). A line that needs other values cannot share `main`. Add it
-  to the README support table, and sweep its main.jar before its first tag (Interim Kotlin rules).
+  ships (5.6 ships kotlin-stdlib 2.2.0, 5.8 ships 2.2.21). A line that needs other values cannot share `main`.
 - takdev reads `sdk.path` from `local.properties` before `-P` or anything the build sets, and takes `main.jar` from an
   ATAK source tree or the SDK two folders up before any `sdk.path`. So the build resolves one SDK folder and takes
   takdev from it. It refuses `takdev.plugin`, and a `local.properties` `sdk.path` or a checkout layout that would give
@@ -183,7 +185,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
   gradle.properties): takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, and `:coreRules`, `:mapping`
   and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise) come from
-  artifacts.tak.gov, and from that repo only: takdev at the line table's version, the SDK at the
+  artifacts.tak.gov, and from that repo only: takdev at the version `gradle/atak-lines.txt` names, the SDK at the
   newest patch release of `atakVersion` there, as in the SDK's samples (that repo has not had the local SDK's exact
   release). Nobody here can hash them, so `verification-metadata.xml` trusts takdev's version and the line's SDK patch
   releases (owner decisions 2026-10-26); the fence accepts no other trust. A new line adds its own trust lines. The

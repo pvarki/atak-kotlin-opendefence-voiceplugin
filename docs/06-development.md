@@ -23,8 +23,8 @@ building, testing and releasing ODVoice.
   builds both lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8` instead, with no `sdk.path`: takdev reads a
   plain `sdk.path` first, so the build refuses one that is not the line's SDK.
 
-A build uses one SDK folder for takdev and `main.jar`, and fails unless it holds the line's SDK release, which the line
-table in `app/build.gradle.kts` pins. Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch
+A build uses one SDK folder for takdev and `main.jar`, and fails unless it holds the line's SDK release, which
+`gradle/atak-lines.txt` pins. Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch
 takdev to devkit mode, which fails dependency verification until its hashes are recorded, and the build refuses its
 `takdev.plugin`: takdev comes from the SDK folder.
 

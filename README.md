@@ -42,7 +42,7 @@ nothing visible changes.
   against that SDK, and the build refuses that. Both SDKs ship the same development key.
 
   A build uses one SDK folder for takdev and `main.jar`, and fails unless that folder holds the line's SDK release
-  (the line table in `app/build.gradle.kts`). With no `sdk.path` set, a checkout in an SDK's `samples/` folder uses
+  (`gradle/atak-lines.txt`). With no `sdk.path` set, a checkout in an SDK's `samples/` folder uses
   that SDK. A checkout inside another SDK or an ATAK source tree fails, because takdev would take that `main.jar`.
 
   Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch takdev to devkit mode, which

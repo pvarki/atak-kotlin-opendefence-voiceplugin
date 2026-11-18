@@ -5,28 +5,54 @@ README the build, versioning and rulesets, and [AGENTS.md](AGENTS.md#commands) e
 
 ## ATAK lines
 
-Voice ships one APK per ATAK line (major.minor), all from `main`. TPP builds the line that `atakVersion` in
-`gradle.properties` names, so each release bakes one TPP zip per supported line (`LINES` in `push_to_main.yml`):
-`git archive` of the release tag with only `atakVersion` set to the line, without the deny scanner's probes
-(`.gitattributes`). The release stays a pre-release until
-`signed_build.yml` has checked each line's TPP-signed APK ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip)).
+Voice ships one APK per ATAK line (major.minor), every line from `main`. `gradle/atak-lines.txt` is the one list of
+them, oldest first, with each line's SDK release and the sha256 of its `main.jar` and takdev jar. The build reads its
+pins from there, CI bakes one TPP zip per line in the tag's list (`push_to_main.yml`): `git archive` of the release
+tag with only `atakVersion` set to the line, without the deny scanner's probes (`.gitattributes`). `checkAtakLines`,
+part of `check` and the SDK-free job, fails while a line lacks its trust lines or its sweep record, or a retired line
+leaves either behind. TPP builds the line that `atakVersion` in `gradle.properties` names; `main` names the oldest
+line, which Google Play ships. The release stays a pre-release until `signed_build.yml` has checked each line's
+TPP-signed APK ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip)).
 
-| Line | `atakVersion` | TPP zip                                  | In `LINES` |
-| ---- | ------------- | ---------------------------------------- | ---------- |
-| 5.6  | `5.6.0`       | `OpenDefenceVoice-<version>-atak5.6.zip` | yes        |
-| 5.8  | `5.8.0`       | `OpenDefenceVoice-<version>-atak5.8.zip` | yes        |
+| Line | `atakVersion` | TPP zip                                  |
+| ---- | ------------- | ---------------------------------------- |
+| 5.6  | `5.6.0`       | `OpenDefenceVoice-<version>-atak5.6.zip` |
+| 5.8  | `5.8.0`       | `OpenDefenceVoice-<version>-atak5.8.zip` |
 
-`main` names 5.6.0, the line Google Play ships. The line table in `app/build.gradle.kts` pins each line's SDK
-release, its `main.jar` and its takdev, so no other setting differs.
+When TAK.gov publishes a new line, add it and retire the oldest in one pull request, with a minor version bump.
 
-A line joins `LINES` in a reviewed commit of its own, once it has its line-table pins, a reviewed sweep of its
-main.jar ([AGENTS.md](AGENTS.md), Interim Kotlin rules), and release signer pins that admit the ATAK its users run
-([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip), step 5). 5.8.0 joined on 2026-10-26. The sweep of main.jar 5.8.0.7
-against the plugin template's deny list found no use of what 5.8 added: Voice's one hit on a rule added for 5.8,
-`java.security.KeyStore`, is in-memory PKCS12 only, never `AndroidKeyStore`. TAK.gov's ATAK-CIV 5.8.0.8 carries the
-release pins' signer. The sweep's other findings hold for 5.6 as well and are tracked on their own. On 2026-11-18 the
-lines moved to SDKs 5.6.0.26 and 5.8.0.10, whose main.jars OD Navigation swept into the template's deny rules
-(`gradle/class-scan-rules.txt` records each sweep and its review).
+Add a line, with its SDK zip unpacked:
+
+1. A row in `gradle/atak-lines.txt`: the SDK release, `sha256sum <SDK>/main.jar`, the takdev version
+   (`takdevVersion` in `unzip -p <SDK>/atak-gradle-takdev.jar META-INF/MANIFEST.MF`; the samples name only `3.+`) and
+   `sha256sum <SDK>/atak-gradle-takdev.jar`.
+2. Its trust lines in `gradle/verification-metadata.xml`, copied from the newest line's block with the line's
+   numbers: `atak-connected-test` at the SDK release, the SDK's artifacts at the line's patch releases, and takdev
+   when the version is new. `checkAtakLines` names what is missing.
+3. Sweep its `main.jar` into `gradle/class-scan-rules.txt` (AGENTS.md, Interim Kotlin rules), and record it in that
+   file's header: `# Swept: ATAK <line>, main.jar <SDK release>, security review pending.` Replace "security review
+   pending" with who reviewed it and when once someone has; until then the release is blocked.
+4. Release signer pins that admit the ATAK its users run: check the line's released ATAK against `:audio`'s
+   `ATAK_SIGNERS` ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip), step 5).
+5. `kotlinStdlib` and every compileOnly version stay at or below what the oldest line ships (its SDK's
+   `docs/dependencies.txt`).
+6. `sdk.path.<line>` in `local.properties`, then `./gradlew -PatakVersion=<line>.0 writeClassSurface` and review the
+   diff, and the full gate on every line.
+7. A row in the table above and in the README support table, and the line in the manual where it names lines.
+
+Retire the oldest line:
+
+1. Its row in `gradle/atak-lines.txt`, its trust lines (`checkAtakLines` names them), its sweep record, and its rows
+   in the tables.
+2. `atakVersion` in `gradle.properties` to the new oldest line. `app/src/atak<line>/kotlin`, if any, goes too.
+3. The deny rules and `kotlinStdlib` may follow the new oldest line; the surface locks may shrink
+   (`writeClassSurface`).
+
+5.8.0 joined on 2026-10-26. The sweep of main.jar 5.8.0.7 against the plugin template's deny list found no use of
+what 5.8 added: Voice's one hit on a rule added for 5.8, `java.security.KeyStore`, is in-memory PKCS12 only, never
+`AndroidKeyStore`. TAK.gov's ATAK-CIV 5.8.0.8 carries the release pins' signer. The sweep's other findings hold for
+5.6 as well and are tracked on their own. On 2026-11-18 the lines moved to SDKs 5.6.0.26 and 5.8.0.10, whose
+main.jars OD Navigation swept into the template's deny rules.
 
 ## User manual
 
