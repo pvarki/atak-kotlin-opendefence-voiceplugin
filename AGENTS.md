@@ -149,9 +149,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   the dependency on `:audio`, by exact coordinates only; `:app` excludes the JetBrains annotations it pulls in.
   `-keep class kotlin.**` keeps the stdlib at `kotlin`; only R8's own `$$ExternalSynthetic*` helpers land in
   `atakplugin`.
-- takdev 3.5.3 (the 5.6 line) blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x
+- takdev blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x
   patches, which run on JDK 17 to 24 only.
-- takdev 3.6.0 (the 5.8 line) adds `installRequiredNdk`, which starts the Android SDK's sdkmanager on CI; the build
+- takdev 3.6.0, which every line's SDK ships, adds `installRequiredNdk`, which starts the Android SDK's sdkmanager on CI; the build
   turns it off. Voice has no native code.
 - No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,
   capture, playback and output threads (plan §11.3). `odvoice-audio`, `odvoice-capture`, `odvoice-play` and

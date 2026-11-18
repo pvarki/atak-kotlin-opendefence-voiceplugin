@@ -24,7 +24,9 @@ main.jar ([AGENTS.md](AGENTS.md), Interim Kotlin rules), and release signer pins
 ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip), step 5). 5.8.0 joined on 2026-10-26. The sweep of main.jar 5.8.0.7
 against the plugin template's deny list found no use of what 5.8 added: Voice's one hit on a rule added for 5.8,
 `java.security.KeyStore`, is in-memory PKCS12 only, never `AndroidKeyStore`. TAK.gov's ATAK-CIV 5.8.0.8 carries the
-release pins' signer. The sweep's other findings hold for 5.6 as well and are tracked on their own.
+release pins' signer. The sweep's other findings hold for 5.6 as well and are tracked on their own. On 2026-11-18 the
+lines moved to SDKs 5.6.0.26 and 5.8.0.10, whose main.jars OD Navigation swept into the template's deny rules
+(`gradle/class-scan-rules.txt` records each sweep and its review).
 
 ## User manual
 

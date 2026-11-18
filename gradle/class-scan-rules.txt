@@ -26,7 +26,10 @@
 # release (README, Release).
 # Swept: ATAK 5.6, main.jar 5.6.0.26, security review: Street3r, 2026-11-04. The rules were reviewed against
 #   5.6.0.18 (2026-10-26); 5.6.0.26 has every 5.6 rule target, and its sweep, from OD Navigation, found no rule-owned,
-#   trust, preference or client class changing its public or protected members.
+#   trust, preference or client class changing its public or protected members. A direct sweep of 5.6.0.18 to 5.6.0.26
+#   (OD UAVOps, 2026-11-18) closes the gap Navigation's had: no rule target added or removed and no rule-owned class
+#   changed; the 75 added classes are MIL-STD-2525 symbology and two anonymous classes (AlertDialogHelper,
+#   EnrollmentDialog), and the 20 removed are symbology.
 # Swept: ATAK 5.8, main.jar 5.8.0.10, security review: Street3r, 2026-11-18. The rules were reviewed against 5.8.0.7
 #   (2026-10-26) and 5.8.0.8 (2026-11-04). OD Navigation's sweep of 5.8.0.8 to 5.8.0.10 found no class removed, every
 #   rule target present in both or in neither, and no public or protected member changed; its four new classes, a
