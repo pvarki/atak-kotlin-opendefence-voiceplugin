@@ -1,0 +1,138 @@
+<resources>
+    <!-- ATAK requires a single line. -->
+    <string name="app_desc">PTT-puhe OpenDefencen puhepalvelimen kautta.</string>
+    <!-- Voice status in the pane (plan §11.6). -->
+    <string name="status_no_tak_server">Yhdistä ATAK ensin TAK-palvelimeen</string>
+    <string name="status_no_voice_server">Tällä TAK-palvelimella ei ole puhepalvelinta</string>
+    <string name="status_closed">Ei yhteyttä</string>
+    <string name="status_connecting">Yhdistetään</string>
+    <string name="status_synced">Yhdistetty · %1$s</string>
+    <string name="status_voice_off">Puhe pois päältä</string>
+    <string name="status_reconnecting">Yhdistetään uudelleen</string>
+    <string name="refused_tls">Puhepalvelimeen ei luoteta</string>
+    <string name="refused_identity">Puheen asetusvirhe: varmenne</string>
+    <string name="refused_wrong_user_pw">Hylätty: varmenne mitätöity, puhe estetty tai varmenne ei täsmää</string>
+    <string name="refused_kicked">Puhepalvelin poisti sinut</string>
+    <string name="refused_authenticator">Palvelin ei voi nyt tarkistaa varmennetta</string>
+    <string name="refused_not_ready">Puhepalvelin ei ole valmis</string>
+    <string name="refused_full">Puhepalvelin on täynnä</string>
+    <string name="refused_other">Puhepalvelin hylkäsi yhteyden</string>
+    <!-- The voice service, in the plugin APK's own process (plan §11.6). -->
+    <string name="audio_unbound">Äänipalvelu ei käynnissä: PTT ei toimi</string>
+    <string name="audio_untrusted">Äänipalveluun ei luoteta</string>
+    <string name="audio_refused">Äänipalvelu hylkäsi yhteyden</string>
+    <string name="fault_mic_permission">Mikrofonin käyttölupa tarvitaan</string>
+    <string name="allow_microphone">Salli mikrofoni</string>
+    <string name="fault_not_foreground">Avaa ATAK, niin PTT toimii taas</string>
+    <string name="fault_capture">Mikrofoni ei toimi</string>
+    <string name="fault_bluetooth_off">Bluetooth on pois päältä</string>
+    <!-- The pane's pages and title bar. -->
+    <string name="settings">⚙ Asetukset</string>
+    <string name="settings_title">Asetukset</string>
+    <string name="back_desc">Takaisin</string>
+    <string name="tab_devices">Laitteet</string>
+    <string name="tab_txrx">TX/RX</string>
+    <string name="tab_server">Palvelin</string>
+    <!-- The PTT card. -->
+    <string name="net_label">KANAVA</string>
+    <string name="net_pick_desc">Kanava: %1$s. Valitse kanava</string>
+    <string name="net_none">Ei kanavaa</string>
+    <string name="talking_desc">Puhuu: %1$s</string>
+    <string name="listening">Kuuntelu: %1$s</string>
+    <string name="members_desc">Kanavan jäseniä: %1$d</string>
+    <string name="ptt_hold">PAINA JA PUHU</string>
+    <string name="ptt_transmitting">LÄHETYS</string>
+    <string name="ptt_time_limit">AIKARAJA</string>
+    <string name="ptt_denied">ESTETTY</string>
+    <string name="ptt_not_connected">EI YHTEYTTÄ</string>
+    <string name="ptt_join_net">LIITY KANAVAAN</string>
+    <string name="ptt_listen_only">VAIN KUUNTELU</string>
+    <string name="ptt_no_audio">EI ÄÄNTÄ</string>
+    <string name="ptt_no_mic">EI MIKROFONIA</string>
+    <string name="ptt_wait">ODOTA</string>
+    <string name="ptt_release">PÄÄSTÄ IRTI</string>
+    <string name="ptt_voice_off">PUHE POIS</string>
+    <!-- Nets. -->
+    <string name="nets_title">Valitse kanava</string>
+    <string name="nets_none">Ei kanavia</string>
+    <string name="group_open_desc">%1$s, näkyvissä. Piilota sen kanavat napauttamalla</string>
+    <string name="group_folded_desc">%1$s, piilossa. Näytä sen kanavat napauttamalla</string>
+    <string name="net_join">Liity</string>
+    <string name="net_joined">Liitytty</string>
+    <string name="net_current">Kanavasi</string>
+    <string name="net_leave">Poistu</string>
+    <string name="net_join_desc">Liity kanavaan %1$s</string>
+    <string name="net_joined_desc">Liitytty kanavaan %1$s</string>
+    <string name="net_leave_desc">Poistu kanavalta %1$s</string>
+    <string name="net_left">Poistuit kanavalta</string>
+    <string name="net_undo">Kumoa</string>
+    <string name="net_undo_desc">Liity uudelleen kanavaan %1$s</string>
+    <string name="net_not_joined">Kanavalla %1$s, et ole liittynyt: et voi lähettää</string>
+    <string name="net_joining">Liitytään kanavaan %1$s…</string>
+    <string name="net_listen">Kuuntele</string>
+    <string name="net_listen_desc">Kuuntele kanavaa %1$s</string>
+    <string name="net_listening">%1$s · kuunnellaan</string>
+    <string name="net_no_access">Ei pääsyä kanavalle %1$s</string>
+    <string name="net_lost">Et ole enää kanavalla %1$s</string>
+    <!-- Members. -->
+    <string name="members_none">Kanavalla ei ole ketään</string>
+    <!-- The PTT device picker (plan §7 S11 commit 3). -->
+    <string name="ptt_devices">PTT-laite</string>
+    <string name="ptt_device_none">PTT-laitetta ei ole valittu</string>
+    <string name="ptt_device_connected">%1$s: yhdistetty</string>
+    <string name="ptt_device_not_connected">%1$s: ei yhdistetty</string>
+    <string name="ptt_device_unnamed">Nimetön</string>
+    <string name="ptt_scan">Etsi PTT-laitteita</string>
+    <string name="scan_running">Etsitään: paina PTT-laitteen painiketta</string>
+    <string name="scan_none">PTT-laitetta ei löytynyt</string>
+    <string name="ptt_forget">Unohda PTT-laite</string>
+    <string name="ptt_use">Käytä</string>
+    <string name="ptt_use_desc">Käytä laitetta %1$s</string>
+    <!-- Server. -->
+    <string name="voice_section">Puhe</string>
+    <string name="voice_on">Puhe päällä</string>
+    <string name="power_saving">Virransäästötila</string>
+    <string name="power_saving_hint">Lisää viivettä, mutta kuluttaa vähemmän akkua.</string>
+    <string name="voice_hint">Pois päältä: mitään ei kuulu eikä lähetetä, ja PTT-laite vapautetaan, kunnes kytket puheen taas päälle. Päällä: yhdistää uudelleen.</string>
+    <!-- TX/RX. -->
+    <string name="transmit_section">Lähetys</string>
+    <string name="ptt_tones">PTT-äänet</string>
+    <string name="ptt_tones_hint">Lupa-, esto- ja aikarajaäänet jokaisella painalluksella. Oletuksena pois: aloita puhe vasta, kun PTT-painikkeessa lukee LÄHETYS.</string>
+    <string name="volume_key_ptt">Äänenvoimakkuus ylös -PTT</string>
+    <string name="volume_key_ptt_hint">Äänenvoimakkuuden lisäysnäppäin toimii PTT:nä ATAKissa, muissa sovelluksissa ja lukitussa puhelimessa.\nSe ei silloin enää säädä äänenvoimakkuutta.</string>
+    <string name="headset_ptt">Kuulokkeiden PTT</string>
+    <string name="headset_ptt_hint">Bluetooth-kuulokkeiden tai PTT-laitteen puhepainike toimii PTT:nä ATAKissa, muissa sovelluksissa ja lukitussa puhelimessa. Vain laitteille, joiden puhepainike lähettää puhetapahtuman. Vaatii Bluetooth-luvan.</string>
+    <string name="vox">Ääniohjaus (VOX)</string>
+    <string name="vox_hint">VOX lähettää nimelläsi jokaisen riittävän kovan äänen kuulokkeidesi mikrofonista ilman painallusta, myös puhelimen ollessa lukittuna. Käytä langallisia, USB-C- tai Bluetooth-kuulokkeita, joissa on mikrofoni, ja yhdistä ne, kun puhelimen lukitus on avattu. USB-C toimii vain, kun puhelimen lukitus on avattu. Langallisilla ja USB-C-kuulokkeilla saapuva puhe ei kuulu, kun VOX lähettää. Bluetoothilla hälytykset ja ilmoitukset kuuluvat vain kuulokkeista. Kuluttaa enemmän akkua. Tauko kestää seuraavaan painallukseesi asti.</string>
+    <string name="vox_sensitivity">VOX-herkkyys</string>
+    <string name="vox_less">Vähemmän</string>
+    <string name="vox_more">Enemmän</string>
+    <string name="vox_default">Oletus</string>
+    <!-- VOX on Main. -->
+    <string name="vox_no_headset">VOX odottaa tuettuja kuulokkeita</string>
+    <string name="vox_armed">VOX päällä</string>
+    <string name="vox_open">VOX lähettää</string>
+    <string name="vox_paused_headset">VOX odottaa kuulokkeiden puheyhteyttä</string>
+    <string name="vox_paused_mic">VOX tauolla: mikrofoni toisen sovelluksen käytössä</string>
+    <string name="vox_paused_user">VOX tauolla</string>
+    <string name="vox_waiting_net">VOX odottaa kanavaa</string>
+    <string name="vox_not_armed">VOX pois: avaa ATAK, niin se kytkeytyy uudelleen</string>
+    <!-- ATAK's Settings > Tool Preferences > OD Voice: the pane's settings under the pane's texts, and these. -->
+    <string name="prefs_parent">Työkalujen asetukset</string>
+    <string name="prefs_title">OD Voice -asetukset</string>
+    <string name="prefs_summary">PTT-puhe: yhteys, PTT-laite, lähetys ja VOX</string>
+    <string name="prefs_connection">Yhteys</string>
+    <string name="prefs_vox">Ääniohjaus (VOX)</string>
+    <string name="prefs_vox_sensitivity_summary">%1$d / %2$d. Oletus: %3$d.</string>
+    <string name="prefs_vox_sensitivity_hint">Vasemmalla vähemmän herkkä, oikealla herkempi.</string>
+    <string name="prefs_cancel">Peruuta</string>
+    <string name="prefs_ptt_selected">Valittu</string>
+    <string name="prefs_ptt_scan">Etsi</string>
+    <string name="prefs_scan_summary">Etsii lähellä olevia Bluetooth-PTT-painikkeita.</string>
+    <string name="prefs_ptt_found">Löydetyt laitteet</string>
+    <string name="prefs_ptt_use">Ota laite käyttöön napauttamalla</string>
+    <string name="prefs_help">Ohje</string>
+    <string name="prefs_manual">Käyttöohje</string>
+    <string name="prefs_manual_summary">Avaa OD Voicen käyttöohjeen PDF-katseluohjelmassa.</string>
+    <string name="prefs_manual_missing">Ei tässä versiossa: ohje on TAK.gov:n allekirjoittamissa versioissa.</string>
+</resources>

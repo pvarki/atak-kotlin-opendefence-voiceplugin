@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_channel_name">Puhe</string>
+    <string name="voice_notification_title">PTT-puhe on valmis</string>
+    <string name="vox_notification_on">VOX päällä</string>
+    <string name="vox_notification_paused">VOX tauolla</string>
+    <string name="vox_pause">Tauko</string>
+    <string name="permissions_denied">Puhe tarvitsee mikrofonin puhumiseen ja Bluetoothin kuulokkeita varten. Salli ne Androidin asetuksista tai pyydä lupaa uudelleen OD Voice -paneelista.</string>
+</resources>
