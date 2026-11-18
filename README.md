@@ -15,6 +15,8 @@ published with GitHub Pages from that folder as in the other OpenDefence plugins
 With ODMain in the same ATAK, Voice also has a button on ODMain's thumb bar that opens its pane; without ODMain
 nothing visible changes.
 
+[ATAK-NOTES.md](ATAK-NOTES.md) lists what ATAK and TAK.gov's Third-Party Pipeline do that a plugin has to work around.
+
 ## Prerequisites
 
 - A JDK 17 to 24: Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works; CI uses Temurin 17.
@@ -96,7 +98,7 @@ reviewed `main`, the release checks, the TPP-signed APKs and the Signed build wo
 server, and support.
 
 Debug builds carry the SDK development key and load only in developer ATAK. Never put one on an operational
-device.
+device. TPP's signed APKs load only in Play or TAK.gov ATAK, so test a release there.
 
 ## Vulnerabilities
 
