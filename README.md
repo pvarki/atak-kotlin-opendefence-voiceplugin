@@ -111,8 +111,9 @@ pull request, so a release.
 ## TPP preflight
 
 Each pull request from a branch of this repository replays TPP's build of every ATAK line (`tpp_preflight.yml`), with
-python-atak-tpp-preflight's action (that repository's `docs/ci.md`). The job reads the ATAK SDK from a private package,
-so everyone who can push a branch here can read the SDK: write access is only for people who may hold it. Dependabot's
+python-atak-tpp-preflight's action (that repository's `docs/ci.md`). The job reads the ATAK SDKs from private packages,
+`ghcr.io/pvarki/atak-civ-sdk-<line>`, so everyone who can push a branch here can read the SDKs: write access is only for
+people who may hold them. Dependabot's
 pull requests are skipped: run the workflow by hand on that branch, after reading the change. A fork's pull request
 would run its own copy of the workflow, so "Run workflows from fork pull requests" stays off (Settings, Actions,
 General). The check is not required.
