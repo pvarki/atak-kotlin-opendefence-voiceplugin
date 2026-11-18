@@ -788,6 +788,94 @@ subprojects {
     }
 }
 
+// gradle/atak-lines.txt is the one list of the ATAK lines the plugin ships (MAINTAINING.md, ATAK lines). The records each line
+// needs elsewhere follow it: its trust lines for TPP's devkit build, and its main.jar's sweep into the deny rules. A
+// line added without them, or retired with them left behind, fails here, without the SDK.
+val checkAtakLines by tasks.registering {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Checks that each ATAK line in gradle/atak-lines.txt, and only those, has its trust lines and sweep record."
+    val table = layout.projectDirectory.file("gradle/atak-lines.txt").asFile
+    val metadata = layout.projectDirectory.file("gradle/verification-metadata.xml").asFile
+    val rules = layout.projectDirectory.file("gradle/class-scan-rules.txt").asFile
+    val properties = layout.projectDirectory.file("gradle.properties").asFile
+    listOf(table, metadata, rules, properties).forEach { inputs.file(it) }
+    doLast {
+        val problems = mutableListOf<String>()
+        val hex = Regex("[0-9a-f]{64}")
+        val rows =
+            table
+                .readLines()
+                .map { it.substringBefore('#').trim() }
+                .filter { it.isNotEmpty() }
+                .map { row -> row.split(' ', '\t').filter(String::isNotEmpty) }
+                .filter { row ->
+                    val ok =
+                        row.size == 5 &&
+                            Regex("[0-9]{1,4}\\.[0-9]{1,4}").matches(row[0]) &&
+                            Regex(Regex.escape(row[0]) + "\\.0\\.[0-9]{1,6}").matches(row[1]) &&
+                            hex.matches(row[2]) &&
+                            Regex("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}").matches(row[3]) &&
+                            hex.matches(row[4])
+                    if (!ok) problems += "gradle/atak-lines.txt: cannot read '${row.joinToString(" ")}'"
+                    ok
+                }
+        val lines = rows.map { it[0] }
+        val order = lines.map { line -> line.split('.').let { it[0].toInt() * 1000 + it[1].toInt() } }
+        if (lines.isEmpty()) problems += "gradle/atak-lines.txt lists no line"
+        if (order != order.sorted().distinct()) problems += "gradle/atak-lines.txt: list each line once, oldest first"
+        val atakVersion =
+            java.util
+                .Properties()
+                .apply { properties.reader().use(::load) }
+                .getProperty("atakVersion")
+        if (atakVersion !in lines.map { "$it.0" }) {
+            problems += "gradle.properties: atakVersion $atakVersion is not a line in gradle/atak-lines.txt"
+        }
+
+        // takdev and the SDK come from the TAK repo in TPP's devkit build: trusted per line, never beyond the lines.
+        val xml = metadata.readText()
+        mapOf("atak-connected-test" to rows.map { it[1] }.toSet(), "atak-gradle-takdev" to rows.map { it[3] }.toSet())
+            .forEach { (name, want) ->
+                val have = Regex("""name="$name" version="([0-9.]+)"/>""").findAll(xml).map { it.groupValues[1] }.toSet()
+                (want - have).forEach { problems += "gradle/verification-metadata.xml: no trust line for $name $it" }
+                (have - want).forEach { problems += "gradle/verification-metadata.xml: $name $it is trusted, but no line uses it" }
+            }
+        val artifacts =
+            listOf("common" to "api", "common" to "javadoc") +
+                listOf("odk", "release", "sdk").flatMap { group -> listOf("apk", "coreRules", "mapping").map { group to it } }
+        for (line in lines) {
+            val version = line.replace(".", "\\.") + """\.0\.[0-9]+([.-].*)?"""
+            for ((group, name) in artifacts) {
+                val trust = """<trust group="com\.atakmap\.app\.civ\.$group" name="$name" version="$version" regex="true"/>"""
+                if (trust !in xml) problems += "gradle/verification-metadata.xml: no trust line for ATAK $line's $group $name"
+            }
+        }
+        Regex("""version="([0-9]+)\\\.([0-9]+)\\\.0\\\.""")
+            .findAll(xml)
+            .map { "${it.groupValues[1]}.${it.groupValues[2]}" }
+            .toSet()
+            .minus(lines.toSet())
+            .forEach { problems += "gradle/verification-metadata.xml: trust lines for ATAK $it, which gradle/atak-lines.txt does not list" }
+
+        // Each shipped line's main.jar is swept into the deny rules, and the record names that main.jar.
+        val swept =
+            Regex("""^# Swept: ATAK ([0-9]+\.[0-9]+), main\.jar ([0-9.]+),""", RegexOption.MULTILINE)
+                .findAll(rules.readText())
+                .associate { it.groupValues[1] to it.groupValues[2] }
+        for (row in rows) {
+            if (swept[row[0]] != row[1]) problems += "gradle/class-scan-rules.txt: no sweep record for ATAK ${row[0]}, main.jar ${row[1]}"
+        }
+        (swept.keys - lines.toSet()).forEach {
+            problems += "gradle/class-scan-rules.txt: a sweep record for ATAK $it, which is not shipped"
+        }
+
+        if (problems.isNotEmpty()) {
+            throw GradleException("ATAK lines (MAINTAINING.md, ATAK lines):\n" + problems.joinToString("\n") { "  $it" })
+        }
+    }
+}
+tasks.check { dependsOn(checkAtakLines) }
+
 val ktlint by configurations.creating
 dependencies {
     ktlint(libs.ktlint.cli) {
