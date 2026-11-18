@@ -172,6 +172,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
   against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
+- The SDK's manual template (`formatting.typ`, `titlepage.svg`, its fonts) may not be redistributed either:
+  `no-binaries` refuses it, and `tpp-manual` adds it only to the zips it builds the PDF for.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
   gradle.properties): takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, and `:coreRules`, `:mapping`
   and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise) come from
