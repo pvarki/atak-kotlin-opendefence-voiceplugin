@@ -29,6 +29,8 @@ from the unreleased harness branch.
   `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:assembleReleaseAndroidTest`.
 - Deny scan, also part of `check`: `./gradlew scanClasses` (`:core` and `:audio` alone with `-PsdkFree=true`).
   Rules in `gradle/class-scan-rules.txt`, findings in `<module>/build/reports/class-scan/`.
+- Surface lock, also part of `check`: `./gradlew checkClassSurface`. After a reviewed change,
+  `./gradlew writeClassSurface` rewrites `gradle/class-surface-*.txt`; review the diff.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
@@ -220,6 +222,12 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   review. A class that needs one rule lifted is listed in `gradle/class-scan-exceptions-<module>.txt` with its
   reason: a security relaxation, reviewed like a rule change. Pinned rules cannot be lifted, and an unused exception
   fails. `kotlin-forbidden-apis` is advisory early feedback on the usual spellings in source.
+- The surface lock is the deny scan's reviewed guard: `gradle/class-surface-core.txt` (`:core`) and
+  `gradle/class-surface-audio.txt` (`:audio` release), both checked by the SDK-free job, and
+  `gradle/class-surface-app.txt` (`:app` civRelease) list every external class, field and method the module's classes
+  reference, without descriptors. `check` fails on an added or a stale line and prints both. Known ceiling: a field
+  or method a plugin class inherits, used through a plugin-typed receiver (`this` included), has the plugin class as
+  its owner and is left out of the lock; review sees only the supertype's class line.
 - Every ATAK line checks against one rules file, and a line needs a reviewed sweep of its main.jar into the rules
   before its first tag: 5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`,
   `CertificateManager.getSockFactory2`, `TLSUtils.createSSLSocketFactory2` and `com/atakmap/comms/authflow/`, and
