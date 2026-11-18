@@ -9,6 +9,7 @@ Update the manual in the same pull request as any change a user sees.
 
 ## Writing
 
+- Follow [STYLE.md](STYLE.md): the sections, headings and words the family's manuals share.
 - One `#tak-slide[...]` per task, with its heading first. The SDK's template draws headings inline, so a heading that
   text follows needs a blank line after it.
 - Put screenshots beside the text they belong to with `with-shots` (in `usermanual.typ`).
