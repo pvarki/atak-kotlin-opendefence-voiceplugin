@@ -256,7 +256,11 @@ android {
         // The protobuf lite runtime reads neither .proto sources nor descriptor sets: the generated classes are all.
         resources { excludes += listOf("**/*.proto", "**/*.proto.bin") }
     }
-    bundle { storeArchive { enable = false } } // TAK's inner signing check needs it off
+    bundle {
+        storeArchive { enable = false } // TAK's inner signing check needs it off
+        // Every language stays in the APK: the plugin picks the phone's language itself (PhoneLanguage), not ATAK's.
+        language { enableSplit = false }
+    }
     // The JVM stand-in for logcat that the unit tests of :audio and :app share.
     sourceSets["test"].kotlin.srcDir(rootProject.file("testing/src"))
     lint {
