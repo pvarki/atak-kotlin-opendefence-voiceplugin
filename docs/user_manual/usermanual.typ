@@ -39,7 +39,7 @@
       - Talk in one net at a time, the net you joined, and listen to other nets at the same time.
       - Talk with the on-screen PTT, a Bluetooth PTT button, the volume-up key, the Samsung Active Key, a headset's
         talk button, or by voice activation (VOX) on a headset.
-      - Voice keeps working with ATAK in the background and with the phone locked.
+      - Voice keeps working with ATAK in the background and with the device locked.
 
       Open OD Voice from ATAK's toolbar, or from the *Voice* button on OD Main's thumb bar. The first time, tap *Allow
       microphone*: Android asks for OpenDefence Voice's microphone, nearby devices and notifications permissions.
@@ -68,7 +68,7 @@
 
       + Tap the *NET* header on the main page. The net list opens.
       + Tap *Join* on the net you want (open its group first). OD Voice returns to the main page.
-      Its button then shows *Joined*. The net is remembered and joined again after a reconnect or an ATAK restart.
+      In the net list, the net's button then shows *Joined*. The net is remembered and joined again after a reconnect or an ATAK restart.
       You can talk only in the net you joined.
     ],
     "images/v3-nets.png",
@@ -82,8 +82,8 @@
     [
 
       The top of the list shows *Your net* with a *Leave* button, or *No net*. Tap *Leave* to stop talking in the
-      net: the PTT shows *JOIN A NET*, and OD Voice moves you out of the net. You still hear it if you listen to it,
-      and the server may keep you there. For five seconds the row shows *You left* and offers *Undo*, which joins the
+      net: the PTT shows *JOIN A NET*, and OD Voice asks the server to move you out. The server may keep you in the
+      net: the card then shows *In \<net\>, not joined: talk off*. You still hear the net if you listen to it. For five seconds the row shows *You left* and offers *Undo*, which joins the
       same net again and returns to the main page. The nets you listen to stay as they are.
     ],
     "images/v3b-nets-undo.png",
@@ -117,7 +117,7 @@
 
   #with-shots(
     [
-      The NET header shows the net you are in, or *No net*. The line under it shows who is talking, or one of these.
+      The *NET* header shows the net you are in, or *No net*. The line under it shows who is talking, or one of these.
       Tap the member count for the callsigns in your net.
 
       #table(
@@ -148,9 +148,9 @@
         columns: (auto, 1fr),
         stroke: none,
         [*HOLD TO TX*], [Ready. Hold to talk.],
-        [*WAIT*], [The microphone is not live yet. Speech before TRANSMITTING is not sent.],
+        [*WAIT*], [The microphone is not live yet. Speech before *TRANSMITTING* is not sent.],
         [*TRANSMITTING*], [You are on the air.],
-        [*TIME LIMIT*], [A press ends after 30 seconds. This shows 5 seconds before. VOX has no limit.],
+        [*TIME LIMIT*], [A transmission ends after 30 seconds; this shows 5 seconds before the end. VOX has no limit.],
         [*DENIED*], [The press could not go out.],
         [*RELEASE*], [Release the PTT, then press again.],
         [*JOIN A NET*], [Join a net first.],
@@ -160,8 +160,8 @@
         [*NO MIC*], [The microphone permission is missing. Tap *Allow microphone*.],
         [*VOICE OFF*], [Voice is turned off in the settings.],
       )
-      The phone gives a short vibration when you go on the air, near the time limit and when a press is denied, while
-      the pane is open.
+      While the pane is open, the device vibrates briefly when you go on the air, near the time limit and when a press
+      is denied.
     ],
     "images/v2-transmitting.png",
   )
@@ -173,13 +173,14 @@
   #table(
     columns: (auto, 1fr),
     stroke: none,
-    [*Bluetooth PTT button*], [Works with ATAK in the background and the phone locked. Pick it in *Settings →
-      Devices*.],
-    [*Volume up*], [Turn on *Volume-up PTT* in *Settings → TX/RX*. Volume up then talks in ATAK, in other apps and with
-      the phone locked, and no longer changes the volume.],
+    [*Bluetooth PTT button*], [Works with ATAK in the background and the device locked. Pick it in the pane's
+      *Settings → Devices*.],
+    [*Volume up*], [Turn on *Volume-up PTT* in the pane's *Settings → TX/RX*. Volume up then talks in ATAK, in other apps and with
+      the device locked, and no longer changes the volume.],
     [*Samsung Active Key*], [On Samsung XCover and Tab Active devices, with ATAK in front.],
-    [*Headset PTT*], [Turn on *Headset PTT* in *Settings → TX/RX*. The talk button of a Bluetooth headset or PTT then
-      talks in ATAK, in other apps and with the phone locked. It works with devices whose talk button sends a talk
+    [*Headset PTT*], [Turn on *Headset PTT* in the pane's *Settings → TX/RX*. The talk button of a Bluetooth headset
+      or Bluetooth PTT then
+      talks in ATAK, in other apps and with the device locked. It works with devices whose talk button sends a talk
       event, such as the FalconClaw FC-PTT. Android asks for the Bluetooth permission when you turn it on.],
   )
   Several inputs can be held at once: the transmission lasts until the last one is released.
@@ -189,21 +190,21 @@
 
   == PTT Tones
 
-  Turn on *PTT tones* in *Settings → TX/RX* for a tone when you may talk, when a press is denied and before the time
+  Turn on *PTT tones* in the pane's *Settings → TX/RX* for a tone when you may talk, when a press is denied and before the time
   limit. Without them, wait for *TRANSMITTING*.
 ]
 
 #tak-slide[
   == Headset PTT Devices
 
-  Pair a headset PTT such as the FC-PTT with this phone only: in testing, an FC-PTT paired with two phones once sent a
+  Pair a headset PTT such as the FC-PTT with one device only: in testing, an FC-PTT paired with two phones once sent a
   press to the other one. A press during a phone call is ignored, and a press held when the headset disconnects ends
   at once.
 
   == Bluetooth Headsets
 
   With a Bluetooth headset, the first press after a pause takes about a second while the headset's microphone link
-  opens. Hold the PTT until *TRANSMITTING*, or until the permit tone if PTT tones are on. If the link does not open in
+  opens. Hold the PTT until *TRANSMITTING*, or until the tone that says you may talk if PTT tones are on. If the link does not open in
   time, the PTT shows *DENIED*: press again.
 ]
 
@@ -213,18 +214,19 @@
   #with-shots(
     [
       VOX sends your voice without a press when you speak into a headset. It is off until you turn on *Voice
-      activation (VOX)* in *Settings → TX/RX*. Android asks for the Bluetooth permission when you turn it on.
+      activation (VOX)* in the pane's *Settings → TX/RX*. Android asks for the Bluetooth permission when you turn it on.
 
-      - It needs a wired, USB-C or Bluetooth headset with a microphone, connected while the phone is unlocked. USB-C
-        headsets work only while the phone is unlocked. The phone's own microphone and speaker never use VOX.
-      - VOX sends any sound loud enough at the microphone, under your name, even with the phone locked.
-      - *VOX sensitivity*: towards *More* VOX opens on quieter sound. *Default* restores the middle.
+      - It needs a wired, USB-C or Bluetooth headset with a microphone, connected while the device is unlocked. A
+        USB-C headset works only while the device stays unlocked. The device's own microphone and speaker never use
+        VOX.
+      - VOX sends any sound loud enough at the microphone, under your name, even with the device locked.
+      - *VOX sensitivity*: slide towards *More* for VOX to open on quieter sound. *Default* restores the middle.
       - Pause VOX from the notification's *Pause* button. VOX also pauses if the microphone fails. A pause lasts
         until your next press, or until you turn VOX off and on.
       - Wired and USB-C headsets miss incoming voice while VOX sends. With Bluetooth, alarms and notifications sound only
         in the headset. VOX uses more battery.
       The main page says what VOX is doing: waiting for a supported headset or for the headset's call, on, sending,
-      paused, or waiting for the net. *Voice activation: open ATAK to re-arm* means: bring ATAK to the front.
+      paused, or waiting for the net. *Voice activation: open ATAK to re-arm* means bring ATAK to the front.
     ],
     "images/v6-settings-txrx.png",
   )
@@ -239,9 +241,11 @@
 
       == Devices
 
-      - *Scan for PTT devices*, then press the button on the PTT device. Tap *Use* on it. The selected device and
-        whether it is connected show at the top.
-      - *Forget the PTT device* lets it go.
+      + Tap *Scan for PTT devices*.
+      + Press the button on the PTT device.
+      + Tap *Use* on it when it appears.
+      The selected device and whether it is connected show at the top. *Forget the PTT device* disconnects it and
+      forgets it.
 
       == TX/RX
 
@@ -250,9 +254,9 @@
 
       == Server
 
-      - *Voice on*: turn it off to stop all voice. Nothing is heard or sent, and the PTT device is let go. Turn it on to
+      - *Voice on*: turn it off to stop all voice. Nothing is heard or sent, and the PTT device is disconnected. Turn it on to
         connect again.
-      - *Enable power-saving mode*: the connection is checked less often. Adds delay but costs less battery.
+      - *Enable power-saving mode*: the connection is checked less often. This adds delay but uses less battery.
     ],
     "images/v5-settings-devices.png",
     "images/v7-settings-server.png",
@@ -279,6 +283,15 @@
 ]
 
 #tak-slide[
+  = Privacy
+
+  - OD Voice stores the net you joined, the selected PTT device and the settings. *Leave* forgets the net. ATAK's
+    *Clear Content* removes the net and the device.
+  - Audio, keys, passwords and positions are never stored.
+  - Other apps cannot use Android's playback capture to record the voice you hear, but an app that uses the
+    microphone can hear the speaker. Use a headset where others may be recording.
+]
+#tak-slide[
   = Messages
   #table(
     columns: (auto, 1fr),
@@ -296,22 +309,12 @@
     [Voice server not ready], [Voice retries by itself.],
     [Voice server full], [Voice retries by itself.],
     [Voice server refused], [Voice retries by itself. If it keeps failing, ask your administrator.],
-    [Audio service not running; PTT does nothing], [Turn voice off and on, or restart ATAK.],
+    [Audio service not running; PTT does nothing], [Turn *Voice on* off and on, or restart ATAK.],
     [Audio service not trusted, Audio service refused], [The plugin is not installed correctly. Reinstall it from
-      your unit's source, or ask your administrator.],
+      where your unit gets its plugins, or ask your administrator.],
     [Microphone permission needed], [Tap *Allow microphone*, or allow it in Android's settings.],
     [Open ATAK to restore PTT], [Bring ATAK to the front once.],
     [Microphone failed], [Another app may hold the microphone. Close it and press again.],
     [Bluetooth is off], [Turn Bluetooth on for a Bluetooth PTT button or headset.],
   )
-]
-
-#tak-slide[
-  = Privacy
-
-  - OD Voice stores the net you joined, the selected PTT device and the settings. *Leave* forgets the net. ATAK's
-    *Clear Content* removes the net and the device.
-  - Audio, keys, passwords and positions are never stored.
-  - Other apps cannot record the voice you hear through Android's playback capture, but an app that uses the
-    microphone can hear the speaker. Use a headset where others may be recording.
 ]
