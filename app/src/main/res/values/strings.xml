@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">OpenDefence Voice</string>
+    <string name="app_name" translatable="false">OpenDefence Voice</string>
     <!-- ATAK requires a single line. -->
     <string name="app_desc">Push-to-talk voice on the OpenDefence voice server.</string>
     <!-- Voice status in the pane (plan §11.6). -->
@@ -28,25 +28,25 @@
     <string name="fault_capture">Microphone failed</string>
     <string name="fault_bluetooth_off">Bluetooth is off</string>
     <!-- The pane's pages and title bar. -->
-    <string name="brand">OD Voice</string>
+    <string name="brand" translatable="false">OD Voice</string>
     <string name="settings">⚙ Settings</string>
     <string name="settings_title">Settings</string>
-    <string name="back">◀</string>
+    <string name="back" translatable="false">◀</string>
     <string name="back_desc">Back</string>
     <string name="tab_devices">Devices</string>
     <string name="tab_txrx">TX/RX</string>
     <string name="tab_server">Server</string>
     <!-- The PTT card. -->
     <string name="net_label">NET</string>
-    <string name="pick_mark">▾</string>
+    <string name="pick_mark" translatable="false">▾</string>
     <string name="net_pick_desc">Net: %1$s. Pick a net</string>
     <string name="net_none">No net</string>
-    <string name="net_offline">—</string>
-    <string name="talking">● %1$s</string>
+    <string name="net_offline" translatable="false">—</string>
+    <string name="talking" translatable="false">● %1$s</string>
     <string name="talking_desc">Talking: %1$s</string>
-    <string name="listened_talking">%1$s ● %2$s</string>
+    <string name="listened_talking" translatable="false">%1$s ● %2$s</string>
     <string name="listening">Listening: %1$s</string>
-    <string name="members_count">👥\n%1$d</string>
+    <string name="members_count" translatable="false">👥\n%1$d</string>
     <string name="members_desc">Members of the net: %1$d</string>
     <string name="ptt_hold">HOLD TO TX</string>
     <string name="ptt_transmitting">TRANSMITTING</string>
@@ -63,8 +63,8 @@
     <!-- Nets. -->
     <string name="nets_title">Select net</string>
     <string name="nets_none">No nets</string>
-    <string name="group_open">▲</string>
-    <string name="group_folded">▼</string>
+    <string name="group_open" translatable="false">▲</string>
+    <string name="group_folded" translatable="false">▼</string>
     <string name="group_open_desc">%1$s, shown. Tap to hide its nets</string>
     <string name="group_folded_desc">%1$s, hidden. Tap to show its nets</string>
     <string name="net_join">Join</string>
@@ -91,7 +91,7 @@
     <string name="ptt_device_none">No PTT device selected</string>
     <string name="ptt_device_connected">%1$s: connected</string>
     <string name="ptt_device_not_connected">%1$s: not connected</string>
-    <string name="ptt_device_label">%1$s (%2$s)</string>
+    <string name="ptt_device_label" translatable="false">%1$s (%2$s)</string>
     <string name="ptt_device_unnamed">Unnamed</string>
     <string name="ptt_scan">Scan for PTT devices</string>
     <string name="scan_running">Scanning: press the button on the PTT device</string>
@@ -136,7 +136,7 @@
     <string name="prefs_vox">Voice activation</string>
     <string name="prefs_vox_sensitivity_summary">%1$d of %2$d. Default: %3$d.</string>
     <string name="prefs_vox_sensitivity_hint">Left is less sensitive, right more.</string>
-    <string name="prefs_ok">OK</string>
+    <string name="prefs_ok" translatable="false">OK</string>
     <string name="prefs_cancel">Cancel</string>
     <string name="prefs_ptt_selected">Selected</string>
     <string name="prefs_ptt_scan">Scan</string>
