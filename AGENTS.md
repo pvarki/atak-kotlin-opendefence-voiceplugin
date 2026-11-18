@@ -33,6 +33,10 @@ from the unreleased harness branch.
 - Surface lock, also part of `check`: `./gradlew checkClassSurface`. After a reviewed change,
   `./gradlew writeClassSurface` rewrites `gradle/class-surface-*.txt`; review the diff.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
+- User manual: `docs/user_manual/usermanual.typ` and its `images/`, content only (`docs/user_manual/README.md`); update
+  it in the same PR as any change a user sees. CI's `manual-preview` job compiles it with `preview.typ`, an SDK-free
+  stand-in; `tpp-manual` (python-atak-tpp-preflight) builds the real PDF into the TPP zips (MAINTAINING.md, User
+  manual).
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
   `prek install --hook-type pre-commit --hook-type commit-msg`.
