@@ -57,8 +57,9 @@ and dependency verification"). TPP needs no other access.
      prints nothing;
    - the code-line budget (AGENTS.md, Commands) stays near 7,000.
 
-4. Just before the submission, compare the zip with a fresh archive of the tag, names and contents; CI added the
-   point-of-contact file, `OpenDefenceVoice/POINT_OF_CONTACT.txt`, which holds only contact@opendefence.fi:
+4. Add the user manual to each zip with `tpp-manual` ([MAINTAINING.md](../MAINTAINING.md#user-manual)). Just before
+   the submission, compare the zip with a fresh archive of the tag, names and contents; CI added the point-of-contact
+   file, `OpenDefenceVoice/POINT_OF_CONTACT.txt`, which holds only contact@opendefence.fi:
 
    ```sh
    mkdir <scratch>/tag <scratch>/submit && git archive --format=zip --prefix=OpenDefenceVoice/ -o <scratch>/tag.zip v<version>
@@ -66,11 +67,16 @@ and dependency verification"). TPP needs no other access.
    diff -r <scratch>/tag <scratch>/submit
    ```
 
-   It prints `Only in <scratch>/submit/OpenDefenceVoice: POINT_OF_CONTACT.txt` and, for a line other than the one
-   `main` names, the `atakVersion` line of `gradle.properties`; any other line stops the release. The named TAK.gov
-   account holder then submits each zip to the Third-Party Pipeline, which builds and signs it.
+   It prints `Only in <scratch>/submit/OpenDefenceVoice: POINT_OF_CONTACT.txt`,
+   `Only in <scratch>/submit/OpenDefenceVoice/app/src/main/assets: usermanual.pdf` and, for a line other than the one
+   `main` names, the `atakVersion` line of `gradle.properties`; any other line stops the release. Then `tpp-check`
+   (python-atak-tpp-preflight 0.5.0 or later) on the checkout must list no POM trust line TPP would miss, and its
+   Fortify hints are read. The named TAK.gov account holder then submits each zip to the Third-Party Pipeline, which
+   builds and signs it.
 
-5. Check the TPP-signed APK, the one that ships, before the E2 PR. The lists live in `app/build.gradle.kts`:
+5. `tpp-result` (0.5.0 or later) reads TPP's downloads: each line's build, the APK's signer, Fortify's findings and
+   dependency-check's CVEs. Then check the TPP-signed APK, the one that ships, before the E2 PR. The lists live in
+   `app/build.gradle.kts`:
    - `apksigner verify --print-certs <apk>` names TPP's signer, which `:app`'s `SERVICE_SIGNERS_SHA256` pins: TAK
      Product Center's "ATAK Untrusted Plugin Release" key, `f24a3805…bb8c17` (read from TPP's 1.15.4 on 2026-10-27).
      A different digest here means that pin is wrong: correct it, or the release binds no service. `:audio`'s
