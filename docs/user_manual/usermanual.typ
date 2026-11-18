@@ -277,6 +277,11 @@
       - *Transmit*: *PTT tones*, *Volume-up PTT* and *Headset PTT*.
       - *Voice activation*: *Voice activation (VOX)* and *VOX sensitivity*, which opens a slider with *Default*.
       - *Help*: *User manual* opens this guide.
+
+      == Language
+
+      OD Voice shows its texts in the device's language: Finnish on a device set to Finnish, English otherwise. This
+      holds even when ATAK itself is in English. A new device language shows after ATAK loads the plugin again.
     ],
     "images/v8-tool-preferences.png",
   )
