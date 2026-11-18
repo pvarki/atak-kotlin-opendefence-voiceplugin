@@ -165,8 +165,9 @@ subprojects {
             apiVersion = atakKotlin // no API newer than ATAK's runtime
             languageVersion = atakKotlin
             allWarningsAsErrors = true
-            // ATAK's release mapping breaks invokedynamic lambdas.
-            freeCompilerArgs.addAll("-Xlambdas=class", "-Xsam-conversions=class")
+            // ATAK's release mapping breaks invokedynamic lambdas. String templates compile to StringBuilder,
+            // not invokedynamic, so the bytecode has no invokedynamic at all.
+            freeCompilerArgs.addAll("-Xlambdas=class", "-Xsam-conversions=class", "-Xstring-concat=inline")
         }
     }
     val bundled = bundledStdlib[project.path].orEmpty()
