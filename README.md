@@ -125,7 +125,7 @@ General). The check is not required.
 | 5.7.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 | 5.8.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 
-Origin: template v1.0.0+261011 (25b9598).
+Origin: template v1.4.0+261118 (37bff02).
 
 ## Versioning
 
