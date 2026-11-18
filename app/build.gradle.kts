@@ -61,7 +61,7 @@ buildscript {
                 return digest.digest().joinToString("") { "%02x".format(it) }
             }
             // Local mode: one SDK folder, the line's, gives both takdev and main.jar. A Gradle property sdk.path, else
-            // sdk.path.<line> (a checkout that builds both lines), else sdk.path, else the SDK samples layout (two
+            // sdk.path.<line> (a checkout that builds every line), else sdk.path, else the SDK samples layout (two
             // folders up).
             val named =
                 project.findProperty("sdk.path")?.toString()

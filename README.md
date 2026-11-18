@@ -22,8 +22,9 @@ nothing visible changes.
 - A JDK 17 to 24: Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works; CI uses Temurin 17.
 - The Android SDK with `platforms;android-36` and `build-tools;35.0.0` (AGP 8.13's default). AGP installs a missing
   one from Google, as on TPP's build hosts; only Maven dependencies are hash-verified.
-- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6 and 5.8.0.10 for 5.8
-  ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this repo.
+- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7 and
+  5.8.0.10 for 5.8 ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this
+  repo.
 - prek and bump-my-version, per user (`uv tool install prek`, `uv tool install bump-my-version`), and for the
   release checks the SDK's `cmdline-tools;latest` (apkanalyzer).
 - `local.properties` (gitignored), with the SDK's own development key for debug builds:
@@ -37,9 +38,9 @@ nothing visible changes.
   takDebugKeyPassword=<the same place>
   ```
 
-  To build both lines from one checkout, replace `sdk.path` with `sdk.path.5.6=<5.6 SDK folder>` and
-  `sdk.path.5.8=<5.8 SDK folder>`: takdev reads a plain `sdk.path` before anything else, so it would build every line
-  against that SDK, and the build refuses that. Both SDKs ship the same development key.
+  To build every line from one checkout, replace `sdk.path` with one `sdk.path.<line>=<that line's SDK folder>` per
+  line (`sdk.path.5.7=…`): takdev reads a plain `sdk.path` before anything else, so it would build every line against
+  that SDK, and the build refuses that. Every line's SDK ships the same development key.
 
   A build uses one SDK folder for takdev and `main.jar`, and fails unless that folder holds the line's SDK release
   (`gradle/atak-lines.txt`). With no `sdk.path` set, a checkout in an SDK's `samples/` folder uses
@@ -52,7 +53,7 @@ nothing visible changes.
 ## Commands
 
 See [AGENTS.md](AGENTS.md#commands). The full gate builds the line that `atakVersion` in `gradle.properties` names,
-5.6 on `main`. The 5.8 line from the same checkout, with `sdk.path.5.8` in `local.properties` or
+5.6 on `main`. Another line from the same checkout, here 5.8, with `sdk.path.5.8` in `local.properties` or
 `-Psdk.path=<5.8 SDK folder>`: `./gradlew -PatakVersion=5.8.0 check :app:assembleCivDebug :app:assembleCivRelease`.
 A plugin loads only in the ATAK line it was built for: install the developer ATAK of that line (`atak.apk` in its
 SDK folder).
@@ -121,6 +122,7 @@ General). The check is not required.
 | ATAK        | minSdk | Handsets                    | PTT                                                                                                | Codec                                       | Verified | By         |
 | ----------- | ------ | --------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------- | ---------- |
 | 5.6.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
+| 5.7.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 | 5.8.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 
 Origin: template v1.0.0+261011 (25b9598).
@@ -128,8 +130,8 @@ Origin: template v1.0.0+261011 (25b9598).
 ## Versioning
 
 `X.Y.Z+YYMMDD` in `.bumpversion.toml`, written into `gradle.properties` by `bump-my-version`. The Android
-versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`, ATAK 5.8 `508010203`), so moving
-to a newer ATAK always upgrades. Both lines carry the same version.
+versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`, ATAK 5.7 `507010203`, ATAK 5.8
+`508010203`), so moving to a newer ATAK always upgrades. Every line carries the same version.
 
 ## Rulesets (set by hand; templates do not copy them)
 
