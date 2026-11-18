@@ -1,7 +1,6 @@
 // OpenDefence Voice user manual. Only the content is in this repo: formatting.typ, titlepage.svg and the fonts come
 // from the ATAK SDK's plugin template when the PDF is built for a TPP submission (MAINTAINING.md, User manual).
 // The template draws headings inline, so a heading that text follows needs a blank line after it.
-#import "@preview/polylux:0.4.0": *
 #import "formatting.typ": *
 
 // Screenshots (images/) sit beside the text they belong to, as in the ATAK plugin manuals: text on the left, cropped
@@ -33,7 +32,7 @@
 
   #with-shots(
     [
-      OD Voice (OpenDefence Voice) is OpenDefence's push-to-talk voice for ATAK. It connects to your unit's voice
+      OpenDefence Voice (OD Voice) is OpenDefence's push-to-talk voice for ATAK. It connects to your unit's voice
       server with ATAK's own certificate, so there is nothing to sign in to: once ATAK is connected to the TAK server,
       voice connects by itself.
 
@@ -42,7 +41,7 @@
         talk button, or by voice activation (VOX) on a headset.
       - Voice keeps working with ATAK in the background and with the phone locked.
 
-      Open OD Voice from ATAK's toolbar, or from the Voice button on ODMain's thumb bar. The first time, tap *Allow
+      Open OD Voice from ATAK's toolbar, or from the *Voice* button on OD Main's thumb bar. The first time, tap *Allow
       microphone*: Android asks for OpenDefence Voice's microphone, nearby devices and notifications permissions.
       Allow them all.
 
@@ -265,7 +264,7 @@
 
   #with-shots(
     [
-      The same settings are also in ATAK: *Settings → Tool Preferences → OD Voice Preferences*. A change there works
+      The same settings are also in ATAK: *Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences*. A change there works
       as it does in the pane.
 
       - *Connection*: *Voice on* and *Enable power-saving mode*.
@@ -289,7 +288,7 @@
     [Voice server not trusted], [The voice server's certificate does not match your unit's. Ask your
       administrator. Voice does not retry by itself: after the fix, turn *Voice on* off and on.],
     [Voice setup error: certificate], [ATAK has no valid certificate for voice. Check ATAK's server connection, or
-      enroll again. Then turn *Voice on* off and on.],
+      enrol again. Then turn *Voice on* off and on.],
     [Refused: revoked, voice disabled or certificate mismatch], [Ask your administrator. Voice retries every few
       minutes.],
     [Removed by the voice server], [The server removed you, or shows its own reason. Voice retries every few minutes.],
