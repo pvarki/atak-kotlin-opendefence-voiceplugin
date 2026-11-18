@@ -13,15 +13,15 @@ building, testing and releasing ODVoice.
 - **A JDK 17 to 24.** Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works, and CI uses Temurin 17.
 - **The Android SDK** with `platforms;android-36` and `build-tools;35.0.0`. AGP installs a missing one from Google, as
   on TPP's build hosts; only Maven dependencies are hash-verified.
-- **The ATAK-CIV SDK** from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6 and 5.8.0.10 for 5.8. It may
-  not be redistributed: never in git, a CI cache, an artifact or a zip.
+- **The ATAK-CIV SDK** from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7 and 5.8.0.10
+  for 5.8. It may not be redistributed: never in git, a CI cache, an artifact or a zip.
 - **prek and bump-my-version,** one per user: `uv tool install prek` and `uv tool install bump-my-version`. The release
   checks also need the SDK's `cmdline-tools;latest`, for `apkanalyzer`.
 - **`local.properties`,** which git ignores, with `sdk.dir`, `sdk.path` and the SDK's own development key for debug
   builds: `takDebugKeyFile`, `takDebugKeyFilePassword`, `takDebugKeyAlias` and `takDebugKeyPassword`. Settings come from
   any Gradle property source or `local.properties`, never from a committed `gradle.properties`. A checkout that
-  builds both lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8` instead, with no `sdk.path`: takdev reads a
-  plain `sdk.path` first, so the build refuses one that is not the line's SDK.
+  builds every line names each SDK as `sdk.path.<line>` instead, with no `sdk.path`: takdev reads a plain `sdk.path`
+  first, so the build refuses one that is not the line's SDK.
 
 A build uses one SDK folder for takdev and `main.jar`, and fails unless it holds the line's SDK release, which
 `gradle/atak-lines.txt` pins. Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch
@@ -39,7 +39,7 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Test without the SDK                | `./gradlew -PsdkFree=true check`                                                                                                                         |
 | The full local gate                 | `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then the `INTERNET` check below                                                         |
-| The other ATAK line's gate          | The same with `-PatakVersion=5.8.0` (or `5.6.0`); run both lines' gates before a PR                                                                      |
+| Another ATAK line's gate            | The same with `-PatakVersion=<line>.0`, such as `5.8.0`; run every line's gate before a PR                                                               |
 | Lint and format                     | `prek run --all-files`, and `./gradlew ktlintFormat`                                                                                                     |
 | Hooks, once per clone               | `prek install --hook-type pre-commit --hook-type commit-msg`                                                                                             |
 | Bump the version, once per PR, last | `bump-my-version bump <part>`, where the part is `patch`, `minor` or `major`                                                                             |

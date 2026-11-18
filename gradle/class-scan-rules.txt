@@ -30,6 +30,9 @@
 #   (OD UAVOps, 2026-11-18) closes the gap Navigation's had: no rule target added or removed and no rule-owned class
 #   changed; the 75 added classes are MIL-STD-2525 symbology and two anonymous classes (AlertDialogHelper,
 #   EnrollmentDialog), and the 20 removed are symbology.
+# Swept: ATAK 5.7, main.jar 5.7.0.17, security review: Street3r, 2026-11-18. Every class it adds to 5.6 is also in
+#   5.8, so the 5.8 rules cover it, as OD Navigation's review of the same main.jar found (2026-11-04); its
+#   AtakPreferences, like 5.6's, decrypts no "encrypted::" key.
 # Swept: ATAK 5.8, main.jar 5.8.0.10, security review: Street3r, 2026-11-18. The rules were reviewed against 5.8.0.7
 #   (2026-10-26) and 5.8.0.8 (2026-11-04). OD Navigation's sweep of 5.8.0.8 to 5.8.0.10 found no class removed, every
 #   rule target present in both or in neither, and no public or protected member changed; its four new classes, a

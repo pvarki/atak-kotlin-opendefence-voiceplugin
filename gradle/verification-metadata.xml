@@ -19,6 +19,18 @@
          <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com.atakmap.gradle" name="atak-gradle-takdev" version="3.6.0"/>
+         <trust group="com.atakmap.gradle" name="atak-connected-test" version="5.7.0.17"/>
+         <trust group="com\.atakmap\.app\.civ\.common" name="api" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.common" name="javadoc" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="apk" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="coreRules" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.odk" name="mapping" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="apk" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="coreRules" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="mapping" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="apk" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com.atakmap.gradle" name="atak-connected-test" version="5.8.0.10"/>
          <trust group="com\.atakmap\.app\.civ\.common" name="api" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.common" name="javadoc" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>

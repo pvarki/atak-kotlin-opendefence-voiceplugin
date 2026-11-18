@@ -94,7 +94,7 @@ This is ODMain's in-ATAK API, version 1. Without ODMain nothing visible changes.
 
 | Word          | Meaning                                                                                                |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
-| ATAK          | The Android TAK client. ODVoice targets ATAK-CIV 5.6.                                                  |
+| ATAK          | The Android TAK client. ODVoice targets ATAK-CIV 5.6 to 5.8.                                           |
 | TAK Server    | The server ATAK connects to. ODVoice reads its address from ATAK.                                      |
 | Data package  | What sets ATAK up for a deployment. It carries the client certificate and the CA.                      |
 | Deploy App    | OpenDefence's enrolment service: it issues certificates and decides who is an admin.                   |

@@ -12,16 +12,16 @@ from the unreleased harness branch.
 - Setup: a JDK 17 to 24, and `local.properties` with `sdk.dir`, `sdk.path` and the four `takDebugKey*` settings
   (README). Settings come from any Gradle property source or `local.properties`, never a committed
   `gradle.properties` (the commit hook refuses one; TPP's build host writes its own there). A checkout that builds
-  both ATAK lines names each SDK as `sdk.path.5.6` and `sdk.path.5.8`, and sets no `sdk.path`.
+  every ATAK line names each SDK as `sdk.path.<major.minor>`, and sets no `sdk.path`.
 - ATAK lines: `gradle/atak-lines.txt` lists them; `./gradlew -PsdkFree=true checkAtakLines`, also part of `check`,
   checks their trust lines and sweep records. Adding or retiring a line: MAINTAINING.md, ATAK lines.
 - Test without the SDK: `./gradlew -PsdkFree=true check` (coverage floors, fail-closed, instructions and branches:
   `core/build.gradle.kts` and `audio/build.gradle.kts` hold the numbers).
 - Full local gate: `./gradlew check :app:assembleCivDebug :app:assembleCivRelease`, then
   `! aapt2 dump permissions app/build/outputs/apk/civ/debug/*.apk | grep -q permission.INTERNET`. It builds the line
-  `atakVersion` in `gradle.properties` names. The other line from the same checkout: add `-PatakVersion=5.8.0` (or
-  `5.6.0`), and `-Psdk.path=<that SDK>` unless `local.properties` names it as `sdk.path.<major.minor>`. Run both
-  lines' gates before a PR.
+  `atakVersion` in `gradle.properties` names. Another line from the same checkout: add
+  `-PatakVersion=<major.minor>.0`, and `-Psdk.path=<that SDK>` unless `local.properties` names it as
+  `sdk.path.<major.minor>`. Run every line's gate before a PR.
 - Instrumented tests, run by the owner on a handset or emulator in five runs (README, Device tests): with the
   `takDebugKey*` settings, again with `-PforeignTestSigner=true`, the cases without `RECORD_AUDIO` with `noMic=true`
   on a fresh install, N19 on its own, and before a release once more against the release build type:
@@ -145,7 +145,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - takdev reads `sdk.path` from `local.properties` before `-P` or anything the build sets, and takes `main.jar` from an
   ATAK source tree or the SDK two folders up before any `sdk.path`. So the build resolves one SDK folder and takes
   takdev from it. It refuses `takdev.plugin`, and a `local.properties` `sdk.path` or a checkout layout that would give
-  takdev another SDK. Both SDKs ship the same development key.
+  takdev another SDK. Every line's SDK ships the same development key.
 - Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
   bundled stdlib is the one owner-approved exception (plan N13). It reaches `:app`'s runtime classpaths through
   the dependency on `:audio`, by exact coordinates only; `:app` excludes the JetBrains annotations it pulls in.
@@ -260,7 +260,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - Every ATAK line checks against one rules file, and a line needs a reviewed sweep of its main.jar into the rules
   before its first tag: 5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`,
   `CertificateManager.getSockFactory2`, `TLSUtils.createSSLSocketFactory2` and `com/atakmap/comms/authflow/`, and
-  code that compiles on 5.6 reaches some 5.8 stores through APIs both lines share. A name that only 5.8 has fails the
+  code that compiles on 5.6 reaches some 5.8 stores through APIs every line shares. A name that only 5.8 has fails the
   5.6 local gate and the 5.6 release build.
 
 ## Related repos
