@@ -137,13 +137,14 @@ repos:
         entry: "^distributionSha256Sum=[0-9a-f]{64}$"
         args: [--negate]
         files: '^gradle/wrapper/gradle-wrapper\.properties$'
-      # SDK files, keys and build outputs never enter git (SDK licence section 6).
+      # SDK files, keys and build outputs never enter git (SDK licence section 6), nor the SDK's user manual template
+      # and its fonts, which tpp-manual adds only when it builds the PDF (docs/user_manual/README.md).
       - id: no-binaries
         name: No SDK files, keys or build outputs
         language: fail
         stages: [pre-commit]
-        entry: "SDK files and documents, keystores, jars, class files, APKs, native code and local.properties must not be committed"
-        files: '\.(?i:jar|aar|apk|aab|dex|class|so|jks|keystore|p12|pfx|pdf|odt|zip)$|(^|/)(android_keystore|mapping\.txt|proguard-release-keep\.txt|preferences\.txt|broadcastlist\.txt|dependencies\.txt|local\.properties|android-formatting\.(xml|prefs))$'
+        entry: "SDK files and documents, the SDK's manual template, fonts, keystores, jars, class files, APKs, native code and local.properties must not be committed"
+        files: '\.(?i:jar|aar|apk|aab|dex|class|so|jks|keystore|p12|pfx|pdf|odt|zip|otf|ttf|ttc|woff2?)$|(^|/)(android_keystore|mapping\.txt|proguard-release-keep\.txt|preferences\.txt|broadcastlist\.txt|dependencies\.txt|local\.properties|android-formatting\.(xml|prefs)|formatting\.typ|titlepage\.svg)$'
         exclude: '^gradle/wrapper/gradle-wrapper\.jar$'
       # This is a Kotlin template: Java sources would escape kotlin-forbidden-apis.
       - id: no-java-sources
@@ -202,3 +203,19 @@ repos:
         stages: [pre-commit]
         entry: 'setSessionId\s*\((?!captureSession\(\)\))'
         files: "^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/"
+      # Manual screenshots carry no EXIF, GPS or XMP metadata, which can hold a position, a device or a name.
+      - id: manual-images-clean
+        name: Manual images carry no metadata
+        language: pygrep
+        stages: [pre-commit]
+        entry: 'Exif\x00\x00|eXIf|<x:xmpmeta|http://ns\.adobe\.com/xap/'
+        files: '^docs/user_manual/images/.*\.(?i:png|jpe?g)$'
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Manual screenshots stay small: the PDF goes into every APK.
+      - id: check-added-large-files
+        name: Manual images are 400 kB or less
+        stages: [pre-commit]
+        args: [--maxkb=400]
+        files: "^docs/user_manual/images/"
