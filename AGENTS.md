@@ -172,6 +172,12 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 - `:core` is bounded to the JDK 17 API, but no lint checks Android's API level there: review `:core` changes
   against minSdk.
 - Never set `takrepo.requireMavenLocal` or `requireMavenLocal`; the build refuses both.
+- TPP runs Fortify over the zip's sources. The deny scanner's probes, deliberately unsafe code that never ships,
+  stay out of the zip through `.gitattributes`. Fortify reports a string constant whose name says password (a
+  preference key's name too) as a hard-coded password, and a `//` comment in Kotlin that says secret
+  (`pragma: allowlist secret` included) as a password in a comment: name such constants for what they hold
+  (`CREDENTIAL`), and keep detect-secrets' exceptions for Kotlin sources in `.secrets.baseline`. `tpp-check` points
+  at both, and finds missing POM trust lines, without a build.
 - The SDK's manual template (`formatting.typ`, `titlepage.svg`, its fonts) may not be redistributed either:
   `no-binaries` refuses it, and `tpp-manual` adds it only to the zips it builds the PDF for.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
