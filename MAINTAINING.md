@@ -7,7 +7,8 @@ README the build, versioning and rulesets, and [AGENTS.md](AGENTS.md#commands) e
 
 Voice ships one APK per ATAK line (major.minor), all from `main`. TPP builds the line that `atakVersion` in
 `gradle.properties` names, so each release bakes one TPP zip per supported line (`LINES` in `push_to_main.yml`):
-`git archive` of the release tag with only `atakVersion` set to the line. The release stays a pre-release until
+`git archive` of the release tag with only `atakVersion` set to the line, without the deny scanner's probes
+(`.gitattributes`). The release stays a pre-release until
 `signed_build.yml` has checked each line's TPP-signed APK ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip)).
 
 | Line | `atakVersion` | TPP zip                                  | In `LINES` |

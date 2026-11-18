@@ -1,0 +1,2 @@
+# The deny scanner's self-test probes never ship and stay out of the TPP zip; check runs them from the repo.
+/core/src/probe export-ignore
