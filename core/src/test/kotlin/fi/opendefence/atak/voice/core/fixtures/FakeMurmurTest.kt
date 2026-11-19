@@ -5,7 +5,6 @@ import fi.opendefence.atak.voice.core.tls.Tls
 import fi.opendefence.atak.voice.core.wire.Mumble
 import fi.opendefence.atak.voice.core.wire.MumbleMessageType
 import java.io.DataInputStream
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.ssl.SSLSocket
@@ -31,7 +30,7 @@ class FakeMurmurTest {
     }
 
     private fun connect(): SSLSocket {
-        val raw = Socket().apply { connect(InetSocketAddress(InetAddress.getLoopbackAddress(), murmur.port), 2_000) }
+        val raw = Socket().apply { connect(InetSocketAddress(LoopbackServer.LOOPBACK, murmur.port), 2_000) }
         raw.soTimeout = 2_000
         val factory = Tls.socketFactory(Dial(ca.client("Alpha"), setOf(ca.cert), "Alpha---a3f8b2VS1"))
         return Tls.secure(factory, raw, "voice.test", murmur.port)

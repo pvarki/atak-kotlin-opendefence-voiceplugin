@@ -81,6 +81,12 @@ class LoopbackServer private constructor(
     }
 
     companion object {
+        /**
+         * 127.0.0.1, which the test certificates name and the tests dial. Not `InetAddress.getLoopbackAddress()`: on
+         * Android that is ::1, and a server there refuses a dial of 127.0.0.1.
+         */
+        val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
         /** The byte the TLS server sends after its handshake, so a client can prove the data path. */
         const val GREETING = 42
         private const val PEER_TIMEOUT_MS = 5_000
@@ -97,7 +103,7 @@ class LoopbackServer private constructor(
             exchange: (SSLSocket) -> Unit = ::greet,
         ): LoopbackServer {
             val factory = context(identity, clientCa).serverSocketFactory
-            val server = factory.createServerSocket(0, 1, InetAddress.getLoopbackAddress()) as SSLServerSocket
+            val server = factory.createServerSocket(0, 1, LOOPBACK) as SSLServerSocket
             server.enabledProtocols = protocols.toTypedArray()
             server.wantClientAuth = true
             return LoopbackServer(server) { socket ->
@@ -131,7 +137,7 @@ class LoopbackServer private constructor(
                 DataInputStream(socket.inputStream).readFully(ByteArray(5)) // one TLS record header
             }
 
-        private fun plain() = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        private fun plain() = ServerSocket(0, 1, LOOPBACK)
 
         private fun drain(socket: Socket) {
             val buffer = ByteArray(1024)
