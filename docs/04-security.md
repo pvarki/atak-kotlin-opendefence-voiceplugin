@@ -189,7 +189,8 @@ Mumble-style VOX change touched all five.
   crash the APK's process: at once when no client is bound, and after the platform's foreground timeout when ATAK is
   bound but has not armed it. That is an availability loss: the service comes back when ATAK binds it again, but PTT
   waits for the next arm, which needs ATAK's window in front. Once armed, the same start is harmless. There is no
-  workaround in code.
+  workaround in code. On a Samsung S21 (Android 15) and S23 (Android 17) with the default timeouts (2026-11-19), the
+  bound case did not crash at the timeout: the crash came when the last client unbound.
 - **ATAK's bus:** any app can put a message on it. ODVoice's one receiver reads only the thumb bar's messages and can
   only send its own bus messages and open the pane. On Android 12 and 12L the first `getStringExtra` deserializes every
   value in the message, so a slow value can stall ATAK's main thread. ATAK's own receivers have the same exposure.
