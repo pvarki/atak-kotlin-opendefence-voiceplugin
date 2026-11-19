@@ -30,6 +30,7 @@ private const val HOST = "127.0.0.1"
 private const val WAIT_MS = 3_000L
 
 /** Mumble's message types, as the server sees them (:core's own constants are internal). */
+private const val VERSION = 0
 private const val AUTHENTICATE = 2
 private const val SERVER_SYNC = 5
 
@@ -125,6 +126,7 @@ class TlsOnDeviceTest {
     /** The handshake completed and the client authenticated: a ServerSync brings it to SYNCED, with no AUDIT line. */
     private fun assertSyncs(murmur: FakeMurmur) {
         val peer = murmur.accept(WAIT_MS)
+        peer.expect(VERSION, WAIT_MS) // the client's first frame, as in Mumble's handshake
         peer.expect(AUTHENTICATE, WAIT_MS)
         peer.sendRaw(SERVER_SYNC, SERVER_SYNC_SESSION_1)
         assertEquals(Link.SYNCED, await { it.link != Link.CONNECTING }.link)
