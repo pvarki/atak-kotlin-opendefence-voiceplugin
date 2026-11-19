@@ -14,4 +14,4 @@ jobs:
   osv:
     permissions:
       contents: read
-    uses: pvarki/python-atak-tpp-preflight/.github/workflows/vulnerabilities.yml@c0fd9a798d7448fec4df1ec48046cd1da1d4cd99 # 0.6.0+261118
+    uses: pvarki/python-atak-tpp-preflight/.github/workflows/vulnerabilities.yml@d190fce97f6e8daf08c5522a7ef110a613fb269e # 0.6.1+261119
