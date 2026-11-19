@@ -8,6 +8,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.FAULT_MIC_PERMISSION
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_DENIED
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_IDLE
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PERMIT
+import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.PTT_PRIMING
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener.VOX_ARMED
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.INPUT_KEY
@@ -17,6 +18,7 @@ import fi.opendefence.atak.voice.audio.ipc.PLANT_ACTION
 import fi.opendefence.atak.voice.audio.ipc.PLANT_SERVICE
 import fi.opendefence.atak.voice.audio.tx.INPUT_GATT
 import fi.opendefence.atak.voice.audio.tx.INPUT_VOX
+import fi.opendefence.atak.voice.audio.tx.REFRACTORY_COLD_MS
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +39,9 @@ import java.util.concurrent.TimeUnit
  */
 private const val PTT_ADDRESS = "00:11:22:33:44:55"
 
+/** How much longer than the refractory a test waits before its next press. */
+private const val REFRACTORY_MARGIN_MS = 100L
+
 /**
  * The voice service on a device (plan §11.8 S8; the owner runs these). Which cases run depends on the test APK's
  * signer: with the takDebugKey settings it is the SDK development key, the debug pin, and the attached-caller cases
@@ -52,7 +57,10 @@ class VoiceServiceTest {
     private val listener = RecordingListener()
 
     @After
-    fun unbind() = rig.close()
+    fun unbind() {
+        rig.close()
+        rig.awaitStopped()
+    }
 
     private fun plant(): IVoicePlant = checkNotNull(rig.bind().await()) { "no binder" }
 
@@ -66,6 +74,20 @@ class VoiceServiceTest {
         plant.selectPtt(PTT_ADDRESS)
         assertTrue("no PTT reader opened", rig.within { p.readerId > before })
         return p.readerId
+    }
+
+    /**
+     * The next PTT state the listener hears other than PRIMING, which a permitted press reports first (its key-up);
+     * null when none comes within [WAIT_MS].
+     */
+    private fun nextPttPastPriming(): Int? {
+        val end = SystemClock.elapsedRealtime() + WAIT_MS
+        while (true) {
+            val left = end - SystemClock.elapsedRealtime()
+            if (left <= 0) return null
+            val state = listener.ptt.poll(left, TimeUnit.MILLISECONDS) ?: return null
+            if (state != PTT_PRIMING) return state
+        }
     }
 
     /** A press on the screen with can-talk true, after an attach and its arm: the plugin's ordinary talk. */
@@ -114,8 +136,12 @@ class VoiceServiceTest {
         assertTrue("the noMic run needs the takDebugKey settings", rig.pinned)
         assertFalse("RECORD_AUDIO is granted: run on a fresh install", rig.micGranted)
         val plant = plant()
-        plant.attach(listener)
+        plant.attach(listener) // the plugin arms only with the grant (Plant), so this attach stays out of the foreground
+        plant.setCanTalk(true)
+        plant.pttDown(INPUT_SCREEN) // a press out of the foreground reports the missing grant
         assertEquals(FAULT_MIC_PERMISSION, listener.faults.poll(WAIT_MS, TimeUnit.MILLISECONDS))
+        assertEquals(PTT_DENIED, listener.ptt.poll(WAIT_MS, TimeUnit.MILLISECONDS))
+        plant.pttUp(INPUT_SCREEN)
         plant.setCanTalk(false) // the service still answers
     }
 
@@ -182,7 +208,7 @@ class VoiceServiceTest {
     @Test
     fun anOversizedPlayIsDroppedAndTheServiceCarriesOn() {
         assumeTrue(rig.pinned)
-        rig.grantMic() // without it the attach itself reports FAULT_MIC_PERMISSION
+        rig.grantMic() // as every attaching case (the class)
         val plant = plant()
         plant.attach(listener)
         plant.play(1, ByteArray(MAX_OPUS_BYTES + 1), false) // dropped before AudioPlayback (PlantTest shows where)
@@ -236,7 +262,7 @@ class VoiceServiceTest {
         others.forEach { it.unbind() }
         SystemClock.sleep(500) // and so would their onUnbind's teardown
         plant.pttDown(INPUT_SCREEN) // the gate still knows the attached caller: no SecurityException
-        assertEquals("transmit was torn down", PTT_PERMIT, listener.ptt.poll(WAIT_MS, TimeUnit.MILLISECONDS))
+        assertEquals("transmit was torn down", PTT_PERMIT, nextPttPastPriming())
         plant.pttUp(INPUT_SCREEN)
     }
 
@@ -254,6 +280,10 @@ class VoiceServiceTest {
             connection.unbind() // the plugin unloads
             assertTrue("capture outlived unload $cycle", rig.within { !rig.recording })
             assertTrue("the gate kept the attach of unload $cycle", rig.within { refused { plant.setCanTalk(true) } })
+            // The other bind keeps this service instance: the next arm waits for its own foreground, and the next press
+            // for the end of this burst's refractory.
+            assertTrue("unload $cycle left the service in the foreground", rig.within { !rig.foreground() })
+            SystemClock.sleep(REFRACTORY_COLD_MS + REFRACTORY_MARGIN_MS)
         }
     }
 
@@ -280,8 +310,9 @@ class VoiceServiceTest {
         plant.pttUp(INPUT_SCREEN)
         connection.unbind()
         // The start was undone: with no client left the service is gone, and a bind that creates nothing finds none.
+        assertTrue("the start kept the service alive", rig.within { !rig.running() })
         val probe = rig.bind(flags = 0)
-        assertNull("the start kept the service alive", probe.await(1_000))
+        assertNull("a bind that creates nothing found a service", probe.await(1_000))
     }
 
     @Test
