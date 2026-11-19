@@ -842,7 +842,8 @@ val checkAtakLines by tasks.registering {
             }
         val artifacts =
             listOf("common" to "api", "common" to "javadoc") +
-                listOf("odk", "release", "sdk").flatMap { group -> listOf("apk", "coreRules", "mapping").map { group to it } }
+                listOf("odk", "release", "sdk").flatMap { group -> listOf("apk", "coreRules", "mapping").map { group to it } } +
+                listOf("release" to "keystore")
         for (line in lines) {
             val version = line.replace(".", "\\.") + """\.0\.[0-9]+([.-].*)?"""
             for ((group, name) in artifacts) {

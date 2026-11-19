@@ -15,6 +15,7 @@
          <trust group="com\.atakmap\.app\.civ\.release" name="apk" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.release" name="coreRules" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.release" name="mapping" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="keystore" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="apk" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.6\.0\.[0-9]+([.-].*)?" regex="true"/>
@@ -28,6 +29,7 @@
          <trust group="com\.atakmap\.app\.civ\.release" name="apk" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.release" name="coreRules" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.release" name="mapping" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="keystore" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="apk" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.7\.0\.[0-9]+([.-].*)?" regex="true"/>
@@ -40,6 +42,7 @@
          <trust group="com\.atakmap\.app\.civ\.release" name="apk" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.release" name="coreRules" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.release" name="mapping" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
+         <trust group="com\.atakmap\.app\.civ\.release" name="keystore" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="apk" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="coreRules" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
          <trust group="com\.atakmap\.app\.civ\.sdk" name="mapping" version="5\.8\.0\.[0-9]+([.-].*)?" regex="true"/>
