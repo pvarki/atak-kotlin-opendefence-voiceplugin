@@ -54,8 +54,8 @@ what 5.8 added: Voice's one hit on a rule added for 5.8, `java.security.KeyStore
 `AndroidKeyStore`. TAK.gov's ATAK-CIV 5.8.0.8 carries the release pins' signer. The sweep's other findings hold for
 5.6 as well and are tracked on their own. On 2026-11-18 the lines moved to SDKs 5.6.0.26 and 5.8.0.10, whose
 main.jars OD Navigation swept into the template's deny rules, and 5.7.0 joined on SDK 5.7.0.17. Street3r reviewed
-the 5.7 and 5.8 sweeps that day. Whether TAK.gov's ATAK-CIV 5.7 carries the release pins' signer is not yet checked
-(step 4 above).
+the 5.7 and 5.8 sweeps that day. TAK.gov's ATAK-CIV 5.6.0.24, 5.7.0.17 and 5.8.0.10 carry the release pins' signer,
+with no rotation lineage (read 2026-11-19).
 
 ## User manual
 

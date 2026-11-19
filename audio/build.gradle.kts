@@ -66,8 +66,9 @@ android {
         }
         release {
             // Play Store ATAK-CIV's one signer (O=ATAK Development Group, no rotation lineage), read with apksigner
-            // from com.atakmap.app.civ 5.6.0.12 [playstore] on 2026-10-26. TAK.gov's ATAK-CIV 5.8.0.8 carries the same
-            // signer (read 2026-10-26): check each other TAK.gov release (Q10, N5). Never the SDK key.
+            // from com.atakmap.app.civ 5.6.0.12 [playstore] on 2026-10-26. TAK.gov's ATAK-CIV 5.6.0.24, 5.7.0.17 and
+            // 5.8.0.10 carry the same signer, with no lineage (read 2026-11-19): check each new release (Q10, N5).
+            // Never the SDK key.
             buildConfigField(
                 "String[]",
                 "ATAK_SIGNERS",
