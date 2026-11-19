@@ -184,12 +184,13 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   `no-binaries` refuses it, and `tpp-manual` adds it only to the zips it builds the PDF for.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
   gradle.properties): takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, and `:coreRules`, `:mapping`
-  and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise) come from
-  artifacts.tak.gov, and from that repo only: takdev at the version `gradle/atak-lines.txt` names, the SDK at the
-  newest patch release of `atakVersion` there, as in the SDK's samples (that repo has not had the local SDK's exact
-  release). Nobody here can hash them, so `verification-metadata.xml` trusts takdev's version and the line's SDK patch
-  releases (owner decisions 2026-10-26); the fence accepts no other trust. A new line adds its own trust lines. The
-  build in RUNBOOK step 3 runs in local mode.
+  and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise, and
+  `com.atakmap.app.civ.release:keystore`, which takdev's `civReleaseKeystore` configuration names and only TPP's SBOM
+  step resolves) come from artifacts.tak.gov, and from that repo only: takdev at the version `gradle/atak-lines.txt`
+  names, the SDK at the newest patch release of `atakVersion` there, as in the SDK's samples (that repo has not had the
+  local SDK's exact release). Nobody here can hash them, so `verification-metadata.xml` trusts takdev's version and the
+  line's SDK patch releases (owner decisions 2026-10-26); the fence accepts no other trust. A new line adds its own
+  trust lines. The build in RUNBOOK step 3 runs in local mode.
 - TPP's init script routes every repository through TAK's mirror first, which serves the Gradle Plugin Portal's
   copies: `also-trust` holds their exact sha256 where the bytes differ from Central's or Google's. After a Kotlin or
   AGP bump, build `:app:assembleCivRelease` from an empty Gradle home with an init script that puts
