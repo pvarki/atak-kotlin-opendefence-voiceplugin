@@ -138,12 +138,18 @@ internal class ServiceRig : AutoCloseable {
         check(within { foreground() }) { "the arm did not put the service in the foreground" }
     }
 
+    /** True while the platform holds the service in the foreground. */
+    fun foreground(): Boolean = services().any { it.foreground }
+
+    /** True while the platform holds any instance of the service: bound, started, or not yet destroyed. */
+    fun running(): Boolean = services().isNotEmpty()
+
     // The platform still lists an app's own services to it.
     @Suppress("DEPRECATION")
-    private fun foreground(): Boolean =
+    private fun services(): List<ActivityManager.RunningServiceInfo> =
         checkNotNull(context.getSystemService(ActivityManager::class.java))
             .getRunningServices(Int.MAX_VALUE)
-            .any { it.service.className == PLANT_SERVICE && it.foreground }
+            .filter { it.service.className == PLANT_SERVICE }
 
     /** True once [condition] holds, polling until [ms] passed. */
     fun within(
@@ -159,6 +165,12 @@ internal class ServiceRig : AutoCloseable {
     }
 
     override fun close() = connections.toList().forEach { it.unbind() }
+
+    /**
+     * Waits until the service instance this test used is destroyed, after [close]: the next test gets a new one, with
+     * none of this one's transmit state (a press's refractory, a press still held, a teardown still running).
+     */
+    fun awaitStopped() = check(within { !running() }) { "the service outlived the test's unbinds" }
 }
 
 /** The plugin's listener, recording what the service reports. */
