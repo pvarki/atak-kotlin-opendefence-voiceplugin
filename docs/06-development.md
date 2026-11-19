@@ -99,13 +99,13 @@ carries the shipped APK's `targetSdk`, so the platform applies the same rules to
 belong to another run, says which, and still reports success. So a pass takes runs 1 to 4, and run 5 as well before a
 release. The capture cases grant `RECORD_AUDIO` themselves.
 
-| Run | Command, in short                                                                                  | What it shows                                                                                                                                                |
-| --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`, with the four `takDebugKey*` settings | The test APK carries the debug pin, so the service cases attach as developer ATAK                                                                            |
-| 2   | The same with `-PforeignTestSigner=true`                                                           | The test APK keeps the platform debug key, and the service must refuse it on every call                                                                      |
-| 3   | The cases without `RECORD_AUDIO`, with `noMic=true`, on a fresh install                            | The fault is reported and nothing crashes. A revoke kills the test process, so it cannot share run 1                                                         |
-| 4   | N19 on its own, `ForeignForegroundStartTest` with `n19=true`                                       | A foreign foreground start. It is expected to crash the test process: about 10 s after the start on Android 12 and 12L, and about 40 s after on 13 and later |
-| 5   | `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`          | The release build type refuses the SDK-signed test APK on every call, and `TlsOnDeviceTest` passes                                                           |
+| Run | Command, in short                                                                                  | What it shows                                                                                                                        |
+| --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`, with the four `takDebugKey*` settings | The test APK carries the debug pin, so the service cases attach as developer ATAK                                                    |
+| 2   | The same with `-PforeignTestSigner=true`                                                           | The test APK keeps the platform debug key, and the service must refuse it on every call                                              |
+| 3   | The cases without `RECORD_AUDIO`, with `noMic=true`, on a fresh install                            | The fault is reported and nothing crashes. A revoke kills the test process, so it cannot share run 1                                 |
+| 4   | N19 on its own, `ForeignForegroundStartTest` with `n19=true`                                       | A foreign foreground start. It is expected to crash the test process at the timeout, or on some handsets only at the unbind (README) |
+| 5   | `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`          | The release build type refuses the SDK-signed test APK on every call, and `TlsOnDeviceTest` passes                                   |
 
 Runs 3 and 4 have long commands: the README's Device tests section holds all five exactly.
 

@@ -82,6 +82,9 @@ and still reports success, so it takes runs 1 to 4, and before every release run
    `service_start_foreground_anr_delay_ms`, pass their sum plus a margin as
    `-Pandroid.testInstrumentationRunnerArguments.n19WaitMs=<ms>`:
    `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.service.ForeignForegroundStartTest -Pandroid.testInstrumentationRunnerArguments.n19=true`.
+   On a Samsung S21 (Android 15) and S23 (Android 17) with the default timeouts (read 2026-11-19), the bound process
+   outlived the timeout: the test fails at 60 s with "N19 did not reproduce", and the process crashes at the unbind
+   that follows, with `ForegroundServiceDidNotStartInTimeException`. Record which of the two a handset shows.
 5. Before every release, against the release build type, whose `ATAK_SIGNERS` and `ATAK_PACKAGES` admit only Play
    ATAK, with the `takDebugKey*` settings:
    `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. The switch
