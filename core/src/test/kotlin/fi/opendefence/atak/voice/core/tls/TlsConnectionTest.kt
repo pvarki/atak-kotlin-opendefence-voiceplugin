@@ -4,7 +4,6 @@ import fi.opendefence.atak.voice.core.audits
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
 import fi.opendefence.atak.voice.core.fixtures.TestCa
 import fi.opendefence.atak.voice.core.logging
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -112,7 +111,7 @@ class TlsConnectionTest {
     @Test
     fun `requireTls13 refuses a completed TLS 1_2 session`() {
         val server = serve(ours.server(HOST), protocols = listOf("TLSv1.2"))
-        val raw = Socket().apply { connect(InetSocketAddress(InetAddress.getLoopbackAddress(), server.port), TIMEOUT_MS) }
+        val raw = Socket().apply { connect(InetSocketAddress(LoopbackServer.LOOPBACK, server.port), TIMEOUT_MS) }
         (factory.createSocket(raw, HOST, server.port, true) as SSLSocket).use { socket ->
             socket.enabledProtocols = arrayOf("TLSv1.2") // what a socket that skipped harden could negotiate
             socket.startHandshake()

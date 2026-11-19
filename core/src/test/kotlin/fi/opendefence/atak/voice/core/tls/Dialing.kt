@@ -1,7 +1,6 @@
 package fi.opendefence.atak.voice.core.tls
 
 import fi.opendefence.atak.voice.core.fixtures.LoopbackServer
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.cert.CertPathBuilderException
@@ -30,7 +29,7 @@ internal fun dial(
 ): SSLSocket {
     val raw = Socket()
     try {
-        raw.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), timeoutMs)
+        raw.connect(InetSocketAddress(LoopbackServer.LOOPBACK, port), timeoutMs)
         raw.soTimeout = timeoutMs
         val socket = Tls.secure(factory, raw, host, port)
         check(socket.inputStream.read() == LoopbackServer.GREETING) { "no greeting" }
