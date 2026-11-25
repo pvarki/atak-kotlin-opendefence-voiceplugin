@@ -129,7 +129,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 ## Gotchas
 
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
-- One build per ATAK line (major.minor), from one source tree. `main` names 5.6, the line Google Play ships, and CI
+- One build per ATAK line (major.minor), from one source tree. `main` names 5.8, the default for a checkout, and CI
   bakes each line's TPP zip from the same tag (MAINTAINING.md). Code compiles and behaves on every line through the
   API their main.jars share: no reflection, no version checks. Code that only one line needs goes in
   `app/src/atak<major.minor>/kotlin`, which only that line compiles; the deny scan reads it, and the full gate runs
