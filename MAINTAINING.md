@@ -10,8 +10,8 @@ them, oldest first, with each line's SDK release and the sha256 of its `main.jar
 pins from there, CI bakes one TPP zip per line in the tag's list (`push_to_main.yml`): `git archive` of the release
 tag with only `atakVersion` set to the line, without the deny scanner's probes (`.gitattributes`). `checkAtakLines`,
 part of `check` and the SDK-free job, fails while a line lacks its trust lines or its sweep record, or a retired line
-leaves either behind. TPP builds the line that `atakVersion` in `gradle.properties` names; `main` names the oldest
-line, which Google Play ships. The release stays a pre-release until `signed_build.yml` has checked each line's
+leaves either behind. TPP builds the line that `atakVersion` in `gradle.properties` names; `main` names 5.8,
+the line a checkout builds by default. The release stays a pre-release until `signed_build.yml` has checked each line's
 TPP-signed APK ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip)).
 
 | Line | `atakVersion` | TPP zip                                  |

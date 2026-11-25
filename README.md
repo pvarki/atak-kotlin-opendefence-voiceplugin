@@ -23,7 +23,7 @@ nothing visible changes.
 - The Android SDK with `platforms;android-36` and `build-tools;35.0.0` (AGP 8.13's default). AGP installs a missing
   one from Google, as on TPP's build hosts; only Maven dependencies are hash-verified.
 - The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7 and
-  5.8.0.10 for 5.8 ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this
+  5.8.0.10 for 5.8 are the reviewed releases ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this
   repo.
 - prek and bump-my-version, per user (`uv tool install prek`, `uv tool install bump-my-version`), and for the
   release checks the SDK's `cmdline-tools;latest` (apkanalyzer).
@@ -42,9 +42,11 @@ nothing visible changes.
   line (`sdk.path.5.7=…`): takdev reads a plain `sdk.path` before anything else, so it would build every line against
   that SDK, and the build refuses that. Every line's SDK ships the same development key.
 
-  A build uses one SDK folder for takdev and `main.jar`, and fails unless that folder holds the line's SDK release
-  (`gradle/atak-lines.txt`). With no `sdk.path` set, a checkout in an SDK's `samples/` folder uses
-  that SDK. A checkout inside another SDK or an ATAK source tree fails, because takdev would take that `main.jar`.
+  A build uses one SDK folder for takdev and `main.jar`, and fails unless that folder holds an SDK of the line.
+  `gradle/atak-lines.txt` names the reviewed release: another patch release of the line builds with a warning that
+  names its hashes, so check that such an SDK is TAK.gov's. With no `sdk.path` set, a checkout in an SDK's `samples/`
+  folder uses that SDK. A checkout inside another SDK or an ATAK source tree fails, because takdev would take that
+  `main.jar`.
 
   Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch takdev to devkit mode, which
   fails dependency verification until its hashes are recorded (template plan, D7), and the build refuses its

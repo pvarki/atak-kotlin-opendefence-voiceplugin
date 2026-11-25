@@ -123,13 +123,13 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   cannot move; a release stays a pre-release until `signed_build.yml` has checked every line's APK against TPP's
   pinned certificate, the package, the version and the line.
 - J6, the build supply chain: wrapper sha256, strict dependency verification, the sha256 pins of each ATAK line's
-  takdev and main.jar, osv-scanner by sha256, the APK's dependency lock, exact versions, the fences, actions pinned
-  by SHA.
+  takdev and main.jar (another patch release of the line builds locally with a warning), osv-scanner by sha256, the
+  APK's dependency lock, exact versions, the fences, actions pinned by SHA.
 
 ## Gotchas
 
 - The ATAK SDK may not be redistributed: never in git, CI caches, artifacts or zips.
-- One build per ATAK line (major.minor), from one source tree. `main` names 5.6, the line Google Play ships, and CI
+- One build per ATAK line (major.minor), from one source tree. `main` names 5.8, the default for a checkout, and CI
   bakes each line's TPP zip from the same tag (MAINTAINING.md). Code compiles and behaves on every line through the
   API their main.jars share: no reflection, no version checks. Code that only one line needs goes in
   `app/src/atak<major.minor>/kotlin`, which only that line compiles; the deny scan reads it, and the full gate runs
