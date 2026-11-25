@@ -84,11 +84,40 @@ buildscript {
                 "takdev would compile against $samples/main.jar, not $sdk's: build ATAK $line from a checkout outside that SDK"
             }
             check(prop("takdev.plugin") == null) { "takdev.plugin is not read: the build takes takdev from the line's SDK" }
-            check(sha256(sdk.resolve("main.jar")) == mainJarSha256) { "$sdk is not the ATAK $sdkVersion SDK: its main.jar differs" }
-            project.extensions.extraProperties["sdk.path"] = sdk.path
+            // The line table names the SDK release whose main.jar and takdev were reviewed. Another patch release of the
+            // same line builds too, with a warning that names its hashes. An SDK of another line still fails, and so
+            // does a takdev of another version.
+            val mainJar = sha256(sdk.resolve("main.jar")) ?: error("$sdk has no main.jar")
+            val found =
+                if (mainJar == mainJarSha256) {
+                    sdkVersion
+                } else {
+                    val release = Regex("""^\+ ATAK CIV (\d+(\.\d+){3}) SDK\b""")
+                    sdk
+                        .resolve("CHANGELOG.txt")
+                        .takeIf { it.isFile }
+                        ?.useLines { lines -> lines.firstNotNullOfOrNull { release.find(it)?.groupValues?.get(1) } }
+                        ?: error("$sdk is not the ATAK $sdkVersion SDK, and its CHANGELOG.txt names no SDK release")
+                }
+            check(found.startsWith("$atakVersion.")) { "$sdk is the ATAK $found SDK, not an ATAK $atakVersion one" }
             val jar = sdk.resolve("atak-gradle-takdev.jar")
-            check(sha256(jar) == takdevSha256) { "$jar is not takdev $takdevVersion, which the ATAK $sdkVersion SDK ships" }
-            project.logger.lifecycle("ATAK SDK $sdkVersion: local, $sdk")
+            val takdev = sha256(jar) ?: error("$sdk has no atak-gradle-takdev.jar")
+            if (takdev != takdevSha256) {
+                val shipped =
+                    java.util.jar
+                        .JarFile(jar)
+                        .use { it.manifest?.mainAttributes?.getValue("takdevVersion") }
+                check(shipped == takdevVersion) { "$jar is takdev $shipped, not takdev $takdevVersion, which ATAK $line builds with" }
+            }
+            if (mainJar != mainJarSha256 || takdev != takdevSha256) {
+                project.logger.warn(
+                    "ATAK SDK $found in $sdk is not the reviewed release, $sdkVersion: main.jar sha256 $mainJar, " +
+                        "atak-gradle-takdev.jar sha256 $takdev. Check that this SDK is TAK.gov's; the deny rules and the " +
+                        "surface locks were reviewed against $sdkVersion.",
+                )
+            }
+            project.extensions.extraProperties["sdk.path"] = sdk.path
+            project.logger.lifecycle("ATAK SDK $found: local, $sdk")
             classpath(files(jar))
         }
     }
