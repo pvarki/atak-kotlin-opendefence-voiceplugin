@@ -101,11 +101,11 @@
 
       == Listen to a Net
 
-      Tick *Listen* on a net to hear it without joining. Nets you may not listen to have no *Listen*. The main page
+      Tap *Listen* on a net to hear it without joining; it lights up while you listen. Nets you may not listen to have no *Listen*. The main page
       shows the nets you listen to, and who is talking in each.
 
       OD Voice also listens by itself to `Missions/Guard`, to every mission net open to you, and to your ATAK team and
-      role nets. When you change *My Team* or *My Role* in ATAK, these change at once. Tick or untick *Listen* to
+      role nets. When you change *My Team* or *My Role* in ATAK, these change at once. Tap *Listen* to
       change this; the choice lasts until ATAK restarts.
     ],
     "images/v3c-nets-teams.png",
@@ -237,7 +237,8 @@
 
   #with-shots(
     [
-      Open *Settings* on the main page.
+      Tap the gear at the top right of the main page to open *Settings*. The arrow at the top left of a page goes
+      back to the main page. Each setting has a switch at its right.
 
       == Devices
 

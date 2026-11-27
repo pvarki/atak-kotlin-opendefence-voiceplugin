@@ -628,10 +628,11 @@ internal class VoicePane(
             val row = PluginLayoutInflater.inflate(context, R.layout.member_row, null)
             val avatar = row.findViewById<TextView>(R.id.member_avatar)
             avatar.setText(initials(callsign))
-            avatar.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(avatarFill(callsign).toInt())
-            }
+            avatar.background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(avatarFill(callsign).toInt())
+                }
             val line = row.findViewById<TextView>(R.id.member_name)
             line.setText(if (talking) context.getString(R.string.talking, callsign) else callsign)
             if (talking) {
