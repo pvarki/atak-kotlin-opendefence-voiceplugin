@@ -28,6 +28,14 @@ import kotlin.test.assertTrue
 
 /** What the pane shows for a state. */
 class PaneStateTest {
+    @Test
+    fun `dot colours come from the Matrix palette`() {
+        assertEquals(R.color.ok, colorOf(Dot.OK))
+        assertEquals(R.color.warn_button, colorOf(Dot.BUSY))
+        assertEquals(R.color.danger, colorOf(Dot.BAD))
+        assertEquals(R.color.muted, colorOf(Dot.OFF))
+    }
+
     private val synced = VoiceState(link = Link.SYNCED, currentPath = "Missions/Guard", inWantedNet = true, canSpeak = true)
 
     @Test

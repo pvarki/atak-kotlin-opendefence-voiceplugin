@@ -286,7 +286,7 @@ internal class VoicePane(
         face = next
         pttButton.setText(context.getString(next.label))
         pttButton.setBackgroundResource(next.background)
-        pttButton.setTextColor(context.getColorStateList(if (next.darkText) R.color.od_bg else R.color.od_text_states))
+        pttButton.setTextColor(context.getColorStateList(if (next.darkText) R.color.on_accent else R.color.text_states))
         val denial = setOf(PttFace.DENIED, PttFace.RELEASE)
         val tick =
             when {
@@ -404,10 +404,10 @@ internal class VoicePane(
         scanStatus.isVisible = status != null
         val (text, color) =
             when (status) {
-                ScanStatus.VOICE_OFF -> R.string.status_voice_off to R.color.od_text_dim
-                ScanStatus.BLUETOOTH_OFF -> R.string.fault_bluetooth_off to R.color.od_err
-                ScanStatus.SCANNING -> R.string.scan_running to R.color.od_text_dim
-                ScanStatus.NONE_FOUND -> R.string.scan_none to R.color.od_text_dim
+                ScanStatus.VOICE_OFF -> R.string.status_voice_off to R.color.muted
+                ScanStatus.BLUETOOTH_OFF -> R.string.fault_bluetooth_off to R.color.danger
+                ScanStatus.SCANNING -> R.string.scan_running to R.color.muted
+                ScanStatus.NONE_FOUND -> R.string.scan_none to R.color.muted
                 null -> return
             }
         scanStatus.setText(context.getString(text))
@@ -426,12 +426,12 @@ internal class VoicePane(
     ) {
         val (text, color) =
             when {
-                join == Join.LOST -> context.getString(R.string.net_lost, net) to R.color.od_err
-                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, net) to R.color.od_err
-                join == Join.JOINING -> context.getString(R.string.net_joining, net) to R.color.od_text_dim
-                here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.od_accent
-                join == Join.NOT_JOINED -> context.getString(R.string.net_not_joined, net) to R.color.od_warn
-                else -> "" to R.color.od_text_dim
+                join == Join.LOST -> context.getString(R.string.net_lost, net) to R.color.danger
+                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, net) to R.color.danger
+                join == Join.JOINING -> context.getString(R.string.net_joining, net) to R.color.muted
+                here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.accent
+                join == Join.NOT_JOINED -> context.getString(R.string.net_not_joined, net) to R.color.warn_button
+                else -> "" to R.color.muted
             }
         cardLine.setText(text)
         cardLine.setTextColor(context.getColor(color))
@@ -484,7 +484,7 @@ internal class VoicePane(
             section.isVisible = on
             button.isSelected = on
             button.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
-            button.setTextColor(context.getColor(if (on) R.color.od_bg else R.color.od_text))
+            button.setTextColor(context.getColor(if (on) R.color.on_accent else R.color.text))
         }
     }
 
@@ -588,7 +588,7 @@ internal class VoicePane(
 
     private fun listenToggle(row: NetRow): CheckBox {
         val toggle = CheckBox(context) // the platform's style draws the box; OdText would replace it
-        toggle.setTextColor(context.getColor(R.color.od_text))
+        toggle.setTextColor(context.getColor(R.color.text))
         toggle.setText(context.getString(R.string.net_listen))
         toggle.contentDescription = context.getString(R.string.net_listen_desc, row.path)
         toggle.isChecked = row.listened
@@ -617,7 +617,7 @@ internal class VoicePane(
             val line = text(R.style.OdText, if (talking) context.getString(R.string.talking, callsign) else callsign)
             line.typeface = Typeface.MONOSPACE
             if (talking) {
-                line.setTextColor(context.getColor(R.color.od_accent))
+                line.setTextColor(context.getColor(R.color.accent))
                 line.contentDescription = context.getString(R.string.talking_desc, callsign)
             }
             val pad = (ROW_PAD_DP * context.resources.displayMetrics.density).toInt()

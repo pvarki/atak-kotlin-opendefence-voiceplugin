@@ -3,7 +3,7 @@
      contributors; modified by OpenDefence. The status dot; VoicePane tints it. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
-    <solid android:color="@color/od_text_dim" />
+    <solid android:color="@color/muted" />
     <size
         android:width="12dp"
         android:height="12dp" />

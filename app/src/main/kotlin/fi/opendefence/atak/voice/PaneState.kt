@@ -13,10 +13,10 @@ internal enum class Dot { OK, BUSY, BAD, OFF }
 /** The colour of [dot]. */
 internal fun colorOf(dot: Dot): Int =
     when (dot) {
-        Dot.OK -> R.color.od_ok
-        Dot.BUSY -> R.color.od_warn
-        Dot.BAD -> R.color.od_err
-        Dot.OFF -> R.color.od_text_dim
+        Dot.OK -> R.color.ok
+        Dot.BUSY -> R.color.warn_button
+        Dot.BAD -> R.color.danger
+        Dot.OFF -> R.color.muted
     }
 
 internal fun dotOf(
