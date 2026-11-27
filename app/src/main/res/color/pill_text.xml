@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pill's text: dark on the accent, light on the dimmed accent once disabled (6.45:1, where muted would fail). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/text" android:state_enabled="false" />
+    <item android:color="@color/on_accent" />
+</selector>

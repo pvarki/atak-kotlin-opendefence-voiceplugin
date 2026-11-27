@@ -17,32 +17,6 @@
         <item name="android:paddingEnd">16dp</item>
     </style>
 
-    <!-- A net's Join, and Leave or Undo above the nets: one width, so they line up whatever their label. -->
-    <style name="OdAction" parent="OdButton">
-        <item name="android:minWidth">80dp</item>
-        <item name="android:paddingStart">12dp</item>
-        <item name="android:paddingEnd">12dp</item>
-    </style>
-
-    <style name="OdBack">
-        <item name="android:background">@android:color/transparent</item>
-        <item name="android:textColor">@color/text</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:minWidth">48dp</item>
-        <item name="android:minHeight">44dp</item>
-        <item name="android:text">@string/back</item>
-        <item name="android:contentDescription">@string/back_desc</item>
-    </style>
-
-    <style name="OdTitle">
-        <item name="android:textColor">@color/text</item>
-        <item name="android:textSize">20sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:singleLine">true</item>
-        <item name="android:ellipsize">end</item>
-        <item name="android:accessibilityHeading">true</item>
-    </style>
-
     <!-- OD Matrix's header: a 48 dp icon button, and the title beside it. -->
     <style name="OdIconButton">
         <item name="android:layout_width">48dp</item>
@@ -62,13 +36,44 @@
     <!-- OD Matrix's text button: an action in the accent, without a box. -->
     <style name="OdTextButton">
         <item name="android:background">?android:attr/selectableItemBackground</item>
-        <item name="android:textColor">@color/accent</item>
+        <item name="android:textColor">@color/text_states_accent</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:minWidth">48dp</item>
         <item name="android:paddingStart">12dp</item>
         <item name="android:paddingEnd">12dp</item>
+    </style>
+
+    <!-- Leave: an action in the danger colour, muted while there is no net to leave. -->
+    <style name="OdDangerButton" parent="OdTextButton">
+        <item name="android:textColor">@color/leave_text</item>
+    </style>
+
+    <!-- OD Matrix's pill: the one main action of a row, as a net's Join. -->
+    <style name="OdPill">
+        <item name="android:background">@drawable/od_pill_bg</item>
+        <item name="android:textColor">@color/pill_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">80dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+    </style>
+
+    <!-- OD Matrix's scope chip: a choice, the accent once chosen (a checked Listen, the shown settings tab). -->
+    <style name="OdChip">
+        <item name="android:background">@drawable/od_chip_bg</item>
+        <item name="android:button">@null</item>
+        <item name="android:textColor">@color/chip_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
     </style>
 
     <!-- OD Matrix's section heading: small muted capitals. -->

@@ -5,6 +5,7 @@ package fi.opendefence.atak.voice
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -13,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -468,7 +470,7 @@ internal class VoicePane(
         leaveButton.setText(context.getString(if (left != null) R.string.net_undo else R.string.net_leave))
         leaveButton.contentDescription =
             net?.let { context.getString(if (left != null) R.string.net_undo_desc else R.string.net_leave_desc, it) }
-        leaveButton.setBackgroundResource(if (left != null) R.drawable.od_button_bg else R.drawable.od_button_leave_bg)
+        leaveButton.setTextColor(context.getColorStateList(if (left != null) R.color.text_states_accent else R.color.leave_text))
     }
 
     // Ends any press first: off Main none can be held, so only leaving Main and [home] end one.
@@ -517,6 +519,7 @@ internal class VoicePane(
             line.orientation = LinearLayout.HORIZONTAL
             line.gravity = Gravity.CENTER_VERTICAL
             line.minimumHeight = (ROW_MIN_DP * context.resources.displayMetrics.density).toInt()
+            line.background = context.getDrawable(R.drawable.od_row_bg)
             val name =
                 text(
                     R.style.OdText,
@@ -527,6 +530,9 @@ internal class VoicePane(
                     },
                 )
             name.typeface = Typeface.MONOSPACE
+            name.isSingleLine = true
+            name.ellipsize = TextUtils.TruncateAt.END
+            if (row.blocked) name.setTextColor(context.getColor(R.color.muted))
             name.setPaddingRelative(((row.depth - 1) * indent).toInt(), 0, 0, 0)
             line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (row.enter) line.addView(joinButton(row), spaced())
@@ -547,7 +553,7 @@ internal class VoicePane(
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.minimumHeight = (ROW_MIN_DP * density).toInt()
-        bar.setBackgroundResource(R.drawable.od_button_bg)
+        bar.setBackgroundResource(R.drawable.od_row_bg)
         val pad = (ROW_PAD_DP * 1.5f * density).toInt()
         bar.setPadding(pad, 0, pad, 0)
         val name = text(R.style.OdText, container)
@@ -557,7 +563,7 @@ internal class VoicePane(
         val active = text(R.style.OdDim, summary)
         active.setPaddingRelative(pad, 0, pad, 0)
         bar.addView(active, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(text(R.style.OdText, context.getString(if (open) R.string.group_open else R.string.group_folded)))
+        bar.addView(ImageView(context).apply { setImageResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down) })
         val label = if (summary.isEmpty()) container else "$container, $summary"
         bar.contentDescription = context.getString(if (open) R.string.group_open_desc else R.string.group_folded_desc, label)
         bar.onClick("fold") {
@@ -572,7 +578,7 @@ internal class VoicePane(
     }
 
     private fun joinButton(row: NetRow): Button {
-        val button = Button(context, null, 0, R.style.OdAction)
+        val button = Button(context, null, 0, R.style.OdPill)
         button.setText(context.getString(if (row.joined) R.string.net_joined else R.string.net_join))
         // Names the net for TalkBack, and whether the user is in it.
         button.contentDescription = context.getString(if (row.joined) R.string.net_joined_desc else R.string.net_join_desc, row.path)
@@ -587,8 +593,7 @@ internal class VoicePane(
     }
 
     private fun listenToggle(row: NetRow): CheckBox {
-        val toggle = CheckBox(context) // the platform's style draws the box; OdText would replace it
-        toggle.setTextColor(context.getColor(R.color.text))
+        val toggle = CheckBox(context, null, 0, R.style.OdChip) // a chip, still announced as a checkbox
         toggle.setText(context.getString(R.string.net_listen))
         toggle.contentDescription = context.getString(R.string.net_listen_desc, row.path)
         toggle.isChecked = row.listened
@@ -716,7 +721,7 @@ internal class VoicePane(
     private companion object {
         const val PTT_TEXT_SP = 18f
         const val INDENT_DP = 16
-        const val ROW_MIN_DP = 48
+        const val ROW_MIN_DP = 56
         const val ROW_PAD_DP = 8
         const val ROW_GAP_DP = 8
         const val UNDO_MS = 5_000L

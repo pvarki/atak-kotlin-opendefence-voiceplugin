@@ -31,7 +31,6 @@
     <string name="brand" translatable="false">OD Voice</string>
     <string name="settings_desc">Settings</string>
     <string name="settings_title">Settings</string>
-    <string name="back" translatable="false">◀</string>
     <string name="back_desc">Back</string>
     <string name="tab_devices">Devices</string>
     <string name="tab_txrx">TX/RX</string>
@@ -62,8 +61,6 @@
     <!-- Nets. -->
     <string name="nets_title">Select net</string>
     <string name="nets_none">No nets</string>
-    <string name="group_open" translatable="false">▲</string>
-    <string name="group_folded" translatable="false">▼</string>
     <string name="group_open_desc">%1$s, shown. Tap to hide its nets</string>
     <string name="group_folded_desc">%1$s, hidden. Tap to show its nets</string>
     <string name="net_join">Join</string>

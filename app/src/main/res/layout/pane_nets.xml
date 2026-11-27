@@ -6,36 +6,42 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- OD Matrix's header: back, the title, and a line under them. -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:paddingStart="4dp"
+        android:paddingEnd="18dp">
 
-        <Button
+        <ImageButton
             android:id="@+id/nets_back"
-            style="@style/OdBack"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp" />
+            style="@style/OdIconButton"
+            android:contentDescription="@string/back_desc"
+            android:src="@drawable/ic_back" />
 
         <TextView
-            style="@style/OdTitle"
+            style="@style/OdHeaderTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:text="@string/nets_title" />
     </LinearLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/line" />
+
     <!-- The joined net and its Leave, outside the scroll, so leaving needs no search; for a while after a Leave,
-         the net left and its Undo; else "No net". It never hides, so the list below never moves. The pane adds the names before the button: this layout is at lint's view
-         limit. -->
+         the net left and its Undo; else "No net". It never hides, so the list below never moves. The pane adds the names before the button. -->
     <LinearLayout
         android:id="@+id/net_current_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
+        android:layout_marginTop="12dp"
         android:layout_marginEnd="12dp"
         android:layout_marginBottom="4dp"
         android:background="@drawable/od_card_bg"
@@ -45,10 +51,9 @@
 
         <Button
             android:id="@+id/net_leave"
-            style="@style/OdAction"
+            style="@style/OdDangerButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/od_button_leave_bg"
             android:text="@string/net_leave" />
     </LinearLayout>
 

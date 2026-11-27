@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Leave's text: the danger colour, muted while there is no net to leave. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/muted" android:state_enabled="false" />
+    <item android:color="@color/danger" />
+</selector>
