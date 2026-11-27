@@ -39,36 +39,34 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingStart="12dp"
+        android:paddingTop="8dp"
         android:paddingEnd="12dp">
 
         <Button
             android:id="@+id/tab_devices"
-            style="@style/OdButton"
+            style="@style/OdChip"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="@string/tab_devices"
-            android:textSize="13sp" />
+            android:text="@string/tab_devices" />
 
         <Button
             android:id="@+id/tab_txrx"
-            style="@style/OdButton"
+            style="@style/OdChip"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:text="@string/tab_txrx"
-            android:textSize="13sp" />
+            android:text="@string/tab_txrx" />
 
         <Button
             android:id="@+id/tab_server"
-            style="@style/OdButton"
+            style="@style/OdChip"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:text="@string/tab_server"
-            android:textSize="13sp" />
+            android:text="@string/tab_server" />
     </LinearLayout>
 
     <ScrollView
@@ -97,7 +95,10 @@
                     android:id="@+id/ptt_device"
                     style="@style/OdText"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -107,17 +108,21 @@
 
                     <Button
                         android:id="@+id/ptt_scan"
-                        style="@style/OdButton"
-                        android:layout_width="wrap_content"
+                        style="@style/OdPill"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:maxLines="2"
                         android:text="@string/ptt_scan" />
 
                     <Button
                         android:id="@+id/ptt_forget"
-                        style="@style/OdButton"
-                        android:layout_width="wrap_content"
+                        style="@style/OdDangerButton"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:maxLines="2"
                         android:text="@string/ptt_forget" />
                 </LinearLayout>
 
@@ -151,31 +156,83 @@
                     android:layout_height="wrap_content"
                     android:text="@string/voice_section" />
 
-                <CheckBox
-                    android:id="@+id/voice_on"
-                    style="@style/OdText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/voice_on" />
-
-                <TextView
-                    style="@style/OdDim"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/voice_hint" />
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
 
-                <CheckBox
-                    android:id="@+id/power_saving"
-                    style="@style/OdText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/power_saving" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                <TextView
-                    style="@style/OdDim"
+                        <TextView
+                            style="@style/OdText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@+id/voice_on"
+                            android:text="@string/voice_on" />
+
+                        <TextView
+                            style="@style/OdDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/voice_hint" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/voice_on"
+                        style="@style/OdSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/voice_on" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/power_saving_hint" />
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/OdText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@+id/power_saving"
+                            android:text="@string/power_saving" />
+
+                        <TextView
+                            style="@style/OdDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/power_saving_hint" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/power_saving"
+                        style="@style/OdSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/power_saving" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout
@@ -191,57 +248,161 @@
                     android:layout_height="wrap_content"
                     android:text="@string/transmit_section" />
 
-                <CheckBox
-                    android:id="@+id/ptt_tones"
-                    style="@style/OdText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/ptt_tones" />
-
-                <TextView
-                    style="@style/OdDim"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/ptt_tones_hint" />
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
 
-                <CheckBox
-                    android:id="@+id/volume_key_ptt"
-                    style="@style/OdText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/volume_key_ptt" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                <TextView
-                    style="@style/OdDim"
+                        <TextView
+                            style="@style/OdText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@+id/ptt_tones"
+                            android:text="@string/ptt_tones" />
+
+                        <TextView
+                            style="@style/OdDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/ptt_tones_hint" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/ptt_tones"
+                        style="@style/OdSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/ptt_tones" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/volume_key_ptt_hint" />
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
 
-                <CheckBox
-                    android:id="@+id/headset_ptt"
-                    style="@style/OdText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/headset_ptt" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                <TextView
-                    style="@style/OdDim"
+                        <TextView
+                            style="@style/OdText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@+id/volume_key_ptt"
+                            android:text="@string/volume_key_ptt" />
+
+                        <TextView
+                            style="@style/OdDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/volume_key_ptt_hint" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/volume_key_ptt"
+                        style="@style/OdSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/volume_key_ptt" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/headset_ptt_hint" />
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
 
-                <CheckBox
-                    android:id="@+id/vox"
-                    style="@style/OdText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/vox" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                <TextView
-                    style="@style/OdDim"
+                        <TextView
+                            style="@style/OdText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@+id/headset_ptt"
+                            android:text="@string/headset_ptt" />
+
+                        <TextView
+                            style="@style/OdDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/headset_ptt_hint" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/headset_ptt"
+                        style="@style/OdSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/headset_ptt" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/vox_hint" />
+                    android:background="@drawable/od_row_bg"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/OdText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:labelFor="@+id/vox"
+                            android:text="@string/vox" />
+
+                        <TextView
+                            style="@style/OdDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/vox_hint" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/vox"
+                        style="@style/OdSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/vox" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -260,7 +421,7 @@
 
                     <Button
                         android:id="@+id/vox_default"
-                        style="@style/OdButton"
+                        style="@style/OdTextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/vox_default" />
@@ -280,6 +441,9 @@
 
                     <SeekBar
                         android:id="@+id/vox_sensitivity"
+                        android:progressBackgroundTint="@color/track"
+                        android:progressTint="@color/accent"
+                        android:thumbTint="@color/accent"
                         android:layout_width="0dp"
                         android:layout_height="48dp"
                         android:layout_weight="1" />

@@ -76,6 +76,15 @@
         <item name="android:paddingEnd">14dp</item>
     </style>
 
+    <!-- A setting's switch: a round thumb on a pill track, the accent when on; no Holo square, no ON/OFF text. -->
+    <style name="OdSwitch">
+        <item name="android:thumb">@drawable/od_switch_thumb</item>
+        <item name="android:track">@drawable/od_switch_track</item>
+        <item name="android:showText">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+    </style>
+
     <!-- OD Matrix's section heading: small muted capitals. -->
     <style name="OdSection">
         <item name="android:textColor">@color/muted</item>

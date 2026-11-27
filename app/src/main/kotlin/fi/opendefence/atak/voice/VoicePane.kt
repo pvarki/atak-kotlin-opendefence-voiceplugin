@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -115,17 +116,17 @@ internal class VoicePane(
             Tab.TXRX to (view.findViewById<Button>(R.id.tab_txrx) to view.findViewById(R.id.section_txrx)),
             Tab.SERVER to (view.findViewById<Button>(R.id.tab_server) to view.findViewById(R.id.section_server)),
         )
-    private val voiceOnBox: CheckBox = view.findViewById(R.id.voice_on)
-    private val powerSavingBox: CheckBox = view.findViewById(R.id.power_saving)
+    private val voiceOnBox: CompoundButton = view.findViewById(R.id.voice_on)
+    private val powerSavingBox: CompoundButton = view.findViewById(R.id.power_saving)
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
     private val scanStatus: TextView = view.findViewById(R.id.scan_status)
     private val pttScan: Button = view.findViewById(R.id.ptt_scan)
-    private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
-    private val volumeKeyBox: CheckBox = view.findViewById(R.id.volume_key_ptt)
-    private val headsetBox: CheckBox = view.findViewById(R.id.headset_ptt)
-    private val voxBox: CheckBox = view.findViewById(R.id.vox)
+    private val pttTones: CompoundButton = view.findViewById(R.id.ptt_tones)
+    private val volumeKeyBox: CompoundButton = view.findViewById(R.id.volume_key_ptt)
+    private val headsetBox: CompoundButton = view.findViewById(R.id.headset_ptt)
+    private val voxBox: CompoundButton = view.findViewById(R.id.vox)
     private val voxStatus: TextView = view.findViewById(R.id.vox_status)
     private val voxSensitivityBar: SeekBar = view.findViewById(R.id.vox_sensitivity)
     private val voxDefault: Button = view.findViewById(R.id.vox_default)
@@ -486,8 +487,6 @@ internal class VoicePane(
             val on = tab == shown
             section.isVisible = on
             button.isSelected = on
-            button.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
-            button.setTextColor(context.getColor(if (on) R.color.on_accent else R.color.text))
         }
     }
 
@@ -665,8 +664,10 @@ internal class VoicePane(
             val line = LinearLayout(context)
             line.orientation = LinearLayout.HORIZONTAL
             line.gravity = Gravity.CENTER_VERTICAL
+            line.minimumHeight = (ROW_MIN_DP * context.resources.displayMetrics.density).toInt()
+            line.setBackgroundResource(R.drawable.od_row_bg)
             line.addView(text(R.style.OdText, label(device)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val use = Button(context, null, 0, R.style.OdButton)
+            val use = Button(context, null, 0, R.style.OdTextButton)
             use.setText(context.getString(R.string.ptt_use))
             use.contentDescription = context.getString(R.string.ptt_use_desc, label(device))
             use.onClick("ptt use") { pickPtt(device.address) }

@@ -15,6 +15,7 @@
     <color name="warn_button">#FFE8B93F</color>
     <color name="field">#FF1F2529</color>
     <color name="chip">#FF2A3237</color>
+    <color name="track">#66A9B4BA</color>
     <!-- Voice's own: the status dot once synced, and the transmitting PTT, deep enough for light text at 4.99:1. -->
     <color name="ok">#FF3DDC84</color>
     <color name="tx">#FFC62828</color>
