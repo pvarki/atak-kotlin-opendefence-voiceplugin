@@ -47,7 +47,7 @@
 
       == The Status Line
 
-      The top line says how voice is connected: *Connected* and the server's name with a green dot; *Connecting*,
+      Beside the OD Voice title, the status says how voice is connected: *Connected* and the server's name with a green dot; *Connecting*,
       *Reconnecting* or a refusal that is retried in amber; a refusal that needs you in red; *Not connected* or *Voice
       off* in grey. *Connect ATAK to the TAK server first* means
       ATAK has no server connection yet.

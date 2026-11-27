@@ -7,22 +7,40 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- OD Matrix's header: the title, its icon actions, and a line under them. -->
+    <!-- OD Matrix's header: the title, then the status dot and the link's line beside it, so the status takes no row
+         of its own, then the settings icon, and a line under them. -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="48dp"
         android:orientation="horizontal"
         android:paddingStart="18dp"
         android:paddingEnd="4dp">
 
         <TextView
             style="@style/OdHeaderTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/brand"
+            android:textSize="18sp" />
+
+        <View
+            android:id="@+id/status_dot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/od_dot" />
+
+        <TextView
+            android:id="@+id/status_text"
+            style="@style/OdDim"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/brand"
-            android:textSize="18sp" />
+            android:ellipsize="end"
+            android:maxLines="2" />
 
         <ImageButton
             android:id="@+id/settings"
@@ -35,35 +53,6 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/line" />
-
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="12dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp">
-
-        <View
-            android:id="@+id/status_dot"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/od_dot" />
-
-        <TextView
-            android:id="@+id/status_text"
-            style="@style/OdDim"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:singleLine="true" />
-    </LinearLayout>
 
     <!-- The PTT card: the header picks the net, the body holds the members count and the PTT. -->
     <LinearLayout
