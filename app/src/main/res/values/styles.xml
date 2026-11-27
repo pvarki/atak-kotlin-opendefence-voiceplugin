@@ -76,13 +76,18 @@
         <item name="android:paddingEnd">14dp</item>
     </style>
 
-    <!-- A setting's switch: a round thumb on a pill track, the accent when on; no Holo square, no ON/OFF text. -->
-    <style name="OdSwitch">
-        <item name="android:thumb">@drawable/od_switch_thumb</item>
-        <item name="android:track">@drawable/od_switch_track</item>
-        <item name="android:showText">false</item>
+    <!-- A setting: its title, and at the end a switch drawn on a checkbox, so the whole title line toggles it and a
+         drag never changes the look without the setting (a platform Switch's drag skips the click). -->
+    <style name="OdSettingSwitch">
+        <item name="android:button">@null</item>
+        <item name="android:background">@null</item>
+        <item name="android:drawableEnd">@drawable/od_switch</item>
+        <item name="android:drawablePadding">12dp</item>
+        <item name="android:gravity">center_vertical</item>
         <item name="android:minHeight">48dp</item>
-        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
     </style>
 
     <!-- OD Matrix's section heading: small muted capitals. -->

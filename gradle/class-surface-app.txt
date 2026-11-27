@@ -235,9 +235,9 @@ android/widget/TextView.getContext
 android/widget/TextView.setBackground
 android/widget/TextView.setContentDescription
 android/widget/TextView.setEllipsize
+android/widget/TextView.setMaxLines
 android/widget/TextView.setPadding
 android/widget/TextView.setPaddingRelative
-android/widget/TextView.setSingleLine
 android/widget/TextView.setText
 android/widget/TextView.setTextColor
 android/widget/TextView.setTextSize

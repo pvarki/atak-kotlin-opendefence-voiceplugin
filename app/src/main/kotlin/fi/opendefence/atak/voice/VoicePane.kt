@@ -530,7 +530,7 @@ internal class VoicePane(
                     },
                 )
             name.typeface = Typeface.MONOSPACE
-            name.isSingleLine = true
+            name.maxLines = 2 // similar names stay told apart, and "listening" and blocked paths keep their end
             name.ellipsize = TextUtils.TruncateAt.END
             if (row.blocked) name.setTextColor(context.getColor(R.color.muted))
             name.setPaddingRelative(((row.depth - 1) * indent).toInt(), 0, 0, 0)
