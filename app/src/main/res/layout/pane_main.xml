@@ -54,6 +54,42 @@
         android:layout_height="1dp"
         android:background="@color/line" />
 
+    <!-- A fault, as OD Matrix's offline strip: pinned under the header, never in the scroll, so it always shows. A
+         fault that comes during a press may shift the card down, but the touch stays with the PTT until it lifts. -->
+    <LinearLayout
+        android:id="@+id/fault_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/od_strip_danger"
+        android:gravity="center_vertical"
+        android:minHeight="44dp"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/fault_text"
+            style="@style/OdDim"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:textColor="@color/danger_text" />
+
+        <Button
+            android:id="@+id/allow_microphone"
+            style="@style/OdTextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/allow_microphone"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <!-- The PTT card: the header picks the net, the body holds the members count and the PTT. -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -168,37 +204,6 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <LinearLayout
-                android:id="@+id/fault_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/od_strip_danger"
-                android:gravity="center_vertical"
-                android:minHeight="44dp"
-                android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="4dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/fault_text"
-                    style="@style/OdDim"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:paddingTop="8dp"
-                    android:paddingBottom="8dp"
-                    android:textColor="@color/danger_text" />
-
-                <Button
-                    android:id="@+id/allow_microphone"
-                    style="@style/OdTextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/allow_microphone"
-                    android:visibility="gone" />
-            </LinearLayout>
 
             <!-- VOX's line, plain text and never a control, as a low PTT press may land on it. -->
             <TextView
