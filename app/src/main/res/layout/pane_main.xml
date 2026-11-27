@@ -180,7 +180,6 @@
                     <Button
                         android:id="@+id/members"
                         style="@style/OdButton"
-                        android:background="@drawable/od_members_bg"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_marginEnd="4dp"
