@@ -5,36 +5,44 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:orientation="vertical">
 
+    <!-- OD Matrix's header: the title, its icon actions, and a line under them. -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingStart="18dp"
+        android:paddingEnd="4dp">
 
         <TextView
-            style="@style/OdTitle"
+            style="@style/OdHeaderTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:letterSpacing="0.05"
             android:text="@string/brand"
-            android:textSize="22sp" />
+            android:textSize="18sp" />
 
-        <Button
+        <ImageButton
             android:id="@+id/settings"
-            style="@style/OdButton"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:text="@string/settings" />
+            style="@style/OdIconButton"
+            android:contentDescription="@string/settings_desc"
+            android:src="@drawable/ic_settings" />
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/line" />
+
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
         android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
@@ -54,7 +62,6 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:fontFamily="monospace"
             android:singleLine="true" />
     </LinearLayout>
 
@@ -62,7 +69,9 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
         android:layout_marginTop="12dp"
+        android:layout_marginEnd="12dp"
         android:background="@drawable/od_card_bg"
         android:orientation="vertical"
         android:padding="8dp">
@@ -84,12 +93,12 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="10dp"
                 android:importantForAccessibility="no"
-                android:letterSpacing="0.1"
+                android:letterSpacing="0.08"
                 android:minWidth="34dp"
                 android:text="@string/net_label"
+                android:textAllCaps="true"
                 android:textColor="@color/accent"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/net_name"
@@ -100,17 +109,15 @@
                 android:fontFamily="monospace"
                 android:singleLine="true"
                 android:textColor="@color/text"
-                android:textSize="20sp"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <ImageView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:importantForAccessibility="no"
-                android:text="@string/pick_mark"
-                android:textColor="@color/muted"
-                android:textSize="18sp" />
+                android:src="@drawable/ic_chevron_end" />
         </LinearLayout>
 
         <!-- One line, always laid out, so the PTT below never moves: a join's state, or who talks here. -->
@@ -135,6 +142,7 @@
             <Button
                 android:id="@+id/members"
                 style="@style/OdButton"
+                android:background="@drawable/od_members_bg"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="4dp"
@@ -159,6 +167,9 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="8dp"
         android:layout_weight="1"
         android:fadingEdgeLength="24dp"
         android:requiresFadingEdge="vertical">
@@ -173,9 +184,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:background="@drawable/od_strip_danger"
                 android:gravity="center_vertical"
+                android:minHeight="44dp"
                 android:orientation="horizontal"
-                android:paddingStart="4dp"
+                android:paddingStart="12dp"
                 android:paddingEnd="4dp"
                 android:visibility="gone">
 
@@ -185,11 +198,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:textColor="@color/warn_button" />
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:textColor="@color/danger_text" />
 
                 <Button
                     android:id="@+id/allow_microphone"
-                    style="@style/OdButton"
+                    style="@style/OdTextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/allow_microphone"

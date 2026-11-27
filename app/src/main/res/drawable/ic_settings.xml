@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- A plain gear: eight teeth and a hub. -->
+    <path
+        android:pathData="M19.43,10.40L21.91,10.67L21.91,13.33L19.43,13.60L18.38,16.12L19.95,18.07L18.07,19.95L16.12,18.38L13.60,19.43L13.33,21.91L10.67,21.91L10.40,19.43L7.88,18.38L5.93,19.95L4.05,18.07L5.62,16.12L4.57,13.60L2.09,13.33L2.09,10.67L4.57,10.40L5.62,7.88L4.05,5.93L5.93,4.05L7.88,5.62L10.40,4.57L10.67,2.09L13.33,2.09L13.60,4.57L16.12,5.62L18.07,4.05L19.95,5.93L18.38,7.88ZM15,12a3,3 0,1 1,-6 0a3,3 0,1 1,6 0z"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:strokeColor="#FFC7D0D5" />
+</vector>

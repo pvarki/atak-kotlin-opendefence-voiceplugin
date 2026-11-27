@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OD Matrix's offline strip: a fault over the pane's lines. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/danger_fill" />
+    <corners android:radius="10dp" />
+</shape>

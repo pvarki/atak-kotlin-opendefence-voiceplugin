@@ -27,7 +27,7 @@
     <string name="fault_capture">Mikrofoni ei toimi</string>
     <string name="fault_bluetooth_off">Bluetooth on pois päältä</string>
     <!-- The pane's pages and title bar. -->
-    <string name="settings">⚙ Asetukset</string>
+    <string name="settings_desc">Asetukset</string>
     <string name="settings_title">Asetukset</string>
     <string name="back_desc">Takaisin</string>
     <string name="tab_devices">Laitteet</string>

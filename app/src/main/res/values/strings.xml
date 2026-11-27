@@ -29,7 +29,7 @@
     <string name="fault_bluetooth_off">Bluetooth is off</string>
     <!-- The pane's pages and title bar. -->
     <string name="brand" translatable="false">OD Voice</string>
-    <string name="settings">⚙ Settings</string>
+    <string name="settings_desc">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="back" translatable="false">◀</string>
     <string name="back_desc">Back</string>
@@ -38,7 +38,6 @@
     <string name="tab_server">Server</string>
     <!-- The PTT card. -->
     <string name="net_label">NET</string>
-    <string name="pick_mark" translatable="false">▾</string>
     <string name="net_pick_desc">Net: %1$s. Pick a net</string>
     <string name="net_none">No net</string>
     <string name="net_offline" translatable="false">—</string>
