@@ -35,8 +35,10 @@ plugins sees one product.
 - AGENTS.md applies in full: deny scan, surface lock (`writeClassSurface` after review), Android Lint and
   `allWarningsAsErrors` with no baselines, ktlint, `object :` callbacks, the code-line budget, the full gate on
   each ATAK line (5.6 and 5.8), the user manual in the same PR, one version bump last.
-- The main page's rule stays: only the lines below the PTT card scroll; the members button and PTT keep a fixed
-  96 dp row.
+- The members button and PTT keep a fixed 96 dp row. Changed by the owner after a device test (2026-11-27): the
+  PTT card now scrolls with the lines below it, the fault strip is pinned under the header, and the status sits
+  beside the title. A swipe that starts on the PTT presses it rather than scrolls (owner's choice); a held press
+  that drifts still never scrolls.
 - Code-line budget: the count is already 10,524 against "about 9,500". The owner accepts some growth for this
   change (2026-11-27): follow Matrix's Kotlin patterns (initials avatar, chips, fold headers) where they are the
   natural way, but put what XML can express in XML, and report the count before and after in the PR.

@@ -2,7 +2,7 @@
 <!-- Derived from TAK-XVoice app/src/main/res/layout/xv_main.xml, xv_channel_picker.xml, xv_channel_members.xml and
      xv_settings.xml at odvoice-port-base (f0209df), Copyright 2026 XV contributors; modified by OpenDefence.
      The voice pane: four pages, of which VoicePane shows one. VoicePane fills every text as plain text. On the main
-     page only the lines below the PTT card scroll, so a PTT hold that drifts never turns into a scroll. The pane
+     page the PTT card and the lines below it scroll; a PTT hold that drifts never turns into a scroll (VoicePane). The pane
      sits in ATAK's pane container, not in a window of this APK's theme, so no theme background lies under its own. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"

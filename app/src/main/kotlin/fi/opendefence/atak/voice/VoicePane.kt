@@ -31,13 +31,13 @@ import fi.opendefence.atak.voice.core.identity.Username
 /**
  * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
- * - Main: the connection line and its status dot ([dotOf]); the PTT card: the net the session is in (a tap opens
+ * - Main: beside the title, the connection line and its status dot ([dotOf]); under the header, the service's
+ *   faults, with "Allow microphone" on FAULT_MIC_PERMISSION, pinned so they always show; then the page's one
+ *   scroll, which holds the PTT card: the net the session is in (a tap opens
  *   Nets), one line for the user's net lost, or a join refused or on its way ([joinOf]), or else who talks in that
  *   net ([talkersOf]), the member count (a tap opens Members) and the PTT, whose face says whether a press can go
  *   out and what the burst is doing ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is
- *   denied); below the card, in the page's only scroll, the service's faults, with "Allow microphone" on
- *   FAULT_MIC_PERMISSION, VOX's line ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing
- *   above the PTT changes height, so the PTT never moves.
+ *   denied); below the card, VOX's line ([voxLineOf]) and the nets we listen to, each with who talks there.
  * - Nets: a heading per container, then each net with a join where Enter allows it, the net the server put the
  *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. Above the list,
  *   the joined net with its Leave ([leave]), which ends the join and stays on Nets, where the row then offers Undo for
@@ -63,8 +63,9 @@ import fi.opendefence.atak.voice.core.identity.Username
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
  * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: the PTT sits
- * outside Main's only scroll, and on the press it asks every ancestor, ATAK's pane container too, not to take the
- * gesture over.
+ * in Main's scroll (the owner's choice: a swipe that starts on the PTT presses it rather than scrolls), and on the
+ * press it asks every ancestor, the scroll and ATAK's pane container too, not to take the gesture over, so a hold
+ * that drifts never scrolls.
  * A pane that closes or hides during a press releases it ([release]), and so does leaving Main.
  */
 internal class VoicePane(
