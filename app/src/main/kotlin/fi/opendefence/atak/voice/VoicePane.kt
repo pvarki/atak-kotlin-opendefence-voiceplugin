@@ -5,6 +5,7 @@ package fi.opendefence.atak.voice
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -614,20 +615,32 @@ internal class VoicePane(
         membersTitle.setText(path ?: context.getString(R.string.net_none))
         membersList.removeAllViews()
         if (rows.isEmpty()) {
-            membersList.addView(text(R.style.OdDim, context.getString(R.string.members_none)))
+            membersList.addView(
+                text(R.style.OdDim, context.getString(R.string.members_none)).apply {
+                    textSize = EMPTY_TEXT_SP
+                    val pad = (EMPTY_PAD_DP * context.resources.displayMetrics.density).toInt()
+                    setPadding(0, pad, 0, pad)
+                },
+            )
             return
         }
         for ((name, talking) in rows) {
             val callsign = Username.callsign(name)
-            val line = text(R.style.OdText, if (talking) context.getString(R.string.talking, callsign) else callsign)
-            line.typeface = Typeface.MONOSPACE
+            val row = PluginLayoutInflater.inflate(context, R.layout.member_row, null)
+            val avatar = row.findViewById<TextView>(R.id.member_avatar)
+            avatar.setText(initials(callsign))
+            avatar.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(avatarFill(callsign).toInt())
+            }
+            val line = row.findViewById<TextView>(R.id.member_name)
+            line.setText(if (talking) context.getString(R.string.talking, callsign) else callsign)
             if (talking) {
                 line.setTextColor(context.getColor(R.color.accent))
-                line.contentDescription = context.getString(R.string.talking_desc, callsign)
+                row.contentDescription = context.getString(R.string.talking_desc, callsign)
             }
-            val pad = (ROW_PAD_DP * context.resources.displayMetrics.density).toInt()
-            line.setPadding(0, pad, 0, pad)
-            membersList.addView(line)
+            row.findViewById<View>(R.id.member_talking).isVisible = talking
+            membersList.addView(row)
         }
     }
 
@@ -722,6 +735,8 @@ internal class VoicePane(
         const val PTT_TEXT_SP = 18f
         const val INDENT_DP = 16
         const val ROW_MIN_DP = 56
+        const val EMPTY_TEXT_SP = 15f
+        const val EMPTY_PAD_DP = 18
         const val ROW_PAD_DP = 8
         const val ROW_GAP_DP = 8
         const val UNDO_MS = 5_000L
