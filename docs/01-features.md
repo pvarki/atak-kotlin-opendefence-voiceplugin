@@ -18,7 +18,7 @@ the README is the one list of supported baselines, handsets, PTT devices and the
   TCP port 64738 (Mumble's default). It carries the control messages and the voice, so there is no UDP. ODVoice
   announces Mumble 1.4.0, which gives it listeners while Murmur keeps the legacy voice framing.
 - **Which server:** the first TAK server that ATAK is connected to. With none, the pane says "Connect ATAK to the TAK
-  server first". A TAK server not named `tak.<domain>` has no voice server, and the pane says so. A new server or port
+  server first". A TAK server not named `tak.<domain>` gives "No service in connected TAK server". A new server or port
   gets a new client.
 - **The credential:** ATAK's client certificate, read from ATAK's own stores: the entry for that server first, then
   ATAK's default. It is read again before every connection, so a re-enrolled certificate applies at the next one. The
@@ -33,7 +33,11 @@ the README is the one list of supported baselines, handsets, PTT devices and the
   checked before any Mumble message goes out.
 - **The link:** Closed, Connecting, Synced, Backoff or Refused. The pane shows it as a status line with a dot: green
   once synced with the audio service attached, amber on the way and while a refusal is retried, red when the link is
-  refused with no retry timer or the audio service is untrusted or refused, grey when off.
+  refused with no retry timer or the audio service is untrusted or refused, grey when off. The line reads Connecting…
+  until the device has been synced with that voice server once, and Reconnecting… after. When nothing answers at
+  `mumble.<domain>` on a server never synced (the name does not resolve or the connect fails), it reads "No service in
+  connected TAK server", with "ODVoice requires Deploy App Voice service." below the PTT card. Offline it reads
+  Connecting….
 - **Staying connected:** a Ping every 8 s, or every 20 s in power-saving mode, which adds delay but costs less battery.
   A change of ATAK's network redials at once, apart from a long backoff, which keeps its timer. A partial wake lock in
   ATAK's process keeps the Ping and the timeouts on time on a locked phone, and lapses on its own.

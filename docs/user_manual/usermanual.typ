@@ -47,10 +47,11 @@
 
       == The Status Line
 
-      Beside the OD Voice title, the status says how voice is connected: *Connected* and the server's name with a green dot; *Connecting*,
-      *Reconnecting* or a refusal that is retried in amber; a refusal that needs you in red; *Not connected* or *Voice
-      off* in grey. *Connect ATAK to the TAK server first* means
-      ATAK has no server connection yet.
+      Beside the OD Voice title, the status says how voice is connected: *Connected* and the server's name with a
+      green dot; *Connecting…* (voice has not connected to this server before), *Reconnecting…* (it has) or a refusal
+      that is retried in amber; a refusal that needs you in red; *Not connected* or *Voice off* in grey. *Connect ATAK
+      to the TAK server first* means ATAK has no server connection yet. *No service in connected TAK server* means the
+      TAK server has no Deploy App Voice service, which OD Voice requires.
     ],
     "images/v1-main.png",
   )
@@ -291,8 +292,8 @@
 #tak-slide[
   = Privacy
 
-  - OD Voice stores the net you joined, the selected PTT device and the settings. *Leave* forgets the net. ATAK's
-    *Clear Content* removes the net and the device.
+  - OD Voice stores the net you joined, the selected PTT device, which voice servers it connected to, and the
+    settings. *Leave* forgets the net. ATAK's *Clear Content* removes the net, the device and the servers.
   - Audio, keys, passwords and positions are never stored.
   - Other apps cannot use Android's playback capture to record the voice you hear, but an app that uses the
     microphone can hear the speaker. Use a headset where others may be recording.
@@ -303,7 +304,8 @@
     columns: (auto, 1fr),
     stroke: none,
     [Connect ATAK to the TAK server first], [Connect ATAK to your TAK server. Voice follows.],
-    [This TAK server has no voice server], [The server you are connected to offers no voice.],
+    [No service in connected TAK server], [Your TAK server offers no Deploy App Voice service. OD Voice requires it. Ask your
+      administrator.],
     [Voice server not trusted], [The certificate does not match your unit's. Ask your administrator, then turn *Voice on* off and on.],
     [Voice setup error: certificate], [No valid certificate for voice. Check the server connection or enrol again, then turn *Voice on* off and on.],
     [Refused: revoked, voice disabled or certificate mismatch], [Ask your administrator. Voice retries every few
