@@ -17,7 +17,7 @@ internal class MemoryPrefs : SharedPreferences {
     override fun getStringSet(
         key: String,
         defValues: MutableSet<String>?,
-    ): MutableSet<String>? = throw UnsupportedOperationException()
+    ): MutableSet<String>? = (values[key] as Set<*>?)?.filterIsInstanceTo(mutableSetOf<String>()) ?: defValues
 
     override fun getInt(
         key: String,
@@ -59,7 +59,7 @@ internal class MemoryPrefs : SharedPreferences {
         override fun putStringSet(
             key: String,
             values: MutableSet<String>?,
-        ) = throw UnsupportedOperationException()
+        ) = apply { puts[key] = values?.toSet() }
 
         override fun putInt(
             key: String,

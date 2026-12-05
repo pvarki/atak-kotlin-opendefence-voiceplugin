@@ -134,6 +134,7 @@ class VoicePlugin(
     private var pane: Pane? = null
     private var paneView: VoicePane? = null
     private var voiceStatus = ""
+    private var voiceHint = "" // what the problem line below the PTT card says about [voiceStatus], or empty
     private var voiceState: VoiceState? = null // the current client's last snapshot
     private var listens: Set<String> = emptySet() // the listens the core asks of the client, for the toggles
     private var audio = PlantLink.UNBOUND
@@ -441,6 +442,7 @@ class VoicePlugin(
         attached = false
         audio = PlantLink.UNBOUND
         voiceStatus = ""
+        voiceHint = ""
         voiceState = null
         listens = emptySet()
         pttState = IVoiceListener.PTT_IDLE
@@ -559,6 +561,7 @@ class VoicePlugin(
                 attached = false
                 dropClient()
                 voiceStatus = ""
+                voiceHint = ""
             }
 
             PlantLink.UNBOUND -> {} // BIND_AUTO_CREATE brings a restarted service back
@@ -660,6 +663,7 @@ class VoicePlugin(
         guarded("volume switch") { atakVolumeSwitch() }
         if (on) {
             voiceStatus = ""
+            voiceHint = ""
             p.bind()
             render()
         } else {
@@ -670,6 +674,7 @@ class VoicePlugin(
             dropClient()
             p.letGo()
             voiceStatus = context.getString(R.string.status_voice_off)
+            voiceHint = ""
             plantLinked(PlantLink.UNBOUND) // resets the service's state and renders
         }
     }
@@ -818,7 +823,7 @@ class VoicePlugin(
         }
         val voiceHost = VoiceHost.of(next.host)
         if (voiceHost == null) {
-            show(context.getString(R.string.status_no_voice_server))
+            show(context.getString(R.string.status_no_voice_server), context.getString(R.string.status_voice_hint))
             return
         }
         Log.i(TAG, "voice client for a new TAK server")
@@ -845,9 +850,10 @@ class VoicePlugin(
                 main.post(
                     guardedTask("voice state") {
                         if (client === created) {
+                            if (state.link == Link.SYNCED) prefs?.synced(created.host)
                             voiceState = state
                             listens = asked
-                            show(statusOf(state))
+                            showLink(state)
                         }
                     },
                 )
@@ -873,8 +879,12 @@ class VoicePlugin(
         scheduler?.execute(guardedTask("can-talk") { canTalk.mirror(false) })
     }
 
-    private fun show(text: String) {
+    private fun show(
+        text: String,
+        hint: String = "",
+    ) {
         voiceStatus = text
+        voiceHint = hint
         render()
     }
 
@@ -882,6 +892,7 @@ class VoicePlugin(
         val selected = prefs?.pttAddress
         paneView?.render(
             voiceStatus,
+            voiceHint,
             voiceState,
             audio,
             pttState,
@@ -901,14 +912,21 @@ class VoicePlugin(
         guarded("preferences") { VoicePreferencePage.changed() }
     }
 
-    // The link and the TAK server; the PTT card names the net.
-    private fun statusOf(state: VoiceState): String =
-        when (state.link) {
-            Link.CLOSED -> context.getString(R.string.status_closed)
-            Link.CONNECTING -> context.getString(R.string.status_connecting)
-            Link.SYNCED -> context.getString(R.string.status_synced, server?.host.orEmpty())
-            Link.BACKOFF, Link.REFUSED -> reasonOf(state)
-        }
+    // Main's status line for the client's state, and the hint No service puts on the problem line below the PTT card.
+    private fun showLink(state: VoiceState) {
+        val known = client?.host?.let { it in prefs?.syncedHosts.orEmpty() } == true
+        val line = linkLineOf(state, known, watcher?.online != false)
+        val text =
+            when (line) {
+                LinkLine.CLOSED -> context.getString(R.string.status_closed)
+                LinkLine.CONNECTING -> context.getString(R.string.status_connecting)
+                LinkLine.RECONNECTING -> context.getString(R.string.status_reconnecting)
+                LinkLine.NO_SERVICE -> context.getString(R.string.status_no_voice_server)
+                LinkLine.SYNCED -> context.getString(R.string.status_synced, server?.host.orEmpty())
+                LinkLine.REFUSED -> reasonOf(state)
+            }
+        show(text, if (line == LinkLine.NO_SERVICE) context.getString(R.string.status_voice_hint) else "")
+    }
 
     // The user's text for each refusal (plan §11.6); a kick shows the server's reason, cleaned by the core.
     private fun reasonOf(state: VoiceState): String =
@@ -917,7 +935,7 @@ class VoicePlugin(
 
     private fun reasonOf(refusal: Refusal?): Int =
         when (refusal) {
-            null, Refusal.LINK_LOST -> R.string.status_reconnecting
+            null, Refusal.LINK_LOST, Refusal.NO_SERVER -> R.string.status_reconnecting
             Refusal.TLS -> R.string.refused_tls
             Refusal.NO_IDENTITY -> R.string.refused_identity
             Refusal.WRONG_USER_PW -> R.string.refused_wrong_user_pw

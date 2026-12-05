@@ -31,9 +31,9 @@ import fi.opendefence.atak.voice.core.identity.Username
 /**
  * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
- * - Main: beside the title, the connection line and its status dot ([dotOf]); under the header, the service's
- *   faults, with "Allow microphone" on FAULT_MIC_PERMISSION, pinned so they always show; then the page's one
- *   scroll, which holds the PTT card: the net the session is in (a tap opens
+ * - Main: beside the title, the connection line and its status dot ([dotOf]); under the header, the problem strip
+ *   (the link's hint, and the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION), pinned so it always
+ *   shows; then the page's one scroll, which holds the PTT card: the net the session is in (a tap opens
  *   Nets), one line for the user's net lost, or a join refused or on its way ([joinOf]), or else who talks in that
  *   net ([talkersOf]), the member count (a tap opens Members) and the PTT, whose face says whether a press can go
  *   out and what the burst is doing ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is
@@ -304,7 +304,8 @@ internal class VoicePane(
     }
 
     /**
-     * [voiceStatus] is the link line root A built; [voice] the client's last snapshot (null without a client),
+     * [voiceStatus] is the link line root A built; [voiceHint] what the problem strip under the header says about
+     * it, or empty; [voice] the client's last snapshot (null without a client),
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
      * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
      * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
@@ -314,6 +315,7 @@ internal class VoicePane(
      */
     fun render(
         voiceStatus: String,
+        voiceHint: String,
         voice: VoiceState?,
         plant: PlantLink,
         pttCode: Int,
@@ -332,7 +334,8 @@ internal class VoicePane(
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
-        val problem = if (voiceOn) audioText(plant, fault) else "" // voice off unbinds the service on purpose
+        val audio = if (voiceOn) audioText(plant, fault) else "" // voice off unbinds the service on purpose
+        val problem = listOf(voiceHint, audio).filter { it.isNotEmpty() }.joinToString("\n")
         faultText.setText(problem)
         faultRow.isVisible = problem.isNotEmpty()
         allowMic.isVisible = plant == PlantLink.ATTACHED && fault == IVoiceListener.FAULT_MIC_PERMISSION

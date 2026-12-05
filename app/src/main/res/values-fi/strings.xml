@@ -3,12 +3,13 @@
     <string name="app_desc">PTT-puhe OpenDefencen puhepalvelimen kautta.</string>
     <!-- Voice status in the pane (plan §11.6). -->
     <string name="status_no_tak_server">Yhdistä ATAK ensin TAK-palvelimeen</string>
-    <string name="status_no_voice_server">Tällä TAK-palvelimella ei ole puhepalvelinta</string>
+    <string name="status_no_voice_server">Ei palvelua yhdistetyllä TAK-palvelimella</string>
+    <string name="status_voice_hint">ODVoice vaatii Deploy Appin Voice-palvelun.</string>
     <string name="status_closed">Ei yhteyttä</string>
-    <string name="status_connecting">Yhdistetään</string>
+    <string name="status_connecting">Yhdistetään…</string>
     <string name="status_synced">Yhdistetty · %1$s</string>
     <string name="status_voice_off">Puhe pois päältä</string>
-    <string name="status_reconnecting">Yhdistetään uudelleen</string>
+    <string name="status_reconnecting">Yhdistetään uudelleen…</string>
     <string name="refused_tls">Puhepalvelimeen ei luoteta</string>
     <string name="refused_identity">Puheen asetusvirhe: varmenne</string>
     <string name="refused_wrong_user_pw">Hylätty: varmenne mitätöity, puhe estetty tai varmenne ei täsmää</string>

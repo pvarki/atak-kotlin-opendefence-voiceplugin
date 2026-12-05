@@ -9,7 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** VoicePrefs over an in-memory SharedPreferences: the values, and clear content removing the net and the device. */
+/** VoicePrefs over an in-memory SharedPreferences: the values, and clear content removing the net, the device and the servers. */
 class VoicePrefsTest {
     private val sp = MemoryPrefs()
     private val prefs = VoicePrefs(sp)
@@ -98,10 +98,23 @@ class VoicePrefsTest {
     }
 
     @Test
-    fun `clear removes the net and the device, synchronously, and nothing else`() {
+    fun `a synced host is added once, and the earlier ones stay`() {
+        assertEquals(emptySet(), prefs.syncedHosts)
+        prefs.synced("mumble.one.example")
+        prefs.synced("mumble.two.example")
+        assertEquals(setOf("mumble.one.example", "mumble.two.example"), VoicePrefs(sp).syncedHosts)
+        val written = sp.values["synced_hosts"]
+        prefs.synced("mumble.one.example")
+        assertTrue(written === sp.values["synced_hosts"], "a known host writes nothing")
+        assertEquals(setOf("mumble.one.example", "mumble.two.example"), prefs.syncedHosts)
+    }
+
+    @Test
+    fun `clear removes the net, the device and the synced hosts, synchronously, and nothing else`() {
         sp.values["someone_else"] = "kept"
         prefs.netPath = "Missions/Alpha"
         prefs.pttAddress = "AA:BB:CC:DD:EE:FF"
+        prefs.synced("mumble.one.example")
         prefs.tones = true
         prefs.vox = true
         prefs.voxSensitivity = 70
@@ -110,6 +123,7 @@ class VoicePrefsTest {
         prefs.clear()
         assertNull(prefs.netPath)
         assertNull(prefs.pttAddress)
+        assertEquals(emptySet(), prefs.syncedHosts)
         assertTrue(prefs.tones, "a setting, not data")
         assertEquals(
             mapOf<String, Any?>(

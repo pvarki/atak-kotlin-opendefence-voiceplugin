@@ -9,9 +9,9 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 /**
  * The plugin's only stored values (plan §11.7): the net the user joined, by full path, until the core loses it
  * ([forgetNet]), the selected PTT device's address, whether the PTT tones play, whether voice is off, whether power
- * saving is on, whether VOX is on, VOX's sensitivity, and whether volume up is a PTT key. ATAK's clear content removes
- * the net and the device ([clear]); the settings are no data and stay. The listen toggles live in memory only. Thread
- * safe: SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
+ * saving is on, whether VOX is on, VOX's sensitivity, whether volume up is a PTT key, and the voice servers this device
+ * was synced with ([syncedHosts]). ATAK's clear content removes the net, the device and those servers ([clear]); the
+ * settings are no data and stay. The listen toggles live in memory only. Thread safe: SharedPreferences is. The KTX `edit` is inline, so nothing of androidx runs from the APK.
  */
 internal class VoicePrefs(
     private val sp: SharedPreferences,
@@ -59,6 +59,16 @@ internal class VoicePrefs(
         get() = sp.getBoolean(HEADSET_PTT, false)
         set(value) = sp.edit { putBoolean(HEADSET_PTT, value) }
 
+    /** The hosts of the voice servers this device was synced with, for Main's Reconnecting (`linkLineOf`). */
+    val syncedHosts: Set<String>
+        get() = sp.getStringSet(SYNCED_HOSTS, null)?.toSet().orEmpty()
+
+    /** Adds [host] to [syncedHosts]; writes only when it is new. */
+    fun synced(host: String) {
+        val now = syncedHosts
+        if (host !in now) sp.edit { putStringSet(SYNCED_HOSTS, now + host) }
+    }
+
     /** Whether the service's VOX [state] goes against the stored wish: another caller turned VOX on, or an off was lost. */
     fun voxStray(state: Int): Boolean = state != IVoiceListener.VOX_OFF && !vox
 
@@ -67,11 +77,12 @@ internal class VoicePrefs(
         if (netPath == path) netPath = null
     }
 
-    /** Removes the net and the device, synchronously: clear content may end with ATAK's process. */
+    /** Removes the net, the device and the synced servers, synchronously: clear content may end with ATAK's process. */
     fun clear() =
         sp.edit(commit = true) {
             remove(NET_PATH)
             remove(PTT_ADDRESS)
+            remove(SYNCED_HOSTS)
         }
 
     companion object {
@@ -86,5 +97,6 @@ internal class VoicePrefs(
         private const val VOX_SENSITIVITY = "vox_sensitivity"
         private const val VOLUME_KEY_PTT = "volume_key_ptt"
         private const val HEADSET_PTT = "headset_ptt"
+        private const val SYNCED_HOSTS = "synced_hosts"
     }
 }
