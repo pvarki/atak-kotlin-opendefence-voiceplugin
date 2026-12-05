@@ -78,6 +78,15 @@ class PaneStateTest {
     }
 
     @Test
+    fun `a sync is recorded only at the change into SYNCED`() {
+        assertTrue(enteredSync(null, synced))
+        assertTrue(enteredSync(VoiceState(link = Link.CONNECTING), synced))
+        assertTrue(enteredSync(VoiceState(link = Link.BACKOFF), synced))
+        assertFalse(enteredSync(synced, synced), "a snapshot while synced, such as Clear Content's, records nothing")
+        assertFalse(enteredSync(synced, VoiceState(link = Link.BACKOFF)))
+    }
+
+    @Test
     fun `a server that never answered reads No service, unless it is known or the device is offline`() {
         val nothing = VoiceState(link = Link.BACKOFF, refusal = Refusal.NO_SERVER)
         assertEquals(LinkLine.NO_SERVICE, linkLineOf(nothing, known = false, online = true))

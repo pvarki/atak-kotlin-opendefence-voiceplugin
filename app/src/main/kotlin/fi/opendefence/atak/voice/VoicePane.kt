@@ -52,9 +52,10 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   talks, and VOX's switch
  *   ([vox]), off until the user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21), and
  *   VOX's sensitivity, a slider from Less to More with a Default that restores the default position
- *   ([voxSensitivity], when the thumb is released or a key or TalkBack moves it); Server holds "Voice on"
- *   ([voiceSwitch]), which XVoice's Server tab had as Connect and Disconnect, and "Enable power-saving mode"
- *   ([powerSaving]).
+ *   ([voxSensitivity], when the thumb is released or a key or TalkBack moves it); Server holds the TAK server for
+ *   voice in use with its Change ([chooseServer]), enabled while two or more Deploy App servers are connected, then
+ *   "Voice on" ([voiceSwitch]), which XVoice's Server tab had as Connect and Disconnect, and "Enable
+ *   power-saving mode" ([powerSaving]).
  *
  * A net the user joined or asked to listen to that the server blocks shows as "No access to <path>", and the user's
  * net the server took the session out of, or that went away, as "No longer in <path>" until the user joins a net.
@@ -84,6 +85,7 @@ internal class VoicePane(
     voxSensitivity: (position: Int) -> Unit,
     volumeKeyPtt: (on: Boolean) -> Unit,
     headsetPtt: (on: Boolean) -> Unit,
+    chooseServer: () -> Unit,
 ) {
     val view: View = PluginLayoutInflater.inflate(context, R.layout.pane, null)
     private val pages: Map<Page, View> =
@@ -117,6 +119,8 @@ internal class VoicePane(
             Tab.TXRX to (view.findViewById<Button>(R.id.tab_txrx) to view.findViewById(R.id.section_txrx)),
             Tab.SERVER to (view.findViewById<Button>(R.id.tab_server) to view.findViewById(R.id.section_server)),
         )
+    private val serverLine: TextView = view.findViewById(R.id.server_line)
+    private val serverChange: Button = view.findViewById(R.id.server_change)
     private val voiceOnBox: CompoundButton = view.findViewById(R.id.voice_on)
     private val powerSavingBox: CompoundButton = view.findViewById(R.id.power_saving)
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
@@ -193,6 +197,7 @@ internal class VoicePane(
         allowMic.onClick("allow microphone") { askPermission() }
         leaveButton.onClick("leave") { leaveOrUndo() }
         for ((tab, controls) in tabs) controls.first.onClick("tab") { showTab(tab) }
+        serverChange.onClick("server") { chooseServer() }
         voiceOnBox.onClick("voice on") { voiceSwitch(voiceOnBox.isChecked) }
         powerSavingBox.onClick("power saving") { powerSaving(powerSavingBox.isChecked) }
         pttScan.onClick("ptt scan") {
@@ -307,11 +312,12 @@ internal class VoicePane(
      * [voiceStatus] is the link line root A built; [voiceHint] what the problem strip under the header says about
      * it, or empty; [voice] the client's last snapshot (null without a client),
      * [plant] the service's state, [pttCode] its last PTT state, [fault] its last fault (0 for none), [wanted]
-     * the net the user last joined (null for none), [listens] the nets root A asks the client to listen to,
+     * the net the user joined on this TAK server (null for none), [listens] the nets root A asks the client to listen to,
      * [devices] the picker's list, led by the selected PTT device [selected] (null for none), [tonesOn] the
      * stored tone setting, [voiceOn] false while the user keeps voice off, [powerSavingOn] the stored power
      * saving, [vox] VOX's switch and state, [voxSensitivity] its stored sensitivity, [volumeKeyOn] the stored
-     * Volume-up PTT, and [headsetOn] the stored Headset PTT.
+     * Volume-up PTT, [headsetOn] the stored Headset PTT, [server] the TAK server line, and [serverChoosable]
+     * whether its Change is enabled.
      */
     fun render(
         voiceStatus: String,
@@ -331,6 +337,8 @@ internal class VoicePane(
         voxSensitivity: Int,
         volumeKeyOn: Boolean,
         headsetOn: Boolean,
+        server: String,
+        serverChoosable: Boolean,
     ) {
         statusDot.backgroundTintList = ColorStateList.valueOf(context.getColor(colorOf(dotOf(voice, plant))))
         status.setText(voiceStatus)
@@ -384,6 +392,8 @@ internal class VoicePane(
         pttTones.isChecked = tonesOn
         volumeKeyBox.isChecked = volumeKeyOn
         headsetBox.isChecked = headsetOn
+        serverLine.setText(server)
+        serverChange.isEnabled = serverChoosable
         voiceOnBox.isChecked = voiceOn
         powerSavingBox.isChecked = powerSavingOn
         voxBox.isChecked = voxChecked(vox)
@@ -420,6 +430,12 @@ internal class VoicePane(
             }
         scanStatus.setText(context.getString(text))
         scanStatus.setTextColor(context.getColor(color))
+    }
+
+    /** The TAK server changed: the Undo on offer, a join of the net just left, goes. */
+    fun endUndo() {
+        view.removeCallbacks(undoEnded)
+        undoEnded.run()
     }
 
     /** Back to Main, which ends a press: the pane opens there every time, as XVoice's does. */

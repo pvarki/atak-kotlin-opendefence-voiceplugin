@@ -9,8 +9,8 @@ import fi.opendefence.atak.voice.core.nets.desiredListens
  * Root A's auto-follow (plan §5.4, §11.2): recomputes `desiredListens` from the newest synced tree and the user's
  * team and role, and asks the client to listen, or stop, for each net that entered or left the result. Guard needs
  * no case of its own: `desiredListens` returns it. A user's listen toggle overrides that for its net until the
- * plugin starts again: the overrides live in memory only, so ATAK's clear content still has only the stored net and
- * PTT device to remove (plan §11.7). Nothing is sent when nothing changed.
+ * plugin starts again: the overrides live in memory only, so ATAK's clear content has no listen state to remove
+ * ([VoicePrefs.clear], plan §11.7). Nothing is sent when nothing changed.
  *
  * [C] is the client: a new one starts with no listens asked, so the follower starts over for it. Only a SYNCED
  * state carries the tree, so a drop keeps the last one and asks for nothing. The client keeps its wanted listens

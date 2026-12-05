@@ -17,6 +17,8 @@ import java.lang.ref.WeakReference
 internal data class SettingsView(
     val voiceOn: Boolean,
     val powerSaving: Boolean,
+    val server: String,
+    val serverChoosable: Boolean,
     val tones: Boolean,
     val volumeKeyPtt: Boolean,
     val headsetPtt: Boolean,
@@ -53,6 +55,9 @@ internal interface VoiceSettings {
     fun scanPtt(): Boolean
 
     fun pickPtt(address: String?)
+
+    /** Asks which TAK server's voice to use, in [window]. */
+    fun chooseServer(window: Context)
 }
 
 /** A PTT device as the picker names it: its advertised name, or Unnamed, and its redacted address. */
@@ -198,7 +203,10 @@ abstract class VoicePreferencePage(
 
 /**
  * The main page, which ATAK's Tool Preferences lists: Connection, PTT device, Transmit, Voice activation and Help, the
- * pane's settings under the pane's own texts. VOX's sensitivity opens a dialog with the pane's slider and its Default.
+ * pane's settings under the pane's own texts. Connection holds the TAK server for voice, whose row opens the plugin's
+ * server question in this page's window ([VoiceSettings.chooseServer]) while two or more Deploy App servers are
+ * connected, then Voice on and power saving. VOX's sensitivity opens a dialog with the pane's slider and its
+ * Default.
  */
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION") // as VoicePreferencePage
 class VoicePreferences : VoicePreferencePage(R.xml.odvoice_preferences) {
@@ -208,6 +216,7 @@ class VoicePreferences : VoicePreferencePage(R.xml.odvoice_preferences) {
     }
 
     override fun bindRows() {
+        onClick(SERVER) { activity?.let { host()?.chooseServer(it) } }
         onBox(VOICE_ON) { s, on -> s.voiceOn(on) }
         onBox(POWER_SAVING) { s, on -> s.powerSaving(on) }
         onBox(TONES) { s, on -> s.tones(on) }
@@ -223,6 +232,8 @@ class VoicePreferences : VoicePreferencePage(R.xml.odvoice_preferences) {
         c: Context,
         view: SettingsView,
     ) {
+        summary(SERVER, view.server)
+        findPreference(SERVER)?.isEnabled = view.serverChoosable
         check(VOICE_ON, view.voiceOn)
         check(POWER_SAVING, view.powerSaving)
         check(TONES, view.tones)
@@ -296,6 +307,7 @@ class VoicePreferences : VoicePreferencePage(R.xml.odvoice_preferences) {
     }
 
     private companion object {
+        const val SERVER = "odvoice_server"
         const val VOICE_ON = "odvoice_voice_on"
         const val POWER_SAVING = "odvoice_power_saving"
         const val PTT_DEVICE = "odvoice_ptt_device"

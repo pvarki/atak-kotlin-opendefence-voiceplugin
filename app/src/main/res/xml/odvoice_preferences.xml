@@ -3,6 +3,11 @@
      shows the plugin's values and sends each change through the plugin's own setters, as the pane does. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/prefs_connection">
+        <!-- Opens the plugin's server question. VoicePreferences writes the summary. -->
+        <Preference
+            android:key="odvoice_server"
+            android:title="@string/server_title"
+            android:persistent="false" />
         <com.atakmap.android.gui.PanCheckBoxPreference
             android:key="odvoice_voice_on"
             android:title="@string/voice_on"

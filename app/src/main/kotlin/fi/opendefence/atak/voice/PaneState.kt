@@ -65,6 +65,12 @@ internal fun linkLineOf(
     }
 }
 
+/** Whether [now] is the change into SYNCED from [before] (null for no state yet): the one moment a sync is recorded. */
+internal fun enteredSync(
+    before: VoiceState?,
+    now: VoiceState,
+): Boolean = now.link == Link.SYNCED && before?.link != Link.SYNCED
+
 /**
  * What the PTT shows: its label and background, and dark text on the light fill. Each state an operator acts on
  * looks different around a thumb, so no tone is needed to tell them apart: held but not yet on the air, on the air,
