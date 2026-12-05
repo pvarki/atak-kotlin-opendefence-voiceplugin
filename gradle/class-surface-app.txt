@@ -51,12 +51,14 @@ android/content/SharedPreferences$Editor.commit
 android/content/SharedPreferences$Editor.putBoolean
 android/content/SharedPreferences$Editor.putInt
 android/content/SharedPreferences$Editor.putString
+android/content/SharedPreferences$Editor.putStringSet
 android/content/SharedPreferences$Editor.remove
 android/content/SharedPreferences$OnSharedPreferenceChangeListener
 android/content/SharedPreferences.edit
 android/content/SharedPreferences.getBoolean
 android/content/SharedPreferences.getInt
 android/content/SharedPreferences.getString
+android/content/SharedPreferences.getStringSet
 android/content/pm/PackageManager
 android/content/pm/PackageManager.checkPermission
 android/content/pm/PackageManager.hasSigningCertificate
@@ -343,13 +345,10 @@ fi/opendefence/atak/voice/audio/ipc/PlantIntentKt.armIntent
 fi/opendefence/atak/voice/audio/ipc/PlantIntentKt.permissionIntent
 fi/opendefence/atak/voice/audio/ipc/PlantIntentKt.plantIntent
 fi/opendefence/atak/voice/core/Link
-fi/opendefence/atak/voice/core/Link.BACKOFF
 fi/opendefence/atak/voice/core/Link.CLOSED
 fi/opendefence/atak/voice/core/Link.CONNECTING
 fi/opendefence/atak/voice/core/Link.REFUSED
 fi/opendefence/atak/voice/core/Link.SYNCED
-fi/opendefence/atak/voice/core/Link.ordinal
-fi/opendefence/atak/voice/core/Link.values
 fi/opendefence/atak/voice/core/Net
 fi/opendefence/atak/voice/core/Net.getAnswered
 fi/opendefence/atak/voice/core/Net.getEnter
@@ -361,6 +360,7 @@ fi/opendefence/atak/voice/core/Refusal.AUTHENTICATOR_FAIL
 fi/opendefence/atak/voice/core/Refusal.KICKED
 fi/opendefence/atak/voice/core/Refusal.LINK_LOST
 fi/opendefence/atak/voice/core/Refusal.NO_IDENTITY
+fi/opendefence/atak/voice/core/Refusal.NO_SERVER
 fi/opendefence/atak/voice/core/Refusal.OTHER_REJECT
 fi/opendefence/atak/voice/core/Refusal.SERVER_FULL
 fi/opendefence/atak/voice/core/Refusal.TLS
@@ -372,6 +372,7 @@ fi/opendefence/atak/voice/core/VoiceClient
 fi/opendefence/atak/voice/core/VoiceClient.<init>
 fi/opendefence/atak/voice/core/VoiceClient.connect
 fi/opendefence/atak/voice/core/VoiceClient.disconnect
+fi/opendefence/atak/voice/core/VoiceClient.getHost
 fi/opendefence/atak/voice/core/VoiceClient.join
 fi/opendefence/atak/voice/core/VoiceClient.keyUp
 fi/opendefence/atak/voice/core/VoiceClient.leave
