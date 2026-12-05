@@ -18,7 +18,7 @@ import java.security.KeyStore
 import java.security.cert.X509Certificate
 
 /**
- * The voice identity, read from ATAK (plan §5.1, §5.2, §11.2): the TAK server, and for one dial the client key,
+ * The voice identity, read from ATAK (plan §5.1, §5.2, §11.2): ATAK's TAK servers, and for one dial the client key,
  * the server anchors and the username.
  *
  * Crown jewel J1. [load] reads ATAK's stores each time it runs, inside the voice client's dial supplier before
@@ -28,17 +28,17 @@ import java.security.cert.X509Certificate
  * to it.
  */
 object AtakIdentity {
-    /** The first connected TAK server, in TAKServerListener order; null when none is connected. */
-    fun server(): TakServer? =
+    /** ATAK's configured TAK servers, in TAKServerListener order, each with its name and whether it is connected. */
+    internal fun servers(): List<AtakServer> =
         TAKServerListener
             .getInstance()
-            ?.connectedServers
+            ?.servers
             .orEmpty()
-            .firstNotNullOfOrNull { server ->
+            .mapNotNull { s ->
                 NetConnectString
-                    .fromString(server.connectString)
+                    .fromString(s.connectString)
                     ?.takeIf { !it.host.isNullOrBlank() }
-                    ?.let { TakServer(it.host, it.port) }
+                    ?.let { AtakServer(TakServer(it.host, it.port), s.description?.takeIf(String::isNotBlank) ?: it.host, s.isConnected) }
             }
 
     /**

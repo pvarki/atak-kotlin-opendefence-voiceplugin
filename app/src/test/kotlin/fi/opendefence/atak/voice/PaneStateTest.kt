@@ -20,6 +20,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.Net
+import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.VoiceState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,6 +63,45 @@ class PaneStateTest {
         assertEquals(Dot.BAD, dotOf(synced, PlantLink.REFUSED))
         assertEquals(Dot.OFF, dotOf(null, PlantLink.ATTACHED))
         assertEquals(Dot.OFF, dotOf(VoiceState(link = Link.CLOSED), PlantLink.ATTACHED))
+    }
+
+    @Test
+    fun `the link line is Connecting for a server never synced and Reconnecting for one that was`() {
+        assertEquals(LinkLine.CLOSED, linkLineOf(VoiceState(link = Link.CLOSED), known = false, online = true))
+        assertEquals(LinkLine.SYNCED, linkLineOf(synced, known = false, online = true))
+        val dialling = VoiceState(link = Link.CONNECTING)
+        assertEquals(LinkLine.CONNECTING, linkLineOf(dialling, known = false, online = true))
+        assertEquals(LinkLine.RECONNECTING, linkLineOf(dialling, known = true, online = true))
+        val lost = VoiceState(link = Link.BACKOFF, refusal = Refusal.LINK_LOST)
+        assertEquals(LinkLine.RECONNECTING, linkLineOf(lost, known = true, online = true))
+        assertEquals(LinkLine.CONNECTING, linkLineOf(lost, known = false, online = true))
+    }
+
+    @Test
+    fun `a sync is recorded only at the change into SYNCED`() {
+        assertTrue(enteredSync(null, synced))
+        assertTrue(enteredSync(VoiceState(link = Link.CONNECTING), synced))
+        assertTrue(enteredSync(VoiceState(link = Link.BACKOFF), synced))
+        assertFalse(enteredSync(synced, synced), "a snapshot while synced, such as Clear Content's, records nothing")
+        assertFalse(enteredSync(synced, VoiceState(link = Link.BACKOFF)))
+    }
+
+    @Test
+    fun `a server that never answered reads No service, unless it is known or the device is offline`() {
+        val nothing = VoiceState(link = Link.BACKOFF, refusal = Refusal.NO_SERVER)
+        assertEquals(LinkLine.NO_SERVICE, linkLineOf(nothing, known = false, online = true))
+        assertEquals(LinkLine.CONNECTING, linkLineOf(nothing, known = false, online = false), "offline: nothing was tried")
+        assertEquals(LinkLine.RECONNECTING, linkLineOf(nothing, known = true, online = true))
+        val redial = VoiceState(link = Link.CONNECTING, refusal = Refusal.NO_SERVER)
+        assertEquals(LinkLine.NO_SERVICE, linkLineOf(redial, known = false, online = true), "no flicker between retries")
+    }
+
+    @Test
+    fun `every other refusal shows its own text, and a redial after one reads Connecting`() {
+        assertEquals(LinkLine.REFUSED, linkLineOf(VoiceState(link = Link.BACKOFF, refusal = Refusal.WRONG_SERVER_PW), false, true))
+        assertEquals(LinkLine.REFUSED, linkLineOf(VoiceState(link = Link.REFUSED, refusal = Refusal.TLS), false, true))
+        assertEquals(LinkLine.REFUSED, linkLineOf(VoiceState(link = Link.REFUSED, refusal = Refusal.TLS), true, true))
+        assertEquals(LinkLine.CONNECTING, linkLineOf(VoiceState(link = Link.CONNECTING, refusal = Refusal.TLS), false, true))
     }
 
     @Test

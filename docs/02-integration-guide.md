@@ -70,20 +70,21 @@ NORMAL (1, 2, 4, 8, 15, 30 s, then every 60 s) and LONG (30 s, 1 min, 2 min, the
 timer: the next network change, server change or plugin reload retries. So no refusal is a dead end. The attempt count
 resets at sync and when the schedule changes, and a retry request during a LONG backoff keeps its timer.
 
-| What happened                                                                                 | The pane says                                                    | Retry  |
-| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------ |
-| The chain reaches no anchor, names another host, or the handshake is not TLS 1.3              | Voice server not trusted                                         | STOP   |
-| No client certificate in ATAK or none valid now, a refused CN, a blank device UID, no anchor  | Voice setup error: certificate                                   | STOP   |
-| Reject NoCertificate                                                                          | Voice setup error: certificate                                   | STOP   |
-| Reject WrongUserPW: revoked, voice disabled or a CN mismatch                                  | Refused: revoked, voice disabled or certificate mismatch         | LONG   |
-| The server removed our session                                                                | The server's reason, cleaned, else "Removed by the voice server" | LONG   |
-| Reject AuthenticatorFail: the server cannot check the certificate now                         | Server cannot check the certificate now                          | SHORT  |
-| Reject WrongServerPW: the server's agent is down                                              | Voice server not ready                                           | NORMAL |
-| Reject ServerFull                                                                             | Voice server full                                                | NORMAL |
-| Any other Reject: None, WrongVersion, InvalidUsername, UsernameInUse                          | Voice server refused                                             | NORMAL |
-| A link error: I/O error, end of stream, timeout, a frame over 256 KiB, any other SSLException | Reconnecting                                                     | NORMAL |
+| What happened                                                                                 | The pane says                                                                        | Retry  |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------ |
+| The chain reaches no anchor, names another host, or the handshake is not TLS 1.3              | Voice server not trusted                                                             | STOP   |
+| No client certificate in ATAK or none valid now, a refused CN, a blank device UID, no anchor  | Voice setup error: certificate                                                       | STOP   |
+| Reject NoCertificate                                                                          | Voice setup error: certificate                                                       | STOP   |
+| Reject WrongUserPW: revoked, voice disabled or a CN mismatch                                  | Refused: revoked, voice disabled or certificate mismatch                             | LONG   |
+| The server removed our session                                                                | The server's reason, cleaned, else "Removed by the voice server"                     | LONG   |
+| Reject AuthenticatorFail: the server cannot check the certificate now                         | Server cannot check the certificate now                                              | SHORT  |
+| Reject WrongServerPW: the server's agent is down                                              | Voice server not ready                                                               | NORMAL |
+| Reject ServerFull                                                                             | Voice server full                                                                    | NORMAL |
+| Any other Reject: None, WrongVersion, InvalidUsername, UsernameInUse                          | Voice server refused                                                                 | NORMAL |
+| The TCP connect failed: the name does not resolve, or it is refused, unreachable or times out | Connecting…, Reconnecting… once synced before, or No service in connected TAK server | NORMAL |
+| A link error: I/O error, end of stream, timeout, a frame over 256 KiB, any other SSLException | Connecting…, or Reconnecting… once synced before                                     | NORMAL |
 
-Each Reject, removal and TLS failure writes one AUDIT line. A lost link writes a warning only.
+Each Reject, removal and TLS failure writes one AUDIT line. A lost link and a failed connect write a warning only.
 
 ## What ODVoice reads from ATAK
 
@@ -91,7 +92,11 @@ Each Reject, removal and TLS failure writes one AUDIT line. A lost link writes a
   server and port first, then ATAK's default). Their passwords come from ATAK's credentials store: for a certificate
   from the per-server entry, the entry for the server's host first, then the default; for ATAK's default certificate,
   the default.
-- **The server:** the first connected TAK server, and a signal when ATAK's outputs change.
+- **The servers:** ATAK's configured TAK servers (`TAKServerListener.getServers`): each one's connect string, name and
+  whether it is connected, and a signal when ATAK's outputs change. Voice uses a Deploy App server ATAK is connected
+  to: the user's choice while connected, else the first connected one, and it dials by itself when one connects. A
+  Deploy App server ODVoice has not seen before, while it has seen others, is an import of a new TAK server
+  connection, and the question which server to use shows once it and another Deploy App server are connected.
 - **The device UID:** `MapView.getDeviceUid()`, for the slot.
 - **Team and role:** `locationTeam` and `atakRoleType` in ATAK's default preferences, to follow `Teams/` and `Roles/`.
   The role key is not confirmed against ATAK yet, and a user who set neither gets `Cyan` and `Team Member`.
@@ -100,7 +105,8 @@ Each Reject, removal and TLS failure writes one AUDIT line. A lost link writes a
   would cycle the map layers. It enables it again when either goes off and when the plugin stops.
 - **The plugin entry:** `IPlugin` from `assets/plugin.xml`, with a pane and a toolbar item. ODVoice never uses
   `AbstractPlugin`, `DropDownMapComponent` or `DropDownReceiver`.
-- **Clear content:** ATAK's clear content removes the stored net and PTT device.
+- **Clear content:** ATAK's clear content removes the stored net with its TAK server, the PTT device, the chosen TAK
+  server, the known TAK servers, the pending question and the synced voice servers.
 
 It writes none of ATAK's preferences, imports nothing and sends no CoT.
 
@@ -183,17 +189,18 @@ and gets that review.
 
 ## Troubleshooting
 
-| Symptom                                     | Likely cause                                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Connect ATAK to the TAK server first        | ATAK has no connected TAK server                                                     |
-| Audio service not trusted                   | The APK's signer is not one of the build's pinned service signers. Nothing was bound |
-| Audio service refused                       | The service refused ATAK: ATAK's signer or package is not pinned in this build       |
-| Audio service not running; PTT does nothing | The service's process ended, or is not bound yet. Android starts it again            |
-| NO AUDIO                                    | The audio service is not attached                                                    |
-| NO MIC, Microphone permission needed        | The APK lacks the microphone permission. Tap Allow microphone                        |
-| Open ATAK to restore PTT                    | The service is not armed. Only ATAK's window in front can arm it                     |
-| JOIN A NET                                  | The session is not in the net you joined, or you joined none                         |
-| LISTEN ONLY                                 | You are in the net, but have no Speak there, or the server muted or deafened you     |
-| `No access to <net>`                        | The net is gone or closed to you, or the server refused the join or the listener     |
-| `No longer in <net>`                        | The server moved the session out of your net, or the net went away. Join a net again |
-| Bluetooth is off                            | A scan or a BLE PTT needs Bluetooth                                                  |
+| Symptom                                     | Likely cause                                                                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Connect ATAK to the TAK server first        | ATAK is connected to no TAK server. Voice connects by itself once it is                                          |
+| No service in connected TAK server          | The TAK server is not named `tak.<domain>`, or nothing answers at `mumble.<domain>`: no Deploy App Voice service |
+| Audio service not trusted                   | The APK's signer is not one of the build's pinned service signers. Nothing was bound                             |
+| Audio service refused                       | The service refused ATAK: ATAK's signer or package is not pinned in this build                                   |
+| Audio service not running, PTT does nothing | The service's process ended, or is not bound yet. Android starts it again                                        |
+| NO AUDIO                                    | The audio service is not attached                                                                                |
+| NO MIC, Microphone permission needed        | The APK lacks the microphone permission. Tap Allow microphone                                                    |
+| Open ATAK to restore PTT                    | The service is not armed. Only ATAK's window in front can arm it                                                 |
+| JOIN A NET                                  | The session is not in the net you joined, or you joined none                                                     |
+| LISTEN ONLY                                 | You are in the net, but have no Speak there, or the server muted or deafened you                                 |
+| `No access to <net>`                        | The net is gone or closed to you, or the server refused the join or the listener                                 |
+| `No longer in <net>`                        | The server moved the session out of your net, or the net went away. Join a net again                             |
+| Bluetooth is off                            | A scan or a BLE PTT needs Bluetooth                                                                              |

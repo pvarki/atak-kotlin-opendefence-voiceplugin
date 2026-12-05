@@ -3,6 +3,7 @@ package fi.opendefence.atak.voice
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant
 import fi.opendefence.atak.voice.core.Link
+import fi.opendefence.atak.voice.core.Refusal
 import fi.opendefence.atak.voice.core.VoiceState
 
 // What the pane shows for a state, kept pure for the JVM tests.
@@ -38,6 +39,37 @@ internal fun dotOf(
         voice.link == Link.SYNCED && plant == PlantLink.ATTACHED -> Dot.OK
         else -> Dot.BUSY
     }
+
+/** What Main's status line says about the voice link ([linkLineOf]). */
+internal enum class LinkLine { CLOSED, CONNECTING, RECONNECTING, NO_SERVICE, SYNCED, REFUSED }
+
+/**
+ * The status line for the client's [state]. [known]: this device was synced with this voice server before. [online]: a
+ * usable network exists. Dialling and a lost link read Reconnecting for a known server and Connecting otherwise; a
+ * server that never answered reads No service, unless it is known or the device is offline. Every other refusal shows
+ * its own text ([LinkLine.REFUSED]).
+ */
+internal fun linkLineOf(
+    state: VoiceState,
+    known: Boolean,
+    online: Boolean,
+): LinkLine {
+    val retrying = state.refusal == null || state.refusal == Refusal.LINK_LOST || state.refusal == Refusal.NO_SERVER
+    return when {
+        state.link == Link.CLOSED -> LinkLine.CLOSED
+        state.link == Link.SYNCED -> LinkLine.SYNCED
+        state.link != Link.CONNECTING && !retrying -> LinkLine.REFUSED
+        known -> LinkLine.RECONNECTING
+        state.refusal == Refusal.NO_SERVER && online -> LinkLine.NO_SERVICE
+        else -> LinkLine.CONNECTING
+    }
+}
+
+/** Whether [now] is the change into SYNCED from [before] (null for no state yet): the one moment a sync is recorded. */
+internal fun enteredSync(
+    before: VoiceState?,
+    now: VoiceState,
+): Boolean = now.link == Link.SYNCED && before?.link != Link.SYNCED
 
 /**
  * What the PTT shows: its label and background, and dark text on the light fill. Each state an operator acts on

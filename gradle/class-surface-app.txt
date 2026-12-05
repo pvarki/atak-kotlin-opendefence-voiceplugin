@@ -2,13 +2,17 @@ android/app/Activity
 android/app/AlertDialog
 android/app/AlertDialog$Builder
 android/app/AlertDialog$Builder.<init>
+android/app/AlertDialog$Builder.setAdapter
 android/app/AlertDialog$Builder.setMessage
 android/app/AlertDialog$Builder.setNegativeButton
 android/app/AlertDialog$Builder.setNeutralButton
+android/app/AlertDialog$Builder.setOnCancelListener
+android/app/AlertDialog$Builder.setOnDismissListener
 android/app/AlertDialog$Builder.setPositiveButton
 android/app/AlertDialog$Builder.setTitle
 android/app/AlertDialog$Builder.setView
 android/app/AlertDialog$Builder.show
+android/app/AlertDialog.dismiss
 android/app/LocaleManager
 android/app/LocaleManager.getSystemLocales
 android/content/BroadcastReceiver
@@ -37,7 +41,9 @@ android/content/ContextWrapper
 android/content/ContextWrapper.<init>
 android/content/ContextWrapper.getSystemService
 android/content/DialogInterface
+android/content/DialogInterface$OnCancelListener
 android/content/DialogInterface$OnClickListener
+android/content/DialogInterface$OnDismissListener
 android/content/Intent
 android/content/Intent.<init>
 android/content/Intent.getAction
@@ -51,12 +57,14 @@ android/content/SharedPreferences$Editor.commit
 android/content/SharedPreferences$Editor.putBoolean
 android/content/SharedPreferences$Editor.putInt
 android/content/SharedPreferences$Editor.putString
+android/content/SharedPreferences$Editor.putStringSet
 android/content/SharedPreferences$Editor.remove
 android/content/SharedPreferences$OnSharedPreferenceChangeListener
 android/content/SharedPreferences.edit
 android/content/SharedPreferences.getBoolean
 android/content/SharedPreferences.getInt
 android/content/SharedPreferences.getString
+android/content/SharedPreferences.getStringSet
 android/content/pm/PackageManager
 android/content/pm/PackageManager.checkPermission
 android/content/pm/PackageManager.hasSigningCertificate
@@ -180,6 +188,10 @@ android/view/ViewTreeObserver
 android/view/ViewTreeObserver$OnWindowFocusChangeListener
 android/view/ViewTreeObserver.addOnWindowFocusChangeListener
 android/view/ViewTreeObserver.removeOnWindowFocusChangeListener
+android/widget/ArrayAdapter
+android/widget/ArrayAdapter.<init>
+android/widget/ArrayAdapter.addAll
+android/widget/ArrayAdapter.clear
 android/widget/Button
 android/widget/Button.<init>
 android/widget/Button.performClick
@@ -220,6 +232,7 @@ android/widget/LinearLayout.setLayoutParams
 android/widget/LinearLayout.setMinimumHeight
 android/widget/LinearLayout.setOrientation
 android/widget/LinearLayout.setPadding
+android/widget/ListAdapter
 android/widget/SeekBar
 android/widget/SeekBar$OnSeekBarChangeListener
 android/widget/SeekBar.<init>
@@ -299,9 +312,11 @@ com/atakmap/comms/NetConnectString.getHost
 com/atakmap/comms/NetConnectString.getPort
 com/atakmap/comms/TAKServer
 com/atakmap/comms/TAKServer.getConnectString
+com/atakmap/comms/TAKServer.getDescription
+com/atakmap/comms/TAKServer.isConnected
 com/atakmap/comms/TAKServerListener
-com/atakmap/comms/TAKServerListener.getConnectedServers
 com/atakmap/comms/TAKServerListener.getInstance
+com/atakmap/comms/TAKServerListener.getServers
 com/atakmap/coremap/filesystem/FileSystemUtils
 com/atakmap/coremap/filesystem/FileSystemUtils.getItem
 com/atakmap/net/AtakAuthenticationCredentials
@@ -343,13 +358,10 @@ fi/opendefence/atak/voice/audio/ipc/PlantIntentKt.armIntent
 fi/opendefence/atak/voice/audio/ipc/PlantIntentKt.permissionIntent
 fi/opendefence/atak/voice/audio/ipc/PlantIntentKt.plantIntent
 fi/opendefence/atak/voice/core/Link
-fi/opendefence/atak/voice/core/Link.BACKOFF
 fi/opendefence/atak/voice/core/Link.CLOSED
 fi/opendefence/atak/voice/core/Link.CONNECTING
 fi/opendefence/atak/voice/core/Link.REFUSED
 fi/opendefence/atak/voice/core/Link.SYNCED
-fi/opendefence/atak/voice/core/Link.ordinal
-fi/opendefence/atak/voice/core/Link.values
 fi/opendefence/atak/voice/core/Net
 fi/opendefence/atak/voice/core/Net.getAnswered
 fi/opendefence/atak/voice/core/Net.getEnter
@@ -361,6 +373,7 @@ fi/opendefence/atak/voice/core/Refusal.AUTHENTICATOR_FAIL
 fi/opendefence/atak/voice/core/Refusal.KICKED
 fi/opendefence/atak/voice/core/Refusal.LINK_LOST
 fi/opendefence/atak/voice/core/Refusal.NO_IDENTITY
+fi/opendefence/atak/voice/core/Refusal.NO_SERVER
 fi/opendefence/atak/voice/core/Refusal.OTHER_REJECT
 fi/opendefence/atak/voice/core/Refusal.SERVER_FULL
 fi/opendefence/atak/voice/core/Refusal.TLS
@@ -372,6 +385,7 @@ fi/opendefence/atak/voice/core/VoiceClient
 fi/opendefence/atak/voice/core/VoiceClient.<init>
 fi/opendefence/atak/voice/core/VoiceClient.connect
 fi/opendefence/atak/voice/core/VoiceClient.disconnect
+fi/opendefence/atak/voice/core/VoiceClient.getHost
 fi/opendefence/atak/voice/core/VoiceClient.join
 fi/opendefence/atak/voice/core/VoiceClient.keyUp
 fi/opendefence/atak/voice/core/VoiceClient.leave
@@ -503,6 +517,7 @@ java/lang/String.hashCode
 java/lang/String.length
 java/lang/String.substring
 java/lang/String.toCharArray
+java/lang/String.toLowerCase
 java/lang/String.toUpperCase
 java/lang/StringBuilder
 java/lang/StringBuilder.<init>
@@ -577,6 +592,8 @@ java/util/Map.get
 java/util/Map.put
 java/util/Set
 java/util/Set.contains
+java/util/Set.containsAll
+java/util/Set.isEmpty
 java/util/Set.iterator
 java/util/Set.retainAll
 java/util/UUID
@@ -614,6 +631,7 @@ kotlin/collections/CollectionsKt
 kotlin/collections/CollectionsKt.collectionSizeOrDefault
 kotlin/collections/CollectionsKt.contains
 kotlin/collections/CollectionsKt.emptyList
+kotlin/collections/CollectionsKt.first
 kotlin/collections/CollectionsKt.joinToString$default
 kotlin/collections/CollectionsKt.listOf
 kotlin/collections/CollectionsKt.listOfNotNull
@@ -621,6 +639,7 @@ kotlin/collections/CollectionsKt.plus
 kotlin/collections/CollectionsKt.sorted
 kotlin/collections/CollectionsKt.sortedWith
 kotlin/collections/CollectionsKt.throwCountOverflow
+kotlin/collections/CollectionsKt.toMutableList
 kotlin/collections/CollectionsKt.toSet
 kotlin/collections/MapsKt
 kotlin/collections/MapsKt.mapOf

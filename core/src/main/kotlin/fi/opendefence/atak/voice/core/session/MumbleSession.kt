@@ -152,7 +152,11 @@ internal class MumbleSession(
     }
 
     private fun connect(socket: Socket): SSLSocket {
-        socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+        try {
+            socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+        } catch (e: IOException) {
+            throw NoServer(e)
+        }
         socket.soTimeout = minOf(readTimeoutMs, READ_TIMEOUT_MS) // bounds the handshake and the wait for ServerSync
         socket.tcpNoDelay = true // voice frames are small and latency-bound
         val tls = Tls.secure(factory, socket, host, port)
@@ -280,3 +284,8 @@ private fun Socket.closeQuietly() {
         // closing is best effort; the socket is unusable either way
     }
 }
+
+/** The TCP connect to the voice server failed: [Refusals.classify] makes it [Refusal.NO_SERVER]. */
+internal class NoServer(
+    cause: IOException,
+) : IOException(cause)

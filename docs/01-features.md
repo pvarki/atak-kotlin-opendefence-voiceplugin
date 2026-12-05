@@ -17,9 +17,17 @@ the README is the one list of supported baselines, handsets, PTT devices and the
 - **One connection:** from ATAK's process to the voice server, `mumble.<domain>` for the TAK server `tak.<domain>`, on
   TCP port 64738 (Mumble's default). It carries the control messages and the voice, so there is no UDP. ODVoice
   announces Mumble 1.4.0, which gives it listeners while Murmur keeps the legacy voice framing.
-- **Which server:** the first TAK server that ATAK is connected to. With none, the pane says "Connect ATAK to the TAK
-  server first". A TAK server not named `tak.<domain>` has no voice server, and the pane says so. A new server or port
-  gets a new client.
+- **Which server:** voice uses a Deploy App TAK server, named `tak.<domain>`, that ATAK is connected to: the one the
+  user chose, while ATAK is connected to it, else the first connected one in ATAK's order. It asks nothing with one
+  server connected or none. With none connected the pane says "Connect ATAK to the TAK server first", and with only
+  other TAK servers connected it says "No service in connected TAK server". Voice never waits for a server. It dials
+  by itself as soon as ATAK connects to one. The question shows by itself only after a new TAK server connection was
+  imported into ATAK, once that server and another Deploy App server are connected, and until the user answers it (a
+  server, Cancel or Back). It never shows at the first start or because the pane opens. It offers the connected
+  servers and stores the choice. Settings > Server > TAK server for voice and
+  Tool Preferences open it too, while two or more are connected. A new server or port gets a new client.
+- **The net and its server:** the net you joined is stored with the TAK server you joined it on, and joined only
+  there, because `Teams/Red` exists on every deployment.
 - **The credential:** ATAK's client certificate, read from ATAK's own stores: the entry for that server first, then
   ATAK's default. It is read again before every connection, so a re-enrolled certificate applies at the next one. The
   p12 bytes and ODVoice's copy of the password are zeroed once loaded, and no field in `:app` holds the key.
@@ -33,7 +41,11 @@ the README is the one list of supported baselines, handsets, PTT devices and the
   checked before any Mumble message goes out.
 - **The link:** Closed, Connecting, Synced, Backoff or Refused. The pane shows it as a status line with a dot: green
   once synced with the audio service attached, amber on the way and while a refusal is retried, red when the link is
-  refused with no retry timer or the audio service is untrusted or refused, grey when off.
+  refused with no retry timer or the audio service is untrusted or refused, grey when off. The line reads Connecting…
+  until the device has been synced with that voice server once, and Reconnecting… after. When nothing answers at
+  `mumble.<domain>` on a server never synced (the name does not resolve or the connect fails), it reads "No service in
+  connected TAK server", with "ODVoice requires Deploy App Voice service." below the PTT card. Offline it reads
+  Connecting….
 - **Staying connected:** a Ping every 8 s, or every 20 s in power-saving mode, which adds delay but costs less battery.
   A change of ATAK's network redials at once, apart from a long backoff, which keeps its timer. A partial wake lock in
   ATAK's process keeps the Ping and the timeouts on time on a locked phone, and lapses on its own.
@@ -54,9 +66,9 @@ writes the AUDIT line of each refusal that has one, apart from `no_anchor`, whic
   `Teams/Red`. The root and every top-level channel, the platform's four containers `Units/`, `Missions/`, `Teams/`
   and `Roles/` among them, are never nets, and neither is a temporary channel, which any enrolled user can make. The
   root means "no net".
-- **Join:** pick a net in the pane: the NET header opens the list. The choice is stored, joined as soon as the server
-  allows it, and joined again after a reconnect. Talk is allowed only while the session is in the net the user last
-  joined.
+- **Join:** pick a net in the pane: the NET header opens the list. The choice is stored with the TAK server, joined as
+  soon as the server allows it, and joined again after a reconnect, on that TAK server only. Talk is allowed only while
+  the session is in the net the user last joined.
 - **Leave:** the top of the Nets page shows your net with a Leave button. It stops talk at once, forgets the stored
   net, and moves the session to the root ("no net") once the server allows Enter there, so the user no longer shows in
   the net and hears it only through a listen. For five seconds the row then offers Undo, which joins the same net
@@ -211,12 +223,13 @@ rate-limited.
   with an arrow that names the nets there you listen to or joined (Guard, and your own team and role by default); a
   tap unfolds or folds it, and the one holding your net starts unfolded. Members shows who is in your net.
 - **Settings:** Devices (the PTT device picker), TX/RX (PTT tones, Volume-up PTT, Headset PTT, VOX and its
-  sensitivity) and Server (Voice on and power-saving mode).
-- **ATAK's Settings > Tool Preferences > OD Voice Preferences:** the same settings, grouped as Connection (Voice on,
-  power-saving mode), PTT device (a page of its own with the selected device, Forget, Scan and the devices found),
-  Transmit (PTT tones, Volume-up PTT, Headset PTT) and Voice activation (VOX and its sensitivity, in a dialog), and
-  Help with the user manual where the build carries it. A change there acts as the pane's does; nothing is stored
-  twice.
+  sensitivity) and Server (TAK server for voice with Change, which works while two or more Deploy App servers are
+  connected, then Voice on and power-saving mode).
+- **ATAK's Settings > Tool Preferences > OD Voice Preferences:** the same settings, grouped as Connection (TAK server
+  for voice, which a tap changes while two or more Deploy App servers are connected, then Voice on and power-saving
+  mode), PTT device (a page of its own with the selected device, Forget, Scan and the devices found), Transmit (PTT
+  tones, Volume-up PTT, Headset PTT) and Voice activation (VOX and its sensitivity, in a dialog), and Help with the user
+  manual where the build carries it. A change there acts as the pane's does. Nothing is stored twice.
 - **Faults:** the audio service is not running, not trusted or refused, microphone permission is needed (with an Allow
   microphone button), "Open ATAK to restore PTT", the microphone failed, or Bluetooth is off.
 - **Plain text only:** every text goes through `setText`, never HTML. Reject and kick reasons and BLE device names are
@@ -232,13 +245,16 @@ button carries no badge. The [integration guide](02-integration-guide.md#odmains
 
 ## What is stored
 
-- **In ATAK's data directory:** the net you joined, the selected PTT device's address and the settings (PTT tones, Voice
-  on, power saving, VOX, VOX sensitivity, Volume-up PTT and Headset PTT). ATAK's Clear content removes the net and the
-  device. The listen toggles live in memory only.
+- **In ATAK's data directory:** the net you joined with its TAK server, the selected PTT device's address, the TAK
+  server you chose for voice, the Deploy App TAK servers ATAK has shown ODVoice (to notice a new one), whether a new
+  one still has to be asked about, the voice servers this device synced with and the settings (PTT tones, Voice on,
+  power saving, VOX, VOX sensitivity, Volume-up PTT and Headset PTT). ATAK's Clear content removes all of them except
+  the settings. The listen toggles live in memory only.
 - **In the APK's own no-backup directory:** VOX's pause mark and the time of the last AUDIT line, which keeps the AUDIT
   rate limits across a process restart.
 - **Never stored:** keys, passwords, audio and positions. The APK's own files are kept out of Android backup and
-  device transfer. ATAK's data directory, which holds the net, the device and the settings, follows ATAK's own rules.
+  device transfer. ATAK's data directory, which holds the net and its TAK server, the device, the chosen TAK server, the
+  known TAK servers, the pending question, the synced voice servers and the settings, follows ATAK's own rules.
 
 ## Not in ODVoice
 

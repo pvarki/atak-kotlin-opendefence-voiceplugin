@@ -113,10 +113,10 @@ class MumbleSessionTest {
     }
 
     @Test
-    fun `a refused connection ends as lost`() {
+    fun `a refused connection ends as no server`() {
         val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
         val session = rig.session(port).apply { start() }
-        assertEquals(Refusal.LINK_LOST, assertIs<Event.Ended>(rig.next()).refusal)
+        assertEquals(Refusal.NO_SERVER, assertIs<Event.Ended>(rig.next()).refusal)
         rig.assertExits(session)
     }
 

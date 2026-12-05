@@ -1,7 +1,9 @@
 package fi.opendefence.atak.voice
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Context
+import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
@@ -15,6 +17,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.ArrayAdapter
 import com.atak.plugins.impl.PluginContextProvider
 import com.atakmap.android.data.ClearContentRegistry
 import com.atakmap.android.maps.MapView
@@ -70,15 +73,22 @@ internal fun timePress(
  * registers, onStop unregisters (plan §11.5 f).
  *
  * It binds the voice service by signer ([PlantClient]) and, once the service attached, builds one voice client
- * per TAK server (host and port) on the `odvoice-core` scheduler, and a new one when the server changes (plan
- * §11.5 a, g). The client reads the identity inside its dial supplier before every dial, so no field here holds
- * a key or a Dial (J1). Incoming voice goes to the service, the service's frames to the client. The client's
- * canSpeak reaches the service only from `odvoice-core` ([CanTalkMirror]), so the service always ends on the
- * newest value, and the last value goes again after every (re)attach (plan §11.3). Every state also feeds the
- * auto-follow ([ListenFollower], plan §5.4), with the team and role read from ATAK's preferences on start and on
- * every change, and posted to `odvoice-core`, which alone uses them. The pane's listen toggles go there too, and
- * live in memory until the plugin stops. A net the client reports lost (`VoiceState.lostNet`: the server took the
- * session out of it, or it went away) leaves [VoicePrefs] on `odvoice-core`, so no later client joins it unasked (P26).
+ * for the TAK server voice uses on the `odvoice-core` scheduler, and a new one when that server changes (plan §11.5
+ * a, g). The client reads the identity inside its dial supplier before every dial, so no field here holds a key or a
+ * Dial (J1). Incoming voice goes to the service, the service's frames to the client. The client's canSpeak reaches
+ * the service only from `odvoice-core` ([CanTalkMirror]), so the service always ends on the newest value, and the
+ * last value goes again after every (re)attach (plan §11.3). Every state also feeds the auto-follow
+ * ([ListenFollower], plan §5.4), with the team and role read from ATAK's preferences on start and on every change,
+ * and posted to `odvoice-core`, which alone uses them. The pane's listen toggles go there too, and live in memory
+ * until the plugin stops. A net the client reports lost (`VoiceState.lostNet`: the server took the session out of it,
+ * or it went away) leaves [VoicePrefs] on `odvoice-core`, so no later client joins it unasked (P26).
+ *
+ * The TAK server ([pickServer]): voice uses a Deploy App TAK server ATAK is connected to, the user's choice while ATAK
+ * is connected to it, else the first one connected. With none connected the client goes, and the next change of
+ * ATAK's servers dials again. The question which server to use shows by itself only after a new TAK server connection
+ * was imported ([VoicePrefs.askFor]), once that server and another Deploy App server are connected, until the user
+ * answers it; Settings' Change asks it on request. The user's net is stored with the TAK server it was joined on and
+ * joined only there (J3).
  *
  * The PTT device picker: a scan asks the service to look for BLE PTT devices, after asking for the APK's Bluetooth
  * permissions if it lacks one; the user's choice goes to the service ([PlantClient.selectPtt]) and into
@@ -134,6 +144,7 @@ class VoicePlugin(
     private var pane: Pane? = null
     private var paneView: VoicePane? = null
     private var voiceStatus = ""
+    private var voiceHint = "" // what the problem line below the PTT card says about [voiceStatus], or empty
     private var voiceState: VoiceState? = null // the current client's last snapshot
     private var listens: Set<String> = emptySet() // the listens the core asks of the client, for the toggles
     private var audio = PlantLink.UNBOUND
@@ -161,6 +172,11 @@ class VoicePlugin(
 
     @Volatile private var wakeLock: PowerManager.WakeLock? = null // the core thread acquires and releases it
     private var server: TakServer? = null // the one the client was built for
+    private var servers: List<AtakServer> = emptyList() // ATAK's configured TAK servers, as last read
+    private var pick: Pick? = null // which server voice uses, from [servers] and the stored choice
+    private var serverDialog: AlertDialog? = null // android.app.AlertDialog
+    private var serverRows: ArrayAdapter<String>? = null // android.widget.ArrayAdapter: the open question's rows
+    private var shownOffered: List<AtakServer> = emptyList() // the servers those rows name, in order
     private var attached = false // the service attached since onStart: the client may dial (plan §11.5 a)
     private lateinit var canTalk: CanTalkMirror
     private var follower: ListenFollower<VoiceClient>? = null // main hands it to each core task; only those use it
@@ -188,6 +204,8 @@ class VoicePlugin(
                 SettingsView(
                     voiceOn = prefs?.voiceOff != true,
                     powerSaving = prefs?.powerSaving == true,
+                    server = serverLine(),
+                    serverChoosable = serverChoosable(servers),
                     tones = prefs?.tones == true,
                     volumeKeyPtt = prefs?.volumeKeyPtt == true,
                     headsetPtt = prefs?.headsetPtt == true,
@@ -215,11 +233,13 @@ class VoicePlugin(
             override fun scanPtt() = this@VoicePlugin.scanPtt()
 
             override fun pickPtt(address: String?) = this@VoicePlugin.pickPtt(address)
+
+            override fun chooseServer(window: Context) = askServer(window)
         }
 
     // ATAK calls its output listeners one after another, TAKServerListener's among them. A post reads the
     // server list once they have all run, and coalesces a burst of updates.
-    private val readHost = guardedTask("server update") { if (scheduler != null) rebuild(AtakIdentity.server()) }
+    private val readHost = guardedTask("server update") { if (scheduler != null) readServers() }
 
     // The pane opens on Main again when it hides or closes, which ends a press on the on-screen PTT.
     private val paneLifecycle =
@@ -229,8 +249,9 @@ class VoicePlugin(
             override fun onPaneClose() = guarded("pane") { paneView?.home() }
         }
 
-    // ATAK's clear content: the stored net and PTT device go (plan §7 S9 commit 7), the service lets the device go
-    // and stops its scan, and the picker forgets the devices it found, on main. XV's panic wipe left its preferences.
+    // ATAK's clear content: the stored net with its TAK server, the PTT device, the chosen and known TAK servers, the
+    // pending question and the synced voice servers go ([VoicePrefs.clear], plan §7 S9 commit 7), the service lets the device go and stops its scan, and the
+    // picker forgets the devices it found, on main. XV's panic wipe left its preferences.
     private val clearContent =
         object : ClearContentRegistry.ClearContentListener {
             override fun onClearContent(clearMaps: Boolean) =
@@ -241,6 +262,7 @@ class VoicePlugin(
                     main.post(
                         guardedTask("clear content") {
                             pttDevices.clear(null)
+                            hostMayHaveChanged() // the stored choice is gone
                             render()
                         },
                     )
@@ -289,7 +311,12 @@ class VoicePlugin(
             override fun onWindowFocusChanged(hasFocus: Boolean) =
                 guarded("focus") {
                     inFront = hasFocus
-                    if (hasFocus) arm() else plant?.setVolumeKey(volumeKeyOutside())
+                    if (hasFocus) {
+                        arm()
+                        askOnce()
+                    } else {
+                        plant?.setVolumeKey(volumeKeyOutside())
+                    }
                 }
         }
 
@@ -338,6 +365,7 @@ class VoicePlugin(
                     CommsMapComponent.getInstance()?.addOutputsChangedListener(outputs)
                     inFront = map.hasWindowFocus()
                     map.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+                    hostMayHaveChanged() // Settings show the server before the service attached
                     render()
                     // The voice client follows once the service attached (plantLinked).
                     plant =
@@ -397,6 +425,7 @@ class VoicePlugin(
             ToolsPreferenceFragment.unregister(VoicePreferencePage.KEY)
         }
         guarded("stop outputs") { CommsMapComponent.getInstance()?.removeOutputsChangedListener(outputs) }
+        guarded("stop dialog") { serverDialog?.dismiss() }
         guarded("stop clear content") { ClearContentRegistry.getInstance().unregisterListener(clearContent) }
         guarded("stop profile") { atakPrefs?.unregisterListener(profileChanged) }
         main.removeCallbacks(readHost)
@@ -433,6 +462,11 @@ class VoicePlugin(
         paneView = null
         client = null
         server = null
+        serverDialog = null
+        serverRows = null
+        shownOffered = emptyList()
+        servers = emptyList()
+        pick = null
         scheduler = null
         plant = null
         prefs = null
@@ -441,6 +475,7 @@ class VoicePlugin(
         attached = false
         audio = PlantLink.UNBOUND
         voiceStatus = ""
+        voiceHint = ""
         voiceState = null
         listens = emptySet()
         pttState = IVoiceListener.PTT_IDLE
@@ -529,6 +564,31 @@ class VoicePlugin(
         main.post(readHost)
     }
 
+    // Main: ATAK's TAK servers now; a new Deploy App server is an import, which asks once two are connected.
+    private fun readServers() {
+        servers = AtakIdentity.servers()
+        val known = prefs?.knownServers.orEmpty()
+        prefs?.saw(deployServers(servers).mapTo(HashSet()) { serverKey(it.server) }, importedKeys(known, servers))
+        rebuild(pickServer(servers, prefs?.server))
+        askOnce()
+        refreshQuestion()
+    }
+
+    // Main: an open question lists the servers connected now; with fewer than two left there is no choice, and it closes
+    // without an answer, so an import's question comes back once two are connected again.
+    private fun refreshQuestion() {
+        val rows = serverRows ?: return
+        val now = offeredServers(servers)
+        if (now == shownOffered) return
+        if (!serverChoosable(servers)) {
+            serverDialog?.let { open -> guarded("server dialog") { open.dismiss() } }
+            return
+        }
+        shownOffered = now
+        rows.clear()
+        rows.addAll(now.map { serverLabel(context, it) })
+    }
+
     // The service's state, on main. Each (re)attach clears the old PTT state, fault and VOX state, re-sends can-talk
     // from the core, and the selected PTT device and the settings from here; the first one lets the voice client dial. A refusal or an untrusted
     // signer holds until the plugin reloads: with no audio there is no voice session either (plan §11.5 a), so the
@@ -551,7 +611,7 @@ class VoicePlugin(
                 if (mapView?.hasWindowFocus() == true) arm()
                 if (!attached) {
                     attached = true
-                    rebuild(AtakIdentity.server())
+                    readServers()
                 }
             }
 
@@ -559,6 +619,7 @@ class VoicePlugin(
                 attached = false
                 dropClient()
                 voiceStatus = ""
+                voiceHint = ""
             }
 
             PlantLink.UNBOUND -> {} // BIND_AUTO_CREATE brings a restarted service back
@@ -660,6 +721,7 @@ class VoicePlugin(
         guarded("volume switch") { atakVolumeSwitch() }
         if (on) {
             voiceStatus = ""
+            voiceHint = ""
             p.bind()
             render()
         } else {
@@ -670,6 +732,7 @@ class VoicePlugin(
             dropClient()
             p.letGo()
             voiceStatus = context.getString(R.string.status_voice_off)
+            voiceHint = ""
             plantLinked(PlantLink.UNBOUND) // resets the service's state and renders
         }
     }
@@ -803,24 +866,118 @@ class VoicePlugin(
         mapView?.context?.startActivity(permissionIntent(context.packageName))
     }
 
-    // One client per TAK server: the same host and port keep their client, any change replaces it (plan §11.5 g).
-    // The port counts because ATAK keys the identity by it (AtakIdentity.read). Nothing dials before the service
-    // attached: without it there is no audio either way.
-    private fun rebuild(next: TakServer?) {
-        if (!attached) return
-        if (client != null && server == next) return
+    // One client per TAK server that voice uses: the same host and port keep their client, any change replaces it
+    // (plan §11.5 g). The port counts because ATAK keys the identity by it (AtakIdentity.read). Nothing dials before
+    // the service attached: without it there is no audio either way.
+    private fun rebuild(next: Pick) {
+        pick = next
+        if (!attached) return render()
+        val use = (next as? Pick.Use)?.server?.server
+        if (client != null && server == use) return render()
         dropClient()
         val core = scheduler ?: return
         val f = follower ?: return
-        if (next == null) {
-            show(context.getString(R.string.status_no_tak_server))
-            return
+        when (next) {
+            Pick.NoServer -> {
+                show(context.getString(R.string.status_no_tak_server))
+            }
+
+            Pick.NoVoice -> {
+                show(context.getString(R.string.status_no_voice_server), context.getString(R.string.status_voice_hint))
+            }
+
+            is Pick.Use -> {
+                dial(next.server.server, core, f)
+            }
         }
-        val voiceHost = VoiceHost.of(next.host)
-        if (voiceHost == null) {
-            show(context.getString(R.string.status_no_voice_server))
-            return
+    }
+
+    // The question by itself: only after a new TAK server connection was imported, once that server and another Deploy
+    // App server are connected, after the service attached, while ATAK's map is in front, where it can be seen, and
+    // while no question is open.
+    private fun askOnce() {
+        if (serverDialog != null || !attached || !inFront || !askNow(prefs?.askFor.orEmpty(), servers)) return
+        val map = mapView?.context ?: return
+        askServer(map)
+    }
+
+    // The question: the connected Deploy App TAK servers in a fresh dialog in [window], ATAK's map or Tool Preferences'
+    // page, which replaces an earlier one (that one may sit in the other window, or leaked with a rotation). It needs
+    // two connected. The user's answer, a server, Cancel or Back, answers the imports ([VoicePrefs.answered]); a close
+    // by the plugin does not, so their question comes back. A tap stores the choice and reads the servers again, which
+    // dials it. While it is open its rows follow the servers connected now ([refreshQuestion]).
+    private fun askServer(window: Context) {
+        if (!serverChoosable(servers)) return
+        val offered = offeredServers(servers)
+        serverDialog?.let { old -> guarded("server dialog") { old.dismiss() } }
+        shownOffered = offered
+        val rows =
+            ArrayAdapter(
+                window,
+                android.R.layout.select_dialog_item,
+                offered.map { serverLabel(context, it) }.toMutableList(),
+            )
+        serverRows = rows
+        serverDialog =
+            AlertDialog
+                .Builder(window)
+                .setTitle(context.getString(R.string.status_choose_server))
+                .setAdapter(
+                    rows,
+                    object : DialogInterface.OnClickListener {
+                        override fun onClick(
+                            d: DialogInterface,
+                            which: Int,
+                        ) = guarded("server") {
+                            prefs?.server = shownOffered[which].server
+                            prefs?.answered()
+                            hostMayHaveChanged()
+                        }
+                    },
+                ).setNegativeButton(
+                    context.getString(R.string.prefs_cancel),
+                    object : DialogInterface.OnClickListener {
+                        override fun onClick(
+                            d: DialogInterface,
+                            which: Int,
+                        ) = guarded("server") { prefs?.answered() }
+                    },
+                ).setOnCancelListener(
+                    object : DialogInterface.OnCancelListener {
+                        override fun onCancel(d: DialogInterface) = guarded("server") { prefs?.answered() }
+                    },
+                ).setOnDismissListener(
+                    object : DialogInterface.OnDismissListener {
+                        override fun onDismiss(d: DialogInterface) {
+                            guarded("server dialog") {
+                                if (serverDialog === d) {
+                                    serverDialog = null
+                                    serverRows = null
+                                    shownOffered = emptyList()
+                                }
+                            }
+                        }
+                    },
+                ).show()
+    }
+
+    // Settings' TAK server line: the server voice uses, else that no Deploy App TAK server is connected.
+    private fun serverLine(): String =
+        when (val p = pick) {
+            is Pick.Use -> serverLabel(context, p.server)
+            null -> ""
+            else -> context.getString(R.string.server_none_connected)
         }
+
+    // Main: the voice client for [next], the TAK server voice uses.
+    private fun dial(
+        next: TakServer,
+        core: ScheduledExecutorService,
+        f: ListenFollower<VoiceClient>,
+    ) {
+        val voiceHost =
+            VoiceHost.of(next.host)
+                ?: return // pickServer offers only tak.<domain> servers
         Log.i(TAG, "voice client for a new TAK server")
         val created =
             VoiceClient(
@@ -845,9 +1002,12 @@ class VoicePlugin(
                 main.post(
                     guardedTask("voice state") {
                         if (client === created) {
+                            // Only the change into SYNCED: a link that stays synced through Clear Content writes
+                            // nothing.
+                            if (enteredSync(voiceState, state)) prefs?.synced(created.host)
                             voiceState = state
                             listens = asked
-                            show(statusOf(state))
+                            showLink(state)
                         }
                     },
                 )
@@ -855,7 +1015,12 @@ class VoicePlugin(
         }
         created.onVoice = { session, opus, last -> guarded("voice frame") { plant?.play(session, opus, last) } }
         created.onKeyUp = { guarded("key-up") { plant?.prepare() } }
-        prefs?.netPath?.let(created::join) // the user's net, joined once the server allows it
+        // The user's net, only on the TAK server it was joined on (J3); a net from before servers were recorded is
+        // taken as this server's. It is joined once the server allows it.
+        prefs?.netOn(next)?.let { path ->
+            if (prefs?.netServer == null) prefs?.join(path, next)
+            created.join(path)
+        }
         client = created
         server = next
         created.connect()
@@ -869,12 +1034,17 @@ class VoicePlugin(
         server = null
         voiceState = null
         listens = emptySet()
+        paneView?.endUndo() // an Undo would join the left net on whichever server comes next (J3)
         old.disconnect()
         scheduler?.execute(guardedTask("can-talk") { canTalk.mirror(false) })
     }
 
-    private fun show(text: String) {
+    private fun show(
+        text: String,
+        hint: String = "",
+    ) {
         voiceStatus = text
+        voiceHint = hint
         render()
     }
 
@@ -882,11 +1052,12 @@ class VoicePlugin(
         val selected = prefs?.pttAddress
         paneView?.render(
             voiceStatus,
+            voiceHint,
             voiceState,
             audio,
             pttState,
             fault,
-            prefs?.netPath,
+            prefs?.netOn(server),
             listens,
             selected,
             pttDevices.rows(selected),
@@ -897,18 +1068,47 @@ class VoicePlugin(
             voxSensitivity(),
             prefs?.volumeKeyPtt == true,
             prefs?.headsetPtt == true,
+            serverLine(),
+            serverChoosable(servers),
         )
         guarded("preferences") { VoicePreferencePage.changed() }
     }
 
-    // The link and the TAK server; the PTT card names the net.
-    private fun statusOf(state: VoiceState): String =
-        when (state.link) {
-            Link.CLOSED -> context.getString(R.string.status_closed)
-            Link.CONNECTING -> context.getString(R.string.status_connecting)
-            Link.SYNCED -> context.getString(R.string.status_synced, server?.host.orEmpty())
-            Link.BACKOFF, Link.REFUSED -> reasonOf(state)
-        }
+    // Main's status line for the client's state, and the hint No service puts on the problem line below the PTT card.
+    private fun showLink(state: VoiceState) {
+        val known = client?.host?.let { it in prefs?.syncedHosts.orEmpty() } == true
+        val line = linkLineOf(state, known, watcher?.online != false)
+        val text =
+            when (line) {
+                LinkLine.CLOSED -> {
+                    context.getString(R.string.status_closed)
+                }
+
+                LinkLine.CONNECTING -> {
+                    context.getString(R.string.status_connecting)
+                }
+
+                LinkLine.RECONNECTING -> {
+                    context.getString(R.string.status_reconnecting)
+                }
+
+                LinkLine.NO_SERVICE -> {
+                    context.getString(R.string.status_no_voice_server)
+                }
+
+                LinkLine.SYNCED -> {
+                    context.getString(
+                        R.string.status_synced,
+                        (pick as? Pick.Use)?.server?.name ?: server?.host.orEmpty(),
+                    )
+                }
+
+                LinkLine.REFUSED -> {
+                    reasonOf(state)
+                }
+            }
+        show(text, if (line == LinkLine.NO_SERVICE) context.getString(R.string.status_voice_hint) else "")
+    }
 
     // The user's text for each refusal (plan §11.6); a kick shows the server's reason, cleaned by the core.
     private fun reasonOf(state: VoiceState): String =
@@ -917,7 +1117,7 @@ class VoicePlugin(
 
     private fun reasonOf(refusal: Refusal?): Int =
         when (refusal) {
-            null, Refusal.LINK_LOST -> R.string.status_reconnecting
+            null, Refusal.LINK_LOST, Refusal.NO_SERVER -> R.string.status_reconnecting
             Refusal.TLS -> R.string.refused_tls
             Refusal.NO_IDENTITY -> R.string.refused_identity
             Refusal.WRONG_USER_PW -> R.string.refused_wrong_user_pw
@@ -936,11 +1136,11 @@ class VoicePlugin(
                     VoicePane(
                         context = context,
                         join = { path ->
-                            prefs?.netPath = path
+                            server?.let { prefs?.join(path, it) }
                             client?.join(path)
                         },
                         leave = {
-                            prefs?.netPath = null
+                            prefs?.leave()
                             client?.leave()
                         },
                         listen = ::toggleListen,
@@ -955,6 +1155,7 @@ class VoicePlugin(
                         voxSensitivity = ::setVoxSensitivity,
                         volumeKeyPtt = ::setVolumeKeyPtt,
                         headsetPtt = ::setHeadsetPtt,
+                        chooseServer = { mapView?.context?.let(::askServer) },
                     )
                 paneView = view
                 render()

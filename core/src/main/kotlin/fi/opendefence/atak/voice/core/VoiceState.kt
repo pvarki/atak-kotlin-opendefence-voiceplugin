@@ -49,6 +49,12 @@ enum class Refusal(
     /** Any other Reject: None, WrongVersion, InvalidUsername, UsernameInUse. */
     OTHER_REJECT(Retry.NORMAL),
 
+    /**
+     * Nothing at the voice server's host: its name does not resolve, or the TCP connect fails (refused, unreachable or
+     * timed out). The TAK server's deployment may have no voice service.
+     */
+    NO_SERVER(Retry.NORMAL),
+
     /** An I/O error, EOF, a timeout, an oversized frame or any other SSLException. */
     LINK_LOST(Retry.NORMAL),
 }
