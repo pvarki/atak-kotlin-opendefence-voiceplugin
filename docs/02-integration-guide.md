@@ -92,7 +92,11 @@ Each Reject, removal and TLS failure writes one AUDIT line. A lost link and a fa
   server and port first, then ATAK's default). Their passwords come from ATAK's credentials store: for a certificate
   from the per-server entry, the entry for the server's host first, then the default; for ATAK's default certificate,
   the default.
-- **The server:** the first connected TAK server, and a signal when ATAK's outputs change.
+- **The servers:** ATAK's configured TAK servers (`TAKServerListener.getServers`): each one's connect string, name and
+  whether it is connected, and a signal when ATAK's outputs change. Voice uses a Deploy App server ATAK is connected
+  to: the user's choice while connected, else the first connected one, and it dials by itself when one connects. A
+  Deploy App server ODVoice has not seen before, while it has seen others, is an import of a new TAK server
+  connection, and the question which server to use shows once it and another Deploy App server are connected.
 - **The device UID:** `MapView.getDeviceUid()`, for the slot.
 - **Team and role:** `locationTeam` and `atakRoleType` in ATAK's default preferences, to follow `Teams/` and `Roles/`.
   The role key is not confirmed against ATAK yet, and a user who set neither gets `Cyan` and `Team Member`.
@@ -101,7 +105,8 @@ Each Reject, removal and TLS failure writes one AUDIT line. A lost link and a fa
   would cycle the map layers. It enables it again when either goes off and when the plugin stops.
 - **The plugin entry:** `IPlugin` from `assets/plugin.xml`, with a pane and a toolbar item. ODVoice never uses
   `AbstractPlugin`, `DropDownMapComponent` or `DropDownReceiver`.
-- **Clear content:** ATAK's clear content removes the stored net and PTT device.
+- **Clear content:** ATAK's clear content removes the stored net with its TAK server, the PTT device, the chosen TAK
+  server, the known TAK servers, the pending question and the synced voice servers.
 
 It writes none of ATAK's preferences, imports nothing and sends no CoT.
 
@@ -186,11 +191,11 @@ and gets that review.
 
 | Symptom                                     | Likely cause                                                                                                     |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Connect ATAK to the TAK server first        | ATAK has no connected TAK server                                                                                 |
+| Connect ATAK to the TAK server first        | ATAK is connected to no TAK server. Voice connects by itself once it is                                          |
 | No service in connected TAK server          | The TAK server is not named `tak.<domain>`, or nothing answers at `mumble.<domain>`: no Deploy App Voice service |
 | Audio service not trusted                   | The APK's signer is not one of the build's pinned service signers. Nothing was bound                             |
 | Audio service refused                       | The service refused ATAK: ATAK's signer or package is not pinned in this build                                   |
-| Audio service not running; PTT does nothing | The service's process ended, or is not bound yet. Android starts it again                                        |
+| Audio service not running, PTT does nothing | The service's process ended, or is not bound yet. Android starts it again                                        |
 | NO AUDIO                                    | The audio service is not attached                                                                                |
 | NO MIC, Microphone permission needed        | The APK lacks the microphone permission. Tap Allow microphone                                                    |
 | Open ATAK to restore PTT                    | The service is not armed. Only ATAK's window in front can arm it                                                 |

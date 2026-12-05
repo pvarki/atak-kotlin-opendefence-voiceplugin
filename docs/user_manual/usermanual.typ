@@ -36,6 +36,11 @@
       server with ATAK's own certificate, so there is nothing to sign in to: once ATAK is connected to the TAK server,
       voice connects by itself.
 
+      OD Voice uses a Deploy App TAK server ATAK is connected to. When you import a new TAK server connection, OD Voice
+      asks which server's voice to use once that server and another Deploy App TAK server are connected, offering the
+      connected ones. Change it later in the pane's *Settings → Server* (*TAK server for voice*, *Change*), or in
+      *Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences*.
+
       - Talk in one net at a time, the net you joined, and listen to other nets at the same time.
       - Talk with the on-screen PTT, a Bluetooth PTT button, the volume-up key, the Samsung Active Key, a headset's
         talk button, or by voice activation (VOX) on a headset.
@@ -44,17 +49,19 @@
       Open OD Voice from ATAK's toolbar, or from the *Voice* button on OD Main's thumb bar. The first time, tap *Allow
       microphone*: Android asks for OpenDefence Voice's microphone, nearby devices and notifications permissions.
       Allow them all.
-
-      == The Status Line
-
-      Beside the OD Voice title, the status says how voice is connected: *Connected* and the server's name with a
-      green dot; *Connecting…* (voice has not connected to this server before), *Reconnecting…* (it has) or a refusal
-      that is retried in amber; a refusal that needs you in red; *Not connected* or *Voice off* in grey. *Connect ATAK
-      to the TAK server first* means ATAK has no server connection yet. *No service in connected TAK server* means the
-      TAK server has no Deploy App Voice service, which OD Voice requires.
     ],
     "images/v1-main.png",
   )
+]
+
+#tak-slide[
+  == The Status Line
+
+  Beside the OD Voice title, the status says how voice is connected. A green dot and *Connected to \<server\>* mean
+  voice is connected. Amber shows *Connecting…* (voice has not connected to this server before), *Reconnecting…* (it
+  has) or a refusal that is retried. Red shows a refusal that needs you. Grey shows *Not connected* or *Voice off*. *Connect ATAK to the TAK
+  server first* means ATAK is not connected to a TAK server yet. *No service in connected TAK server* means the TAK
+  server has no Deploy App Voice service, which OD Voice requires.
 ]
 
 #tak-slide[
@@ -253,14 +260,25 @@
 
       *PTT tones*, *Volume-up PTT*, *Headset PTT*, *Voice activation (VOX)* and *VOX sensitivity*. See
       Talking and Voice Activation.
+    ],
+    "images/v5-settings-devices.png",
+  )
+]
 
-      == Server
+#tak-slide[
+  == Server
 
+  #with-shots(
+    [
+      - *TAK server for voice*: the TAK server whose voice OD Voice uses. *Change* lists the Deploy App TAK servers
+        ATAK is connected to, and is enabled when more than one is connected. OD Voice uses the server you chose while
+        ATAK is connected to it. Otherwise it uses another connected Deploy App TAK server, and goes back to yours
+        when it connects again. OD Voice remembers your net with the TAK server you joined it on, and joins it only
+        there.
       - *Voice on*: turn it off to stop all voice. Nothing is heard or sent, and the PTT device is disconnected. Turn it on to
         connect again.
       - *Enable power-saving mode*: the connection is checked less often. This adds delay but uses less battery.
     ],
-    "images/v5-settings-devices.png",
     "images/v7-settings-server.png",
   )
 ]
@@ -273,7 +291,8 @@
       The same settings are also in ATAK: *Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences*. A change there works
       as it does in the pane.
 
-      - *Connection*: *Voice on* and *Enable power-saving mode*.
+      - *Connection*: *TAK server for voice* (tap it to choose another server, when more than one Deploy App TAK
+        server is connected), then *Voice on* and *Enable power-saving mode*.
       - *PTT device*: a page of its own with the selected device, *Scan* and the devices found. Tap a device to use
         it.
       - *Transmit*: *PTT tones*, *Volume-up PTT* and *Headset PTT*.
@@ -292,8 +311,9 @@
 #tak-slide[
   = Privacy
 
-  - OD Voice stores the net you joined, the selected PTT device, which voice servers it connected to, and the
-    settings. *Leave* forgets the net. ATAK's *Clear Content* removes the net, the device and the servers.
+  - OD Voice stores the net you joined with its TAK server, the TAK server you chose, the TAK servers it has seen (to
+    notice a new one), the selected PTT device, the voice servers it connected to, and the settings. *Leave* forgets
+    the net. ATAK's *Clear Content* removes all of them except the settings.
   - Audio, keys, passwords and positions are never stored.
   - Other apps cannot use Android's playback capture to record the voice you hear, but an app that uses the
     microphone can hear the speaker. Use a headset where others may be recording.
@@ -304,8 +324,8 @@
     columns: (auto, 1fr),
     stroke: none,
     [Connect ATAK to the TAK server first], [Connect ATAK to your TAK server. Voice follows.],
-    [No service in connected TAK server], [Your TAK server offers no Deploy App Voice service. OD Voice requires it. Ask your
-      administrator.],
+    [No service in connected TAK server], [Your TAK server offers no Deploy App Voice service. OD Voice requires it.
+      Ask your administrator.],
     [Voice server not trusted], [The certificate does not match your unit's. Ask your administrator, then turn *Voice on* off and on.],
     [Voice setup error: certificate], [No valid certificate for voice. Check the server connection or enrol again, then turn *Voice on* off and on.],
     [Refused: revoked, voice disabled or certificate mismatch], [Ask your administrator. Voice retries every few
@@ -315,7 +335,16 @@
     [Voice server not ready], [Voice retries by itself.],
     [Voice server full], [Voice retries by itself.],
     [Voice server refused], [Voice retries by itself. If it keeps failing, ask your administrator.],
-    [Audio service not running; PTT does nothing], [Turn *Voice on* off and on, or restart ATAK.],
+  )
+]
+
+#tak-slide[
+  == Audio and PTT
+
+  #table(
+    columns: (auto, 1fr),
+    stroke: none,
+    [Audio service not running, PTT does nothing], [Turn *Voice on* off and on, or restart ATAK.],
     [Audio service not trusted, Audio service refused], [The plugin is not installed correctly. Reinstall it from
       where your unit gets its plugins, or ask your administrator.],
     [Microphone permission needed], [Tap *Allow microphone*, or allow it in Android's settings.],
