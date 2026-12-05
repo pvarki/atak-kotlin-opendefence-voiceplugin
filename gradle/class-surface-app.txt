@@ -80,6 +80,10 @@ android/content/res/Resources.newTheme
 android/graphics/Typeface
 android/graphics/Typeface.MONOSPACE
 android/graphics/drawable/Drawable
+android/graphics/drawable/GradientDrawable
+android/graphics/drawable/GradientDrawable.<init>
+android/graphics/drawable/GradientDrawable.setColor
+android/graphics/drawable/GradientDrawable.setShape
 android/net/ConnectivityManager
 android/net/ConnectivityManager$NetworkCallback
 android/net/ConnectivityManager$NetworkCallback.<init>
@@ -136,6 +140,9 @@ android/preference/PreferenceCategory.addPreference
 android/preference/PreferenceCategory.getContext
 android/preference/PreferenceCategory.removeAll
 android/preference/PreferenceFragment
+android/text/TextUtils
+android/text/TextUtils$TruncateAt
+android/text/TextUtils$TruncateAt.END
 android/util/DisplayMetrics
 android/util/DisplayMetrics.density
 android/util/Log
@@ -176,7 +183,6 @@ android/view/ViewTreeObserver.removeOnWindowFocusChangeListener
 android/widget/Button
 android/widget/Button.<init>
 android/widget/Button.performClick
-android/widget/Button.setBackgroundResource
 android/widget/Button.setContentDescription
 android/widget/Button.setEnabled
 android/widget/Button.setSelected
@@ -188,11 +194,16 @@ android/widget/CheckBox.isChecked
 android/widget/CheckBox.setChecked
 android/widget/CheckBox.setContentDescription
 android/widget/CheckBox.setText
-android/widget/CheckBox.setTextColor
+android/widget/CompoundButton
+android/widget/CompoundButton.isChecked
+android/widget/CompoundButton.setChecked
 android/widget/FrameLayout
 android/widget/FrameLayout$LayoutParams
 android/widget/FrameLayout$LayoutParams.<init>
 android/widget/FrameLayout.addView
+android/widget/ImageView
+android/widget/ImageView.<init>
+android/widget/ImageView.setImageResource
 android/widget/LinearLayout
 android/widget/LinearLayout$LayoutParams
 android/widget/LinearLayout$LayoutParams.<init>
@@ -201,6 +212,7 @@ android/widget/LinearLayout$LayoutParams.topMargin
 android/widget/LinearLayout.<init>
 android/widget/LinearLayout.addView
 android/widget/LinearLayout.removeAllViews
+android/widget/LinearLayout.setBackground
 android/widget/LinearLayout.setBackgroundResource
 android/widget/LinearLayout.setContentDescription
 android/widget/LinearLayout.setGravity
@@ -219,11 +231,16 @@ android/widget/SeekBar.setPadding
 android/widget/SeekBar.setProgress
 android/widget/TextView
 android/widget/TextView.<init>
+android/widget/TextView.getContext
+android/widget/TextView.setBackground
 android/widget/TextView.setContentDescription
+android/widget/TextView.setEllipsize
+android/widget/TextView.setMaxLines
 android/widget/TextView.setPadding
 android/widget/TextView.setPaddingRelative
 android/widget/TextView.setText
 android/widget/TextView.setTextColor
+android/widget/TextView.setTextSize
 android/widget/TextView.setTypeface
 com/atak/plugins/impl/PluginContextProvider
 com/atak/plugins/impl/PluginContextProvider.getPluginContext
@@ -430,6 +447,8 @@ java/io/ByteArrayInputStream.<init>
 java/io/File
 java/io/File.getPath
 java/io/InputStream
+java/lang/Appendable
+java/lang/Appendable.append
 java/lang/Boolean
 java/lang/Boolean.booleanValue
 java/lang/Boolean.hashCode
@@ -437,6 +456,8 @@ java/lang/Boolean.valueOf
 java/lang/CharSequence
 java/lang/CharSequence.charAt
 java/lang/CharSequence.length
+java/lang/Character
+java/lang/Character.isLetterOrDigit
 java/lang/Class
 java/lang/Class.getSimpleName
 java/lang/ClassCastException
@@ -460,6 +481,7 @@ java/lang/Iterable.iterator
 java/lang/Long
 java/lang/Long.valueOf
 java/lang/Math
+java/lang/Math.floorMod
 java/lang/Math.min
 java/lang/NoSuchFieldError
 java/lang/Number
@@ -481,6 +503,7 @@ java/lang/String.hashCode
 java/lang/String.length
 java/lang/String.substring
 java/lang/String.toCharArray
+java/lang/String.toUpperCase
 java/lang/StringBuilder
 java/lang/StringBuilder.<init>
 java/lang/StringBuilder.append
@@ -542,6 +565,8 @@ java/util/List.indexOf
 java/util/List.isEmpty
 java/util/List.iterator
 java/util/List.size
+java/util/Locale
+java/util/Locale.ROOT
 java/util/Map
 java/util/Map$Entry
 java/util/Map$Entry.getKey
@@ -647,4 +672,5 @@ kotlin/text/StringsKt.startsWith
 kotlin/text/StringsKt.startsWith$default
 kotlin/text/StringsKt.substringAfterLast$default
 kotlin/text/StringsKt.substringBefore$default
+kotlin/text/StringsKt.take
 kotlin/text/StringsKt.trim

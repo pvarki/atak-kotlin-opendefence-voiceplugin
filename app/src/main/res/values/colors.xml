@@ -1,16 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Derived from TAK-XVoice app/src/main/res/values/colors.xml at odvoice-port-base (f0209df), Copyright 2026 XV
-     contributors; modified by OpenDefence. The pane's palette: dark surfaces, one accent, and the status colours. -->
+<!-- The pane's palette: OD Matrix's (its app/src/main/res/values/colors.xml), so the OpenDefence plugins look alike,
+     and two of voice's own. Dark, for use beside ATAK's map. -->
 <resources>
-    <color name="od_bg">#0E1216</color>
-    <color name="od_surface">#1A2028</color>
-    <color name="od_surface_alt">#252D38</color>
-    <color name="od_text">#E8ECF1</color>
-    <color name="od_text_dim">#9AA5B3</color>
-    <color name="od_accent">#36C5FF</color>
-    <color name="od_ok">#3DDC84</color>
-    <color name="od_warn">#FFB300</color>
-    <color name="od_err">#FF5252</color>
-    <!-- The transmitting PTT: deeper than od_err, so its light text reads at more than 4.5:1. -->
-    <color name="od_tx">#C62828</color>
+    <color name="pane">#FF15191C</color>
+    <color name="line">#FF2E363C</color>
+    <color name="text">#FFEEF2F4</color>
+    <color name="muted">#FFA9B4BA</color>
+    <color name="accent">#FF3FD6E8</color>
+    <color name="accent_dim">#FF1E5F68</color>
+    <color name="on_accent">#FF062126</color>
+    <color name="danger">#FFF4998C</color>
+    <color name="danger_fill">#FF2B1E1C</color>
+    <color name="danger_text">#FFF6DCD6</color>
+    <color name="warn_button">#FFE8B93F</color>
+    <color name="field">#FF1F2529</color>
+    <color name="chip">#FF2A3237</color>
+    <color name="track">#66A9B4BA</color>
+    <!-- Voice's own: the status dot once synced, and the transmitting PTT, deep enough for light text at 4.99:1. -->
+    <color name="ok">#FF3DDC84</color>
+    <color name="tx">#FFC62828</color>
 </resources>

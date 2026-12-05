@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text on the pane's controls: muted while a control is disabled. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/muted" android:state_enabled="false" />
+    <item android:color="@color/text" />
+</selector>

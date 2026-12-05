@@ -7,8 +7,8 @@
 
     <!-- The pane's controls, after TAK-XVoice's main view and settings (odvoice-port-base, f0209df). -->
     <style name="OdButton">
-        <item name="android:background">@drawable/od_button_bg</item>
-        <item name="android:textColor">@color/od_text_states</item>
+        <item name="android:background">@drawable/od_members_bg</item>
+        <item name="android:textColor">@color/text_states</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:gravity">center</item>
@@ -17,49 +17,103 @@
         <item name="android:paddingEnd">16dp</item>
     </style>
 
-    <!-- A net's Join, and Leave or Undo above the nets: one width, so they line up whatever their label. -->
-    <style name="OdAction" parent="OdButton">
-        <item name="android:minWidth">80dp</item>
-        <item name="android:paddingStart">12dp</item>
-        <item name="android:paddingEnd">12dp</item>
+    <!-- OD Matrix's header: a 48 dp icon button, and the title beside it. -->
+    <style name="OdIconButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">center</item>
     </style>
 
-    <style name="OdBack">
-        <item name="android:background">@android:color/transparent</item>
-        <item name="android:textColor">@color/od_text</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:minWidth">48dp</item>
-        <item name="android:minHeight">44dp</item>
-        <item name="android:text">@string/back</item>
-        <item name="android:contentDescription">@string/back_desc</item>
-    </style>
-
-    <style name="OdTitle">
-        <item name="android:textColor">@color/od_text</item>
-        <item name="android:textSize">20sp</item>
-        <item name="android:textStyle">bold</item>
+    <style name="OdHeaderTitle">
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">17sp</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
         <item name="android:accessibilityHeading">true</item>
     </style>
 
+    <!-- OD Matrix's text button: an action in the accent, without a box. -->
+    <style name="OdTextButton">
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:textColor">@color/text_states_accent</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+    </style>
+
+    <!-- Leave: an action in the danger colour, muted while there is no net to leave. -->
+    <style name="OdDangerButton" parent="OdTextButton">
+        <item name="android:textColor">@color/leave_text</item>
+    </style>
+
+    <!-- OD Matrix's pill: the one main action of a row, as a net's Join. -->
+    <style name="OdPill">
+        <item name="android:background">@drawable/od_pill_bg</item>
+        <item name="android:textColor">@color/pill_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">80dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+    </style>
+
+    <!-- An action pill (Scan): disabled, it goes flat and muted rather than the dimmed accent of a Joined net. -->
+    <style name="OdPillAction" parent="OdPill">
+        <item name="android:background">@drawable/od_pill_action_bg</item>
+        <item name="android:textColor">@color/pill_action_text</item>
+    </style>
+
+    <!-- OD Matrix's scope chip: a choice, the accent once chosen (a checked Listen, the shown settings tab). -->
+    <style name="OdChip">
+        <item name="android:background">@drawable/od_chip_bg</item>
+        <item name="android:button">@null</item>
+        <item name="android:textColor">@color/chip_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+    </style>
+
+    <!-- A setting: its title, and at the end a switch drawn on a checkbox, so the whole title line toggles it and a
+         drag never changes the look without the setting (a platform Switch's drag skips the click). -->
+    <style name="OdSettingSwitch">
+        <item name="android:button">@null</item>
+        <item name="android:background">@null</item>
+        <item name="android:drawableEnd">@drawable/od_switch</item>
+        <item name="android:drawablePadding">12dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <!-- OD Matrix's section heading: small muted capitals. -->
     <style name="OdSection">
-        <item name="android:textColor">@color/od_accent</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.1</item>
-        <item name="android:paddingTop">12dp</item>
-        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:paddingTop">16dp</item>
+        <item name="android:paddingBottom">6dp</item>
         <item name="android:accessibilityHeading">true</item>
     </style>
 
     <style name="OdText">
-        <item name="android:textColor">@color/od_text</item>
+        <item name="android:textColor">@color/text</item>
         <item name="android:textSize">15sp</item>
     </style>
 
     <style name="OdDim">
-        <item name="android:textColor">@color/od_text_dim</item>
-        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:textSize">13sp</item>
     </style>
 </resources>

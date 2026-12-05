@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A chip's text: dark on the accent once chosen (a checked Listen, the shown settings tab). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/on_accent" android:state_checked="true" />
+    <item android:color="@color/on_accent" android:state_selected="true" />
+    <item android:color="@color/text" />
+</selector>

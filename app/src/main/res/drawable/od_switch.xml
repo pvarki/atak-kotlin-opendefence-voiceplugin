@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A setting's switch, drawn on its checkbox: a pill track with a round thumb, the accent and the thumb at the end
+     when on, the chip colour and the thumb at the start when off. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/accent" />
+                    <corners android:radius="14dp" />
+                    <size
+                        android:width="52dp"
+                        android:height="28dp" />
+                </shape>
+            </item>
+            <item
+                android:width="20dp"
+                android:height="20dp"
+                android:end="4dp"
+                android:gravity="end|center_vertical">
+                <shape android:shape="oval">
+                    <solid android:color="@color/on_accent" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/chip" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="@color/line" />
+                    <corners android:radius="14dp" />
+                    <size
+                        android:width="52dp"
+                        android:height="28dp" />
+                </shape>
+            </item>
+            <item
+                android:width="20dp"
+                android:height="20dp"
+                android:gravity="start|center_vertical"
+                android:start="4dp">
+                <shape android:shape="oval">
+                    <solid android:color="@color/muted" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

@@ -5,6 +5,8 @@ package fi.opendefence.atak.voice
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -12,7 +14,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -27,13 +31,13 @@ import fi.opendefence.atak.voice.core.identity.Username
 /**
  * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
- * - Main: the connection line and its status dot ([dotOf]); the PTT card: the net the session is in (a tap opens
+ * - Main: beside the title, the connection line and its status dot ([dotOf]); under the header, the service's
+ *   faults, with "Allow microphone" on FAULT_MIC_PERMISSION, pinned so they always show; then the page's one
+ *   scroll, which holds the PTT card: the net the session is in (a tap opens
  *   Nets), one line for the user's net lost, or a join refused or on its way ([joinOf]), or else who talks in that
  *   net ([talkersOf]), the member count (a tap opens Members) and the PTT, whose face says whether a press can go
  *   out and what the burst is doing ([pttFaceOf], with a haptic tick when it goes on the air, nears the cap or is
- *   denied); below the card, in the page's only scroll, the service's faults, with "Allow microphone" on
- *   FAULT_MIC_PERMISSION, VOX's line ([voxLineOf]), and the nets we listen to, each with who talks there. Nothing
- *   above the PTT changes height, so the PTT never moves.
+ *   denied); below the card, VOX's line ([voxLineOf]) and the nets we listen to, each with who talks there.
  * - Nets: a heading per container, then each net with a join where Enter allows it, the net the server put the
  *   session in too, and a listen toggle where it is listenable ([netTree]); a join returns to Main. Above the list,
  *   the joined net with its Leave ([leave]), which ends the join and stays on Nets, where the row then offers Undo for
@@ -59,8 +63,9 @@ import fi.opendefence.atak.voice.core.identity.Username
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
  * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: the PTT sits
- * outside Main's only scroll, and on the press it asks every ancestor, ATAK's pane container too, not to take the
- * gesture over.
+ * in Main's scroll (the owner's choice: a swipe that starts on the PTT presses it rather than scrolls), and on the
+ * press it asks every ancestor, the scroll and ATAK's pane container too, not to take the gesture over, so a hold
+ * that drifts never scrolls.
  * A pane that closes or hides during a press releases it ([release]), and so does leaving Main.
  */
 internal class VoicePane(
@@ -112,17 +117,17 @@ internal class VoicePane(
             Tab.TXRX to (view.findViewById<Button>(R.id.tab_txrx) to view.findViewById(R.id.section_txrx)),
             Tab.SERVER to (view.findViewById<Button>(R.id.tab_server) to view.findViewById(R.id.section_server)),
         )
-    private val voiceOnBox: CheckBox = view.findViewById(R.id.voice_on)
-    private val powerSavingBox: CheckBox = view.findViewById(R.id.power_saving)
+    private val voiceOnBox: CompoundButton = view.findViewById(R.id.voice_on)
+    private val powerSavingBox: CompoundButton = view.findViewById(R.id.power_saving)
     private val pttDevice: TextView = view.findViewById(R.id.ptt_device)
     private val pttForget: Button = view.findViewById(R.id.ptt_forget)
     private val pttDevices: LinearLayout = view.findViewById(R.id.ptt_devices)
     private val scanStatus: TextView = view.findViewById(R.id.scan_status)
     private val pttScan: Button = view.findViewById(R.id.ptt_scan)
-    private val pttTones: CheckBox = view.findViewById(R.id.ptt_tones)
-    private val volumeKeyBox: CheckBox = view.findViewById(R.id.volume_key_ptt)
-    private val headsetBox: CheckBox = view.findViewById(R.id.headset_ptt)
-    private val voxBox: CheckBox = view.findViewById(R.id.vox)
+    private val pttTones: CompoundButton = view.findViewById(R.id.ptt_tones)
+    private val volumeKeyBox: CompoundButton = view.findViewById(R.id.volume_key_ptt)
+    private val headsetBox: CompoundButton = view.findViewById(R.id.headset_ptt)
+    private val voxBox: CompoundButton = view.findViewById(R.id.vox)
     private val voxStatus: TextView = view.findViewById(R.id.vox_status)
     private val voxSensitivityBar: SeekBar = view.findViewById(R.id.vox_sensitivity)
     private val voxDefault: Button = view.findViewById(R.id.vox_default)
@@ -286,7 +291,7 @@ internal class VoicePane(
         face = next
         pttButton.setText(context.getString(next.label))
         pttButton.setBackgroundResource(next.background)
-        pttButton.setTextColor(context.getColorStateList(if (next.darkText) R.color.od_bg else R.color.od_text_states))
+        pttButton.setTextColor(context.getColorStateList(if (next.darkText) R.color.on_accent else R.color.text_states))
         val denial = setOf(PttFace.DENIED, PttFace.RELEASE)
         val tick =
             when {
@@ -404,10 +409,10 @@ internal class VoicePane(
         scanStatus.isVisible = status != null
         val (text, color) =
             when (status) {
-                ScanStatus.VOICE_OFF -> R.string.status_voice_off to R.color.od_text_dim
-                ScanStatus.BLUETOOTH_OFF -> R.string.fault_bluetooth_off to R.color.od_err
-                ScanStatus.SCANNING -> R.string.scan_running to R.color.od_text_dim
-                ScanStatus.NONE_FOUND -> R.string.scan_none to R.color.od_text_dim
+                ScanStatus.VOICE_OFF -> R.string.status_voice_off to R.color.muted
+                ScanStatus.BLUETOOTH_OFF -> R.string.fault_bluetooth_off to R.color.danger
+                ScanStatus.SCANNING -> R.string.scan_running to R.color.muted
+                ScanStatus.NONE_FOUND -> R.string.scan_none to R.color.muted
                 null -> return
             }
         scanStatus.setText(context.getString(text))
@@ -426,12 +431,12 @@ internal class VoicePane(
     ) {
         val (text, color) =
             when {
-                join == Join.LOST -> context.getString(R.string.net_lost, net) to R.color.od_err
-                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, net) to R.color.od_err
-                join == Join.JOINING -> context.getString(R.string.net_joining, net) to R.color.od_text_dim
-                here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.od_accent
-                join == Join.NOT_JOINED -> context.getString(R.string.net_not_joined, net) to R.color.od_warn
-                else -> "" to R.color.od_text_dim
+                join == Join.LOST -> context.getString(R.string.net_lost, net) to R.color.danger
+                join == Join.NO_ACCESS -> context.getString(R.string.net_no_access, net) to R.color.danger
+                join == Join.JOINING -> context.getString(R.string.net_joining, net) to R.color.muted
+                here.isNotEmpty() -> context.getString(R.string.talking, callsigns(here)) to R.color.accent
+                join == Join.NOT_JOINED -> context.getString(R.string.net_not_joined, net) to R.color.warn_button
+                else -> "" to R.color.muted
             }
         cardLine.setText(text)
         cardLine.setTextColor(context.getColor(color))
@@ -468,7 +473,7 @@ internal class VoicePane(
         leaveButton.setText(context.getString(if (left != null) R.string.net_undo else R.string.net_leave))
         leaveButton.contentDescription =
             net?.let { context.getString(if (left != null) R.string.net_undo_desc else R.string.net_leave_desc, it) }
-        leaveButton.setBackgroundResource(if (left != null) R.drawable.od_button_bg else R.drawable.od_button_leave_bg)
+        leaveButton.setTextColor(context.getColorStateList(if (left != null) R.color.text_states_accent else R.color.leave_text))
     }
 
     // Ends any press first: off Main none can be held, so only leaving Main and [home] end one.
@@ -483,8 +488,6 @@ internal class VoicePane(
             val on = tab == shown
             section.isVisible = on
             button.isSelected = on
-            button.setBackgroundResource(if (on) R.drawable.od_tab_active_bg else R.drawable.od_button_bg)
-            button.setTextColor(context.getColor(if (on) R.color.od_bg else R.color.od_text))
         }
     }
 
@@ -517,6 +520,7 @@ internal class VoicePane(
             line.orientation = LinearLayout.HORIZONTAL
             line.gravity = Gravity.CENTER_VERTICAL
             line.minimumHeight = (ROW_MIN_DP * context.resources.displayMetrics.density).toInt()
+            line.background = context.getDrawable(R.drawable.od_row_bg)
             val name =
                 text(
                     R.style.OdText,
@@ -527,6 +531,9 @@ internal class VoicePane(
                     },
                 )
             name.typeface = Typeface.MONOSPACE
+            name.maxLines = 2 // similar names stay told apart, and "listening" and blocked paths keep their end
+            name.ellipsize = TextUtils.TruncateAt.END
+            if (row.blocked) name.setTextColor(context.getColor(R.color.muted))
             name.setPaddingRelative(((row.depth - 1) * indent).toInt(), 0, 0, 0)
             line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (row.enter) line.addView(joinButton(row), spaced())
@@ -547,7 +554,7 @@ internal class VoicePane(
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.minimumHeight = (ROW_MIN_DP * density).toInt()
-        bar.setBackgroundResource(R.drawable.od_button_bg)
+        bar.setBackgroundResource(R.drawable.od_row_bg)
         val pad = (ROW_PAD_DP * 1.5f * density).toInt()
         bar.setPadding(pad, 0, pad, 0)
         val name = text(R.style.OdText, container)
@@ -557,7 +564,7 @@ internal class VoicePane(
         val active = text(R.style.OdDim, summary)
         active.setPaddingRelative(pad, 0, pad, 0)
         bar.addView(active, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(text(R.style.OdText, context.getString(if (open) R.string.group_open else R.string.group_folded)))
+        bar.addView(ImageView(context).apply { setImageResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down) })
         val label = if (summary.isEmpty()) container else "$container, $summary"
         bar.contentDescription = context.getString(if (open) R.string.group_open_desc else R.string.group_folded_desc, label)
         bar.onClick("fold") {
@@ -572,7 +579,7 @@ internal class VoicePane(
     }
 
     private fun joinButton(row: NetRow): Button {
-        val button = Button(context, null, 0, R.style.OdAction)
+        val button = Button(context, null, 0, R.style.OdPill)
         button.setText(context.getString(if (row.joined) R.string.net_joined else R.string.net_join))
         // Names the net for TalkBack, and whether the user is in it.
         button.contentDescription = context.getString(if (row.joined) R.string.net_joined_desc else R.string.net_join_desc, row.path)
@@ -587,8 +594,7 @@ internal class VoicePane(
     }
 
     private fun listenToggle(row: NetRow): CheckBox {
-        val toggle = CheckBox(context) // the platform's style draws the box; OdText would replace it
-        toggle.setTextColor(context.getColor(R.color.od_text))
+        val toggle = CheckBox(context, null, 0, R.style.OdChip) // a chip, still announced as a checkbox
         toggle.setText(context.getString(R.string.net_listen))
         toggle.contentDescription = context.getString(R.string.net_listen_desc, row.path)
         toggle.isChecked = row.listened
@@ -609,20 +615,33 @@ internal class VoicePane(
         membersTitle.setText(path ?: context.getString(R.string.net_none))
         membersList.removeAllViews()
         if (rows.isEmpty()) {
-            membersList.addView(text(R.style.OdDim, context.getString(R.string.members_none)))
+            membersList.addView(
+                text(R.style.OdDim, context.getString(R.string.members_none)).apply {
+                    textSize = EMPTY_TEXT_SP
+                    val pad = (EMPTY_PAD_DP * context.resources.displayMetrics.density).toInt()
+                    setPadding(0, pad, 0, pad)
+                },
+            )
             return
         }
         for ((name, talking) in rows) {
             val callsign = Username.callsign(name)
-            val line = text(R.style.OdText, if (talking) context.getString(R.string.talking, callsign) else callsign)
-            line.typeface = Typeface.MONOSPACE
+            val row = PluginLayoutInflater.inflate(context, R.layout.member_row, null)
+            val avatar = row.findViewById<TextView>(R.id.member_avatar)
+            avatar.setText(initials(callsign))
+            avatar.background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(avatarFill(callsign).toInt())
+                }
+            val line = row.findViewById<TextView>(R.id.member_name)
+            line.setText(if (talking) context.getString(R.string.talking, callsign) else callsign)
             if (talking) {
-                line.setTextColor(context.getColor(R.color.od_accent))
-                line.contentDescription = context.getString(R.string.talking_desc, callsign)
+                line.setTextColor(context.getColor(R.color.accent))
+                row.contentDescription = context.getString(R.string.talking_desc, callsign)
             }
-            val pad = (ROW_PAD_DP * context.resources.displayMetrics.density).toInt()
-            line.setPadding(0, pad, 0, pad)
-            membersList.addView(line)
+            row.findViewById<View>(R.id.member_talking).isVisible = talking
+            membersList.addView(row)
         }
     }
 
@@ -647,8 +666,10 @@ internal class VoicePane(
             val line = LinearLayout(context)
             line.orientation = LinearLayout.HORIZONTAL
             line.gravity = Gravity.CENTER_VERTICAL
+            line.minimumHeight = (ROW_MIN_DP * context.resources.displayMetrics.density).toInt()
+            line.setBackgroundResource(R.drawable.od_row_bg)
             line.addView(text(R.style.OdText, label(device)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val use = Button(context, null, 0, R.style.OdButton)
+            val use = Button(context, null, 0, R.style.OdTextButton)
             use.setText(context.getString(R.string.ptt_use))
             use.contentDescription = context.getString(R.string.ptt_use_desc, label(device))
             use.onClick("ptt use") { pickPtt(device.address) }
@@ -716,7 +737,9 @@ internal class VoicePane(
     private companion object {
         const val PTT_TEXT_SP = 18f
         const val INDENT_DP = 16
-        const val ROW_MIN_DP = 48
+        const val ROW_MIN_DP = 56
+        const val EMPTY_TEXT_SP = 15f
+        const val EMPTY_PAD_DP = 18
         const val ROW_PAD_DP = 8
         const val ROW_GAP_DP = 8
         const val UNDO_MS = 5_000L

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OD Matrix's flat list row: a line under it, the chip colour while pressed. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <layer-list>
+            <item>
+                <color android:color="@color/chip" />
+            </item>
+            <item
+                android:height="1dp"
+                android:gravity="bottom">
+                <color android:color="@color/line" />
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item
+                android:height="1dp"
+                android:gravity="bottom">
+                <color android:color="@color/line" />
+            </item>
+        </layer-list>
+    </item>
+</selector>

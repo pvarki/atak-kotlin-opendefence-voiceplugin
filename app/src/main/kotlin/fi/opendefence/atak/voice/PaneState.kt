@@ -13,11 +13,20 @@ internal enum class Dot { OK, BUSY, BAD, OFF }
 /** The colour of [dot]. */
 internal fun colorOf(dot: Dot): Int =
     when (dot) {
-        Dot.OK -> R.color.od_ok
-        Dot.BUSY -> R.color.od_warn
-        Dot.BAD -> R.color.od_err
-        Dot.OFF -> R.color.od_text_dim
+        Dot.OK -> R.color.ok
+        Dot.BUSY -> R.color.warn_button
+        Dot.BAD -> R.color.danger
+        Dot.OFF -> R.color.muted
     }
+
+// A member's avatar, as OD Matrix draws one: muted fills that keep light initials readable on the dark pane.
+private val AVATARS = longArrayOf(0xFF2C4D55, 0xFF3C4130, 0xFF3A2D4A, 0xFF4A3A2A, 0xFF2D3F5C, 0xFF4A2D36)
+
+/** The first two letters or digits of [callsign], upper-cased, as OD Matrix's avatars show them. */
+internal fun initials(callsign: String): String = callsign.filter(Char::isLetterOrDigit).take(2).uppercase()
+
+/** The avatar's fill for [key], steady across renders. */
+internal fun avatarFill(key: String): Long = AVATARS[Math.floorMod(key.hashCode(), AVATARS.size)]
 
 internal fun dotOf(
     voice: VoiceState?,

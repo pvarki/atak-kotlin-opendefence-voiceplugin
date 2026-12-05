@@ -2,6 +2,6 @@
 <!-- The PTT in the last seconds before the cap: an amber fill, under dark text. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="@color/od_warn" />
-    <corners android:radius="8dp" />
+    <solid android:color="@color/warn_button" />
+    <corners android:radius="14dp" />
 </shape>
