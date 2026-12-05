@@ -4,10 +4,11 @@
     <!-- Voice status in the pane (plan §11.6). -->
     <string name="status_no_tak_server">Yhdistä ATAK ensin TAK-palvelimeen</string>
     <string name="status_no_voice_server">Ei palvelua yhdistetyllä TAK-palvelimella</string>
+    <string name="status_choose_server">Valitse TAK-palvelin puheelle</string>
     <string name="status_voice_hint">ODVoice vaatii Deploy Appin Voice-palvelun.</string>
     <string name="status_closed">Ei yhteyttä</string>
     <string name="status_connecting">Yhdistetään…</string>
-    <string name="status_synced">Yhdistetty · %1$s</string>
+    <string name="status_synced">Yhdistetty palvelimeen %1$s</string>
     <string name="status_voice_off">Puhe pois päältä</string>
     <string name="status_reconnecting">Yhdistetään uudelleen…</string>
     <string name="refused_tls">Puhepalvelimeen ei luoteta</string>
@@ -89,6 +90,10 @@
     <string name="ptt_forget">Unohda PTT-laite</string>
     <string name="ptt_use">Käytä</string>
     <string name="ptt_use_desc">Käytä laitetta %1$s</string>
+    <!-- TAK server for voice. -->
+    <string name="server_title">Puheen TAK-palvelin</string>
+    <string name="server_change">Vaihda</string>
+    <string name="server_none_connected">Ei yhdistettyä Deploy Appin TAK-palvelinta</string>
     <!-- Server. -->
     <string name="voice_section">Puhe</string>
     <string name="voice_on">Puhe päällä</string>
