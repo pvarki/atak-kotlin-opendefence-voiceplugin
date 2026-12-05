@@ -18,6 +18,7 @@ class VoiceStateTest {
                 Refusal.WRONG_SERVER_PW to Retry.NORMAL,
                 Refusal.SERVER_FULL to Retry.NORMAL,
                 Refusal.OTHER_REJECT to Retry.NORMAL,
+                Refusal.NO_SERVER to Retry.NORMAL,
                 Refusal.LINK_LOST to Retry.NORMAL,
             )
         assertEquals(Refusal.entries.toSet(), expected.keys)

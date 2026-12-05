@@ -13,8 +13,10 @@ import fi.opendefence.atak.voice.core.warnings
 import fi.opendefence.atak.voice.core.wire.Mumble.Reject.RejectType
 import java.io.EOFException
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.GeneralSecurityException
 import java.security.cert.CertPathBuilderException
 import java.security.cert.CertPathValidatorException
@@ -128,6 +130,29 @@ class RefusalsTest {
             assertEquals(emptyList(), audit, "$e")
             assertEquals(1, warning.size, "$e")
         }
+    }
+
+    @Test
+    fun `a failed TCP connect is no server, with a warning and no audit line`() {
+        for (cause in listOf(
+            UnknownHostException("mumble.example"),
+            ConnectException("refused"),
+            SocketTimeoutException("connect timed out"),
+        )) {
+            val (refusal, audit, warning) = classified(NoServer(cause))
+            assertEquals(Refusal.NO_SERVER, refusal, "$cause")
+            assertEquals(Retry.NORMAL, refusal.retry)
+            assertEquals(emptyList(), audit, "$cause")
+            assertEquals(listOf("no voice server: ${cause.javaClass.simpleName}"), warning)
+        }
+    }
+
+    @Test
+    fun `a refused connect that is not wrapped stays a lost link`() {
+        val (refusal, audit, warning) = classified(ConnectException("refused"))
+        assertEquals(Refusal.LINK_LOST, refusal)
+        assertEquals(emptyList(), audit)
+        assertEquals(1, warning.size)
     }
 
     @Test

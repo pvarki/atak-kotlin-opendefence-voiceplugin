@@ -40,6 +40,7 @@ internal object Refusals {
 
     /**
      * A failed dial, handshake or read, in this order:
+     * - [NoServer] in the cause chain: the TCP connect failed; NO_SERVER, with a WARNING and no AUDIT line;
      * - a CertPathValidatorException or CertPathBuilderException in the cause chain: the chain reaches no
      *   anchor, or is expired; TLS, AUDIT `tls_rejected reason=anchor`;
      * - a handshake ended by a protocol_version alert: the server offers no TLS 1.3; TLS, reason=protocol;
@@ -52,6 +53,10 @@ internal object Refusals {
      */
     fun classify(e: IOException): Refusal {
         val chain = generateSequence<Throwable>(e) { it.cause }.take(MAX_CAUSES).toList()
+        chain.firstOrNull { it is NoServer }?.let {
+            log.warning("no voice server: ${it.cause?.javaClass?.simpleName}")
+            return Refusal.NO_SERVER
+        }
         val reason =
             when {
                 chain.any { it is CertPathValidatorException || it is CertPathBuilderException } -> "anchor"
