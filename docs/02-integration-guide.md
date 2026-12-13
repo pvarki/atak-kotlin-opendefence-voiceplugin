@@ -11,7 +11,7 @@ hardware: adding a BLE PTT device family.
 
 ## Before you start
 
-- ODVoice is an ATAK plugin, one APK per ATAK line (5.6, 5.7 and 5.8). Its code runs in ATAK's process, and its
+- ODVoice is an ATAK plugin, one APK per ATAK line (5.6, 5.7, 5.8 and 5.9). Its code runs in ATAK's process, and its
   voice service runs in the APK's own process.
 - It exports no API for other plugins. Its binder is private: `CallerGate` admits only ATAK, after checking ATAK's
   signer and package. Other plugins load into ATAK's process and share its UID, so their code could reach the binder.

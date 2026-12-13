@@ -22,8 +22,8 @@ nothing visible changes.
 - A JDK 17 to 24: Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works; CI uses Temurin 17.
 - The Android SDK with `platforms;android-36` and `build-tools;35.0.0` (AGP 8.13's default). AGP installs a missing
   one from Google, as on TPP's build hosts; only Maven dependencies are hash-verified.
-- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7 and
-  5.8.0.10 for 5.8 are the reviewed releases ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this
+- The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7,
+  5.8.0.10 for 5.8 and 5.9.0.3 for 5.9 are the reviewed releases ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this
   repo.
 - prek and bump-my-version, per user (`uv tool install prek`, `uv tool install bump-my-version`), and for the
   release checks the SDK's `cmdline-tools;latest` (apkanalyzer).
@@ -130,6 +130,7 @@ fork's pull request would run its own copy of the workflow, so "Run workflows fr
 | 5.6.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 | 5.7.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 | 5.8.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
+| 5.9.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
 
 Origin: template v1.4.0+261118 (37bff02).
 
@@ -137,7 +138,7 @@ Origin: template v1.4.0+261118 (37bff02).
 
 `X.Y.Z+YYMMDD` in `.bumpversion.toml`, written into `gradle.properties` by `bump-my-version`. The Android
 versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`, ATAK 5.7 `507010203`, ATAK 5.8
-`508010203`), so moving to a newer ATAK always upgrades. Every line carries the same version.
+`508010203`, ATAK 5.9 `509010203`), so moving to a newer ATAK always upgrades. Every line carries the same version.
 
 ## Rulesets (set by hand; templates do not copy them)
 

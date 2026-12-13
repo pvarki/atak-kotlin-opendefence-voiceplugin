@@ -19,8 +19,10 @@ TPP-signed APK ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip)).
 | 5.6  | `5.6.0`       | `OpenDefenceVoice-<version>-atak5.6.zip` |
 | 5.7  | `5.7.0`       | `OpenDefenceVoice-<version>-atak5.7.zip` |
 | 5.8  | `5.8.0`       | `OpenDefenceVoice-<version>-atak5.8.zip` |
+| 5.9  | `5.9.0`       | `OpenDefenceVoice-<version>-atak5.9.zip` |
 
-When TAK.gov publishes a new line, add it and retire the oldest in one pull request, with a minor version bump.
+When TAK.gov publishes a new line, add it in one pull request, with a minor version bump. Retiring the oldest line is a
+separate decision and pull request.
 
 Add a line, with its SDK zip unpacked:
 
@@ -55,7 +57,8 @@ what 5.8 added: Voice's one hit on a rule added for 5.8, `java.security.KeyStore
 5.6 as well and are tracked on their own. On 2026-11-18 the lines moved to SDKs 5.6.0.26 and 5.8.0.10, whose
 main.jars OD Navigation swept into the template's deny rules, and 5.7.0 joined on SDK 5.7.0.17. Street3r reviewed
 the 5.7 and 5.8 sweeps that day. TAK.gov's ATAK-CIV 5.6.0.24, 5.7.0.17 and 5.8.0.10 carry the release pins' signer,
-with no rotation lineage (read 2026-11-19).
+with no rotation lineage (read 2026-11-19). 5.9.0 joined on 2026-12-13 on SDK 5.9.0.3, whose main.jar the plugin
+template swept into its deny rules.
 
 ## User manual
 
@@ -67,7 +70,7 @@ machine with the SDK and Typst 0.13 (on PATH, or `--typst <typst>`):
 
 ```sh
 uv run tpp-manual --sdk <5.8 SDK folder> OpenDefenceVoice-<version>-atak5.6.zip OpenDefenceVoice-<version>-atak5.7.zip \
-  OpenDefenceVoice-<version>-atak5.8.zip
+  OpenDefenceVoice-<version>-atak5.8.zip OpenDefenceVoice-<version>-atak5.9.zip
 ```
 
 Run it in the preflight checkout, giving the zips' full paths. It builds one PDF per zip from that zip's own

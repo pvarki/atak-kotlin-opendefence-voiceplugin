@@ -141,7 +141,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   of `proguard-rules.pro`, `minSdk` and the release builds' ATAK signer pins: check each against the new SDK's
   `docs/dependencies.txt`, `proguard-release-keep.txt` and debug key, and the new line's released ATAK. Shared
   library versions follow the oldest line: `kotlinStdlib` and every compileOnly version are no newer than any line
-  ships (5.6 ships kotlin-stdlib 2.2.0, 5.8 ships 2.2.21). A line that needs other values cannot share `main`.
+  ships (5.6 ships kotlin-stdlib 2.2.0, 5.8 2.2.21 and 5.9 2.3.20). A line that needs other values cannot share `main`.
 - takdev reads `sdk.path` from `local.properties` before `-P` or anything the build sets, and takes `main.jar` from an
   ATAK source tree or the SDK two folders up before any `sdk.path`. So the build resolves one SDK folder and takes
   takdev from it. It refuses `takdev.plugin`, and a `local.properties` `sdk.path` or a checkout layout that would give

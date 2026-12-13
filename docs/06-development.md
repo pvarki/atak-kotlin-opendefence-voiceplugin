@@ -13,8 +13,8 @@ building, testing and releasing ODVoice.
 - **A JDK 17 to 24.** Gradle 8.14 does not run on JDK 25. Android Studio's bundled JDK 21 works, and CI uses Temurin 17.
 - **The Android SDK** with `platforms;android-36` and `build-tools;35.0.0`. AGP installs a missing one from Google, as
   on TPP's build hosts; only Maven dependencies are hash-verified.
-- **The ATAK-CIV SDK** from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7 and 5.8.0.10
-  for 5.8. It may not be redistributed: never in git, a CI cache, an artifact or a zip.
+- **The ATAK-CIV SDK** from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7, 5.8.0.10
+  for 5.8 and 5.9.0.3 for 5.9. It may not be redistributed: never in git, a CI cache, an artifact or a zip.
 - **prek and bump-my-version,** one per user: `uv tool install prek` and `uv tool install bump-my-version`. The release
   checks also need the SDK's `cmdline-tools;latest`, for `apkanalyzer`.
 - **`local.properties`,** which git ignores, with `sdk.dir`, `sdk.path` and the SDK's own development key for debug
