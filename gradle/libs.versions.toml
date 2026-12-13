@@ -6,7 +6,7 @@ androidxTestRunner = "1.7.0"
 # Compiler and Gradle plugin. Capped: the newest that accepts kotlinStdlib's language level without a
 # deprecation warning, which allWarningsAsErrors turns into an error. Never raise kotlinStdlib to silence it.
 kotlin = "2.4.10"
-kotlinStdlib = "2.2.0" # ATAK 5.6 ships 2.2.0 and 5.8 ships 2.2.21; the oldest line sets the Kotlin API level
+kotlinStdlib = "2.2.0" # ATAK 5.6 ships 2.2.0, 5.8 2.2.21 and 5.9 2.3.20; the oldest line sets the Kotlin API level
 ktlint = "1.8.0"
 # protobuf-javalite (bundled in :core, so in ATAK's process) and protoc move together. 4.36.2: 2026-09-17.
 protobuf = "4.36.2"

@@ -111,7 +111,7 @@ and dependency verification"). TPP needs no other access.
 
    ```sh
    gh release upload v<version> OpenDefenceVoice-<version>-atak5.6.apk OpenDefenceVoice-<version>-atak5.7.apk \
-     OpenDefenceVoice-<version>-atak5.8.apk
+     OpenDefenceVoice-<version>-atak5.8.apk OpenDefenceVoice-<version>-atak5.9.apk
    gh workflow run signed_build.yml -f tag=v<version>
    ```
 

@@ -255,5 +255,5 @@ the AUDIT lines.
 One build serves one ATAK line, a major and minor: `atakVersion` in `gradle.properties`, 5.6.0 on `main`, from one
 source tree. `gradle/atak-lines.txt` pins each line's SDK release, its `main.jar` and its takdev.
 The plugin's version is `X.Y.Z+YYMMDD`, and the Android `versionCode` puts the ATAK baseline
-first, so ATAK 5.6 with 1.2.3 gives `506010203`, 5.7 gives `507010203`, 5.8 gives `508010203`, and a newer ATAK
-always upgrades. Each release bakes one TPP zip per line from the same tag ([MAINTAINING.md](../MAINTAINING.md#atak-lines)).
+first, so ATAK 5.6 with 1.2.3 gives `506010203`, 5.7 gives `507010203`, 5.8 gives `508010203`,
+5.9 gives `509010203`, and a newer ATAK always upgrades. Each release bakes one TPP zip per line from the same tag ([MAINTAINING.md](../MAINTAINING.md#atak-lines)).

@@ -152,6 +152,7 @@ val atakShips =
             """io\.github\.missioncommand""",
             """org\.greenrobot|com\.caverock|com\.github\.mik3y|org\.gavaghan|javax\.inject|org\.jspecify""",
             """org\.simpleframework|org\.apache\.sanselan|commons-lang|com\.ekito(\..+)?|ch\.acra|org\.achartengine|org\.gdal""",
+            """com\.google\.zxing|me\.dm7\.barcodescanner|com\.github\.kenglxn\.QRGen""",
         ).joinToString("|"),
     )
 
