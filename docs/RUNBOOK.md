@@ -96,8 +96,8 @@ and dependency verification"). TPP needs no other access.
      Product Center's "ATAK Untrusted Plugin Release" key, `f24a3805…bb8c17` (read from TPP's 1.15.4 on 2026-10-27).
      A different digest here means that pin is wrong: correct it, or the release binds no service. `:audio`'s
      `ATAK_SIGNERS`, with `ATAK_PACKAGES` `com.atakmap.app.civ`, admits ATAK-CIV signed with `94cf4bac…8961da`, as
-     Play's 5.6.0.12 (read 2026-10-26) and TAK.gov's 5.6.0.24, 5.7.0.17 and 5.8.0.10 (read 2026-11-19) are; check
-     each new TAK.gov release (plan Q10, N5);
+     Play's 5.6.0.12 (read 2026-10-26) and TAK.gov's 5.6.0.24, 5.7.0.17 and 5.8.0.10 (read 2026-11-19) and 5.7.0.18,
+     5.8.0.12 and 5.9.0.4 (read 2026-12-13) are; check each new TAK.gov release (plan Q10, N5);
    - `aapt2 dump permissions <apk>` requests exactly `surfacePermissions`, so never `INTERNET`;
    - `apkanalyzer manifest print <apk> | grep -B4 'android:exported="true"'` shows exactly `surfaceExported`;
    - `apkanalyzer manifest print <apk> | grep -E 'android:(process|foregroundServiceType)='` shows exactly

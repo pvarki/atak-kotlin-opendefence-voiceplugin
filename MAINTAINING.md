@@ -58,7 +58,8 @@ what 5.8 added: Voice's one hit on a rule added for 5.8, `java.security.KeyStore
 main.jars OD Navigation swept into the template's deny rules, and 5.7.0 joined on SDK 5.7.0.17. Street3r reviewed
 the 5.7 and 5.8 sweeps that day. TAK.gov's ATAK-CIV 5.6.0.24, 5.7.0.17 and 5.8.0.10 carry the release pins' signer,
 with no rotation lineage (read 2026-11-19). 5.9.0 joined on 2026-12-13 on SDK 5.9.0.3, whose main.jar the plugin
-template swept into its deny rules.
+template swept into its deny rules. TAK.gov's ATAK-CIV 5.7.0.18, 5.8.0.12 and 5.9.0.4 carry the release pins' signer
+too, with no rotation lineage (read 2026-12-13).
 
 ## User manual
 
