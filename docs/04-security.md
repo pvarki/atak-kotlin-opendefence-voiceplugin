@@ -211,8 +211,8 @@ depend on how it signs.
   5 of the [release runbook](RUNBOOK.md) checks every TPP-signed APK against it. A wrong pin fails closed: the release
   binds no service, and the pane says "Audio service not trusted".
 - **Release, the caller pin:** `:audio`'s `ATAK_SIGNERS` holds ATAK-CIV's signer, `94cf4bac…8961da` (Play's 5.6.0.12,
-  and TAK.gov's 5.6.0.24, 5.7.0.17 and 5.8.0.10), and `ATAK_PACKAGES` is `com.atakmap.app.civ`, so only that ATAK may
-  attach.
+  and TAK.gov's 5.6.0.24, 5.7.0.17, 5.7.0.18, 5.8.0.10, 5.8.0.12 and 5.9.0.4), and `ATAK_PACKAGES` is
+  `com.atakmap.app.civ`, so only that ATAK may attach.
 - **The release candidate run:** device test run 5 uses the release build type and fails, rather than skips, unless the
   test APK is SDK-signed and the release pins refuse it.
 
