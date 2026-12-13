@@ -36,9 +36,9 @@ from the unreleased harness branch.
   `./gradlew writeClassSurface` rewrites `gradle/class-surface-*.txt`; review the diff.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - User manual: `docs/user_manual/usermanual.typ` and its `images/`, content only (`docs/user_manual/README.md`); update
-  it in the same PR as any change a user sees. CI's `manual-preview` job compiles it with `preview.typ`, an SDK-free
-  stand-in; `tpp-manual` (python-atak-tpp-preflight) builds the real PDF into the TPP zips (MAINTAINING.md, User
-  manual).
+  it in the same PR as any change a user sees. CI's `manual-preview` job builds the PDF as the release does, with
+  python-atak-tpp-preflight's `tpp-manual` action and OpenDefence's template; the release adds it to the TPP zips
+  (MAINTAINING.md, User manual).
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
   `prek install --hook-type pre-commit --hook-type commit-msg`.
@@ -181,7 +181,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   (`CREDENTIAL`), and keep detect-secrets' exceptions for Kotlin sources in `.secrets.baseline`. `tpp-check` points
   at both, and finds missing POM trust lines, without a build.
 - The SDK's manual template (`formatting.typ`, `titlepage.svg`, its fonts) may not be redistributed either:
-  `no-binaries` refuses it, and `tpp-manual` adds it only to the zips it builds the PDF for.
+  `no-binaries` refuses it. The manual uses OpenDefence's template, which python-atak-tpp-preflight ships.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
   gradle.properties): takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, and `:coreRules`, `:mapping`
   and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise, and

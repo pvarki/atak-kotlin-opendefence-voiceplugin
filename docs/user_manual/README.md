@@ -1,29 +1,29 @@
 # User manual
 
 `usermanual.typ` is OD Voice's user manual, in [Typst](https://typst.app) 0.13. It holds only the content; the
-layout, title page and fonts are the ATAK SDK's manual template, which may not be redistributed. The PDF never enters
-git: before a TPP submission, `tpp-manual` from python-atak-tpp-preflight builds it from each source zip with the
-developer's own SDK and adds it to the zip as `app/src/main/assets/usermanual.pdf` ([MAINTAINING.md](../../MAINTAINING.md#user-manual)).
+layout, title page and fonts are OpenDefence's manual template, which python-atak-tpp-preflight ships. The PDF never
+enters git: when CI releases a version, the `tpp-manual` action from python-atak-tpp-preflight builds it from each TPP
+zip and adds it to the zip as `app/src/main/assets/usermanual.pdf`, and the release gets the newest line's PDF as a
+file of its own ([MAINTAINING.md](../../MAINTAINING.md#user-manual)).
 
 Update the manual in the same pull request as any change a user sees.
 
 ## Writing
 
 - Follow [STYLE.md](STYLE.md): the sections, headings and words the family's manuals share.
-- One `#tak-slide[...]` per task, with its heading first. The SDK's template draws headings inline, so a heading that
-  text follows needs a blank line after it.
+- One `#tak-slide[...]` per task, with its heading first.
 - Put screenshots beside the text they belong to with `with-shots` (in `usermanual.typ`).
 - Leave `plugin-version` and `platform-version` as `"0.0.0"`: `tpp-manual` fills them in per zip.
-- To check the manual without the SDK, compile it with `preview.typ` as `formatting.typ`, outside the repo, as CI's
-  `manual-preview` job does:
+- Import only `formatting.typ`: the template brings what the manual needs, and a manual that imports a Typst package
+  is refused.
+- CI's `manual-preview` job builds the PDF as the release does and gives its page count and sha256 in the job summary.
+  To read it, build it the same way from a checkout, with python-atak-tpp-preflight 0.8.0 or later and Typst 0.13:
 
   ```sh
-  preview="$(mktemp -d)" && cp -r docs/user_manual/. "$preview"
-  cp docs/user_manual/preview.typ "$preview/formatting.typ"
-  typst compile --ignore-system-fonts "$preview/usermanual.typ" usermanual-preview.pdf
+  git archive --format=zip --prefix=preview/ -o "${TMPDIR:-/tmp}/preview.zip" HEAD
+  uv run --directory <python-atak-tpp-preflight> tpp-manual "${TMPDIR:-/tmp}/preview.zip"
+  unzip -p "${TMPDIR:-/tmp}/preview.zip" preview/app/src/main/assets/usermanual.pdf > usermanual-preview.pdf
   ```
-
-  The preview only shows that the manual compiles and its images resolve. The layout that ships is the SDK's.
 
 ## Screenshots
 
