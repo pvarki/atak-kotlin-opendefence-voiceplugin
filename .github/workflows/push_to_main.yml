@@ -14,6 +14,8 @@ jobs:
       contents: write # push the tag, create the release
       packages: read # pull the releasenote-tool image
       pull-requests: read # read the releasenote blocks
+    env:
+      ROOT: OpenDefenceVoice
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,13 +33,13 @@ jobs:
           attach-to-release: "true"
       # The TPP submission zips, one per supported ATAK line: git archive of the tag just made on reviewed main, with
       # only atakVersion set to the line, because TPP builds the line gradle.properties names. TPP names the APK after
-      # the root folder. It also attaches the SBOM and leaves the release a pre-release until TPP's signed APKs are in.
-      - if: steps.tag.outputs.tag != ''
+      # the root folder. They are made here and uploaded only once the next step has added the user manual to each.
+      - id: zips
+        if: steps.tag.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
           VERSION: ${{ steps.tag.outputs.version }}
-          ROOT: OpenDefenceVoice
         run: |
           # One zip per line in the tag's gradle/atak-lines.txt (MAINTAINING.md, ATAK lines), as atakVersion values.
           LINES="$(git show "$TAG:gradle/atak-lines.txt" | sed 's/#.*//' | awk 'NF { print $1 ".0" }')"
@@ -46,7 +48,10 @@ jobs:
           # A re-run adds only what is missing and leaves a release signed_build.yml published as it is.
           names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           grep -qx SHA256SUMS <<<"$names" || gh release edit "$TAG" --prerelease
+          out="$RUNNER_TEMP/tpp"
+          mkdir -p "$out"
           export GIT_INDEX_FILE="$RUNNER_TEMP/tpp-index" # the checkout's own index stays untouched
+          built=()
           for line in $LINES; do
             zip="$ROOT-$VERSION-atak${line%.*}.zip"
             ! grep -qxF "$zip" <<<"$names" || continue
@@ -56,9 +61,42 @@ jobs:
             tree="$(git write-tree)"
             git show "$tree:gradle.properties" | grep -qx "atakVersion=$line" || { echo "::error::$TAG has no atakVersion line"; exit 1; }
             git archive --format=zip --prefix="$ROOT/" --add-virtual-file="$ROOT/POINT_OF_CONTACT.txt:contact@opendefence.fi" \
-              -o "$zip" "$tree"
-            gh release upload "$TAG" "$zip"
+              -o "$out/$zip" "$tree"
+            built+=("$out/$zip")
           done
+          {
+            echo "built<<EOF"
+            [ "${#built[@]}" -eq 0 ] || printf '%s\n' "${built[@]}"
+            echo EOF
+          } >>"$GITHUB_OUTPUT"
+      # The user manual, built with OpenDefence's template, into each zip at app/src/main/assets/usermanual.pdf.
+      - if: steps.zips.outputs.built != ''
+        uses: pvarki/python-atak-tpp-preflight/.github/actions/tpp-manual@26a0ac364546ca7990957ee7ee369cde62b11406 # 0.8.0+261213
+        with:
+          zips: ${{ steps.zips.outputs.built }}
+      # The zips, the newest line's manual as a file of its own, and the SBOM. The release stays a pre-release until
+      # TPP's signed APKs are in.
+      - if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          out="$RUNNER_TEMP/tpp"
+          mkdir -p "$out"
+          names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for zip in "$out"/*.zip; do
+            [ ! -e "$zip" ] || gh release upload "$TAG" "$zip"
+          done
+          # The newest line's PDF, so a release's manual opens without a zip; the lines share their features.
+          pdf="$ROOT-$VERSION-usermanual.pdf"
+          if ! grep -qxF "$pdf" <<<"$names"; then
+            newest="$(git show "$TAG:gradle/atak-lines.txt" | sed 's/#.*//' | awk 'NF { print $1 }' | sort -V | tail -n 1)"
+            zip="$ROOT-$VERSION-atak$newest.zip"
+            [ -f "$out/$zip" ] || gh release download "$TAG" --pattern "$zip" --dir "$out"
+            unzip -p "$out/$zip" "$ROOT/app/src/main/assets/usermanual.pdf" >"$out/$pdf"
+            gh release upload "$TAG" "$out/$pdf"
+          fi
           # What the APK ships, as a CycloneDX SBOM: the libraries the tag's app/gradle.lockfile locks.
           sbom="$ROOT-$VERSION-sbom.cdx.json"
           if ! grep -qxF "$sbom" <<<"$names"; then
