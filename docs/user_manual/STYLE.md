@@ -17,14 +17,14 @@ screenshots' privacy rules.
    appears on screen (no quotes, no bold) and what to do. One lead line before the table if needed. It replaces
    "Troubleshooting"; a problem that is not a message goes in the first column as a short plain description.
 
-The cover title is the short name, `OD <Plugin>` (`plugin-name` in `usermanual.typ`).
+The cover title is the short name, `OD <Plugin>` (`plugin-name` in `usermanual.typ`); the title page shows it as
+"OpenDefence" over "<Plugin>".
 
 ## Headings
 
 - `=` section and `==` subheadings in Title Case, as in the TAK.gov plugin manuals: "Getting Started", "A New
   Route". Small words stay lower case (a, and, of, the, to, in, on, for). An on-screen label keeps its own case.
 - One `=` per section. A slide that continues a section starts with its `==` or with text, never a repeated `=`.
-- A heading that text follows has a blank line after it.
 
 ## Words
 
