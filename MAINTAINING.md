@@ -63,18 +63,11 @@ template swept into its deny rules.
 ## User manual
 
 `docs/user_manual/usermanual.typ` is the manual's content, with portrait screenshots in `docs/user_manual/images/`.
-Its layout, title page and fonts are the ATAK SDK's plugin template, which may not be redistributed, so the PDF never
-enters git. Before the submission ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip), step 4), add it to each zip with
-`tpp-manual` from [python-atak-tpp-preflight](https://github.com/pvarki/python-atak-tpp-preflight) 0.4.0 or later, on a
-machine with the SDK and Typst 0.13 (on PATH, or `--typst <typst>`):
-
-```sh
-uv run tpp-manual --sdk <5.8 SDK folder> OpenDefenceVoice-<version>-atak5.6.zip OpenDefenceVoice-<version>-atak5.7.zip \
-  OpenDefenceVoice-<version>-atak5.8.zip OpenDefenceVoice-<version>-atak5.9.zip
-```
-
-Run it in the preflight checkout, giving the zips' full paths. It builds one PDF per zip from that zip's own
-`docs/user_manual/`, with its plugin version and ATAK line on the title page, adds it as
-`app/src/main/assets/usermanual.pdf`, and prints each zip's new sha256. The submitted zips then differ from the tag's
-archive by that one file. Screenshots show no server address, username or place names, and are at most 400 kB each.
+Its layout, title page and fonts are OpenDefence's manual template, which python-atak-tpp-preflight ships, and the PDF
+never enters git. When CI releases a version (`push_to_main.yml`), the `tpp-manual` action from
+[python-atak-tpp-preflight](https://github.com/pvarki/python-atak-tpp-preflight) builds one PDF per zip from that
+zip's own `docs/user_manual/`, with its plugin version and ATAK line on the title page, and adds it as
+`app/src/main/assets/usermanual.pdf` before the zips are uploaded. The release also gets the newest line's PDF as
+`OpenDefenceVoice-<version>-usermanual.pdf`, so its manual opens without a zip; the lines share their features. The
+zips are submitted as they are, and differ from the tag's archive by that file and the point-of-contact file. Screenshots show no server address, username or place names, and are at most 400 kB each.
 Update the manual in the same PR as any change a user sees.
