@@ -1,8 +1,8 @@
 # OpenDefence Voice (ATAK plugin)
 
-Push-to-talk voice for ATAK on the OpenDefence voice server (Murmur with the Deploy App integration). The design
-is `VOICE-PLUGIN-PLAN.md` in pvarki/markdown-opendefence-pm. The developer docs are the site in
-[docs/](docs/00-overview.md), published with GitHub Pages from that folder as in the other OpenDefence plugins.
+Push-to-talk voice for ATAK on the OpenDefence voice server (Murmur with the Deploy App integration). The developer
+docs are the site in [docs/](docs/00-overview.md), published with GitHub Pages from that folder as in the other
+OpenDefence plugins.
 
 - `:core` is plain Kotlin with no SDK: the Mumble protocol, TLS, identity and nets. Public CI builds and tests it.
 - `:audio` is the Android edge: audio, Bluetooth and PTT in the plugin APK's own process. It needs the Android SDK

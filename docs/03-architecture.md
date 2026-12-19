@@ -6,8 +6,7 @@ nav_order: 4
 # Architecture
 
 Where each part of ODVoice runs and why, and what may cross between the parts. Features are in
-[features](01-features.md) and threats in [security](04-security.md). The design is `VOICE-PLUGIN-PLAN.md` in the
-planning repository, `pvarki/markdown-opendefence-pm`.
+[features](01-features.md) and threats in [security](04-security.md).
 
 ## The platform it runs against
 

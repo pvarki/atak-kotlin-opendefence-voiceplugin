@@ -1,8 +1,7 @@
 # OpenDefence Voice (ATAK plugin)
 
 Push-to-talk voice for ATAK on the OpenDefence voice server, one APK per ATAK line, all from `main`.
-The design is VOICE-PLUGIN-PLAN.md in pvarki/markdown-opendefence-pm. The build conventions come from OpenDefence's
-ATAK Kotlin plugin template.
+The build conventions come from OpenDefence's ATAK Kotlin plugin template.
 
 ## Commands
 
@@ -262,6 +261,5 @@ ATAK Kotlin plugin template.
 
 ## Related repos
 
-- pvarki/markdown-opendefence-pm: VOICE-PLUGIN-PLAN.md, the design.
 - pvarki/opendefence-platform: the voice server (Murmur, murmur-agent, mumblermapi).
 - pvarki/config-ci-library and pvarki/markdown-pvarki-best_practises: CI and the standards.
