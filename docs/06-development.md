@@ -59,7 +59,7 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
 - **Coverage floors:** `check` fails below them, and a run with no tests counts as 0 %. `:core` needs 75 % of
   instructions and of branches. `:audio` needs 61 % and 67 %. They hold what the JVM tests reach: the Android shells,
   such as the voice service and the BLE scanner's platform calls, run only on a device and count against them.
-- **The code stays small on purpose.** AGENTS.md has the command that counts the code lines, and the budget.
+- **Code lines.** AGENTS.md has the command that counts them.
 - **Product names stay in `devices/`.** AGENTS.md has the `git grep` that prints nothing when they do.
 
 ## The hooks

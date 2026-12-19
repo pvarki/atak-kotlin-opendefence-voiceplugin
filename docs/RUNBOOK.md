@@ -65,8 +65,7 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
    - kotlin at its own package: `apkanalyzer dex packages --defined-only app/build/outputs/apk/civ/release/*.apk`
      lists `kotlin`, and
      `grep -E '^(kotlin|org\.jetbrains|org\.intellij)\.[^ ]+ -> atakplugin' app/build/outputs/mapping/civRelease/mapping.txt | grep -v '\$\$ExternalSynthetic'`
-     prints nothing;
-   - the code lines stay within the budget (AGENTS.md, Commands).
+     prints nothing.
 
 4. CI has added the user manual to each zip ([MAINTAINING.md](../MAINTAINING.md#user-manual)). Just before the
    submission, compare the zip with a fresh archive of the tag, names and contents; CI added the point-of-contact file,

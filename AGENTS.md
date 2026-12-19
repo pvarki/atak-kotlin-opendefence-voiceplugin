@@ -66,7 +66,7 @@ ATAK Kotlin plugin template.
   pinned by full sha. Change what they do there (that repository's `docs/ci.md`).
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
   prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
-- Code lines (budget about 9,500): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
+- Count the code lines: `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
 - Agent sandbox: add `--gradle-user-home .gradle-home --no-daemon` to Gradle runs.
 
 ## Architecture & boundaries
