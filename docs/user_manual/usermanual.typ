@@ -36,7 +36,6 @@
       server with ATAK's own certificate, so there is nothing to sign in to: once ATAK is connected to the TAK server,
       voice connects by itself.
 
-
       - Talk in one net at a time, the net you joined, and listen to other nets at the same time.
       - Talk with the on-screen PTT, a Bluetooth PTT button, the volume-up key, the Samsung Active Key, a headset's
         talk button, or by voice activation (VOX) on a headset.
@@ -62,10 +61,10 @@
       yet. *No service in connected TAK server* means the TAK server has no Deploy App Voice service, which OD Voice
       requires.
 
-      OD Voice uses a Deploy App TAK server ATAK is connected to. When you import a new TAK server connection, OD Voice
-      asks which server's voice to use once that server and another Deploy App TAK server are connected, offering the
-      connected ones. Change it later in the pane's *Settings → Server* (*TAK server for voice*, *Change*), or in
-      _Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences_.
+      OD Voice uses one of the Deploy App TAK servers ATAK is connected to. When you import a new TAK server
+      connection, OD Voice asks which one to use for voice (*Choose the TAK server for voice*) once that server and
+      another Deploy App TAK server are both connected. Change it later in the pane's *Settings → Server* (*TAK server
+      for voice*, *Change*), or in _Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences_.
     ],
     width: 40%,
     height: 30%,
@@ -297,7 +296,7 @@
 
   #with-shots(
     [
-      The same settings are also in ATAK: *Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences*. A change there works
+      The same settings are also in ATAK: _Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences_. A change there works
       as it does in the pane.
 
       - *Connection*: *TAK server for voice* (tap it to choose another server, when more than one Deploy App TAK
