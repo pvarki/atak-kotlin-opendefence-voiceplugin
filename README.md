@@ -126,12 +126,15 @@ fork's pull request would run its own copy of the workflow, so "Run workflows fr
 
 ## Support
 
-| ATAK        | minSdk | Active Key models                                                       | PTT                                                                                                                  | Codec                                       | Built and checked against     |
-| ----------- | ------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------- |
-| 5.6.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | the 5.6.0.26 SDK (`main.jar`) |
-| 5.7.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | the 5.7.0.17 SDK (`main.jar`) |
-| 5.8.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | the 5.8.0.10 SDK (`main.jar`) |
-| 5.9.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | the 5.9.0.3 SDK (`main.jar`)  |
+| ATAK        | minSdk | Active Key models                                                       | PTT                                                                                                                  | Codec                                       | Swept SDK release     |
+| ----------- | ------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | --------------------- |
+| 5.6.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.6.0.26 (`main.jar`) |
+| 5.7.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.7.0.17 (`main.jar`) |
+| 5.8.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.8.0.10 (`main.jar`) |
+| 5.9.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.9.0.3 (`main.jar`)  |
+
+The last column is the SDK release that local and preflight builds use and that the deny rules are swept against. TPP
+builds each line against the newest patch release of it on artifacts.tak.gov.
 
 ## Versioning
 

@@ -124,8 +124,8 @@ The plugin repo puts nothing on the update server. `pvarki/docker-atak-server` a
 ## Support
 
 The [support table](../README.md#support) in the README is the one list of supported ATAK baselines, minSdk,
-Active Key models, PTT devices and the codec, with the SDK each line is built and checked against. Drop a row when its
-hardware or vendor support is gone.
+Active Key models, PTT devices and the codec, with the SDK release each line is swept against. A row goes when its line
+is retired ([MAINTAINING.md](../MAINTAINING.md#atak-lines)).
 
 ## Never
 
