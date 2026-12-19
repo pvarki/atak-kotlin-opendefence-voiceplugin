@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit
  * again after [ANSWER_TIMEOUT_MS], and our own UserStates go out at most one per [SELF_STATE_GAP_MS] to stay
  * inside Murmur's default bucket.
  *
- * [timing] turns on the M2 measurement lines ([logTiming]): each voice packet written and read. Debug builds only.
+ * [timing] turns on the timing lines ([logTiming]): each voice packet written and read. Debug builds only.
  *
  * The link keeps the CPU awake through [awake], so the Ping and the timeouts run on time on
  * a locked phone and Murmur, which drops a client silent for 30 s, keeps the session: for [DIAL_AWAKE_MS] from each

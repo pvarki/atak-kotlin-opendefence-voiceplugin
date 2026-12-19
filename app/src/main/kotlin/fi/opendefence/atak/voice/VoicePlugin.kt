@@ -55,7 +55,7 @@ import java.util.concurrent.TimeUnit
 internal const val TAG = "ODVoice"
 
 /**
- * The M2 measurement line of a PTT press, logged before the press goes out: [input], the age of
+ * The timing line of a PTT press, logged before the press goes out: [input], the age of
  * its event ([eventTime] on the [now] clock, uptime milliseconds) and the monotonic time, at DEBUG. Only a debug build
  * with `log.tag.ODVoice` at DEBUG logs it, the switch the core's and the voice service's timing lines share.
  */

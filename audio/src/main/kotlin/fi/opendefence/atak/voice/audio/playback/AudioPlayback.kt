@@ -139,7 +139,7 @@ private const val COUNTS = 5
  * holds at its burst's terminator plays as that burst's last audio; at a stale gap it belongs to the burst before the
  * gap, and is dropped.
  *
- * Timing (M2, [Timing]): each packet's arrival and decode; each spare's build; a speaker's start, logged between the pull that mixed it
+ * Timing ([Timing]): each packet's arrival and decode; each spare's build; a speaker's start, logged between the pull that mixed it
  * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the cushion
  * in ms; and each burst that played out, in ms: the concealment heard, the late audio dropped, the concealment
  * decoded, the quiet audio dropped and the audio cut. No line names the speaker: its session number, with Murmur's

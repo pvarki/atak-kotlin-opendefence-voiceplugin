@@ -160,7 +160,7 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  * arm or the attach ends ([foreground] false, or [abort] without the tone; a re-attach leaves the service armed, so a
  * fresh one is built for it) and when an encode fails.
  *
- * Timing (M2, [Timing]): the burst's start, with 1 or 0 for whether focus and the mode were still held (warm) and
+ * Timing ([Timing]): the burst's start, with 1 or 0 for whether focus and the mode were still held (warm) and
  * whether the screen was on ([screenOn], read only for this line, and never for a VOX open); the end of priming with
  * its reason, 1 the first frame (no tones, no SCO), 2 a frame at the level floor, 3 the frame count, 4 the timeout on
  * silent frames; TALKING with the time it took to get its encoder, which a VOX open that built its own spent ahead of

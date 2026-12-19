@@ -231,8 +231,8 @@ internal class BitmaskGattPttReader(
                 characteristic: BluetoothGattCharacteristic,
             ) = notified(g, characteristic, characteristic.value?.copyOf())
 
-            // Every notification's arrival is logged for the M2 timing (Timing), before the post, so a press's edge time
-            // always comes ahead of the burst it starts.
+            // Every notification's arrival is logged for the timing lines (Timing), before the post, so a press's
+            // edge time always comes ahead of the burst it starts.
             private fun notified(
                 g: BluetoothGatt,
                 characteristic: BluetoothGattCharacteristic,

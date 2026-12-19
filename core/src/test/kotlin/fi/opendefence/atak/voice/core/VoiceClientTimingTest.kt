@@ -4,7 +4,7 @@ import fi.opendefence.atak.voice.core.wire.MumbleMessageType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The M2 lines of the send path: one per UDPTunnel write, and only with timing on. */
+/** The timing lines of the send path: one per UDPTunnel write, and only with timing on. */
 class VoiceClientTimingTest {
     @Test
     fun `with timing, each voice packet written logs its index in the burst and whether it ends it`() {

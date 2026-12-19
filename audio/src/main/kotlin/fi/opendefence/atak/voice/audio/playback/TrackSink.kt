@@ -97,7 +97,7 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * root B acquires the link, posts [onScoUp] at once if it is CONNECTED, and otherwise forwards its next CONNECTED
  * (onScoUp), DISCONNECTED or SUSPENDED (onScoDown). A missing answer ends the wait after [SCO_PENDING_MAX_MS].
  *
- * Timing (M2, [Timing]): each focus answer acted on, each track built for one, and a track over SCO's silent pad, as it
+ * Timing ([Timing]): each focus answer acted on, each track built for one, and a track over SCO's silent pad, as it
  * opens, so its voice starts at track position n.
  */
 internal class TrackSink(
@@ -536,7 +536,7 @@ internal class TrackSink(
  * after the writer let go of the previous track and before it takes the new one; the writer makes every call in
  * between, through the [OutTrack] [open] returns.
  *
- * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
+ * Timing ([Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
  * and the type of the device it is routed to (-1 for none); each write once it returns, with its start position in
  * the track, the track's latest presentation timestamp (zeros until one), its underrun count so far and its effective
  * size in frames; and that count again at each close.

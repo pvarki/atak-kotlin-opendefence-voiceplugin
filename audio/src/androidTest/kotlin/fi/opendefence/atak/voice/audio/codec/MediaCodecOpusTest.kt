@@ -65,7 +65,8 @@ class MediaCodecOpusTest {
     fun everyFrameComesOutOfItsOwnCall() {
         val encoder = MediaCodecOpusEncoder()
         try {
-            // The configuration output comes first and must not end the first call's wait (M2: one frame late).
+            // The configuration output comes first and must not end the first call's wait: every frame would come
+            // one call late.
             assertEquals(1, encoder.encode(tone(0)).size)
             val packets = (1 until FRAMES).sumOf { encoder.encode(tone(it)).size }
             assertEquals(FRAMES - 1, packets)
