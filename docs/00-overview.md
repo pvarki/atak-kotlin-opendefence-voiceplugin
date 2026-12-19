@@ -88,7 +88,6 @@ This is ODMain's in-ATAK API, version 1. Without ODMain nothing visible changes.
 - [Security](04-security.md): crown jewels, `CallerGate`, AUDIT lines and accepted risks.
 - [Licensing](05-licensing.md): the licence and the third-party notices.
 - [Development](06-development.md): build, test and release.
-- [Roadmap](07-roadmap.md): what is not built yet.
 
 ## Words used here
 

@@ -157,9 +157,10 @@ The maintainers have accepted these risks. The table says what each one leaves, 
 
 On the forged press: it sends only to ODVoice's own server and the user's net. What remains is that anyone in or
 listening to that net hears the room, and that repeated presses can fill the net. Android's microphone indicator shows
-it. `volume_key_foreign` catches callers that name themselves, not a press forged through an app's own window. A
-possible fix is not built: an accessibility service with key-event filtering, which sees only real input
-([roadmap](07-roadmap.md)).
+it. `volume_key_foreign` catches callers that name themselves, not a press forged through an app's own window.
+ODVoice has no accessibility service with key-event filtering, which would see only real input. It would need Android
+13's restricted-settings step for sideloaded apps, its screen-off delivery is uncertain, and it is a powerful
+capability in the APK that holds the microphone.
 
 ## Not signed off yet
 
