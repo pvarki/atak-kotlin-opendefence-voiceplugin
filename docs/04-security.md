@@ -6,7 +6,7 @@ nav_order: 5
 # Security
 
 What ODVoice protects, how an attacker could come at it, and what stops them. The assets are the crown jewels J1 to J6
-of AGENTS.md. The attack paths carry the plan's P numbers, which code comments cite.
+of AGENTS.md. The attack paths carry P numbers, which code comments cite.
 
 ## What is protected
 
@@ -143,17 +143,17 @@ file, so its limits hold across a process restart too: on Android 12 to 13 (API 
 
 ## Accepted risks
 
-The maintainers have accepted these risks. The table says what each one leaves, and when it was decided.
+ODVoice accepts these risks. The table says what each one leaves.
 
-| Risk                                                         | What remains                                                                                                                                                                                                                                                                                 | Decided                                   |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| A forged volume-key press (P29)                              | Any installed app can hand its own window a volume key, and the framework passes it on as the system's, so the media session cannot tell it from a press. While Volume-up PTT is on and ATAK is not in front, such an app can key the microphone, and repeated presses get past the 30 s cap | 2026-10-25                                |
-| VOX levels in the log                                        | The log has numbers, never audio: the level and threshold at each gate open, the time at each close, and a summary each second at DEBUG. Whoever reads the log learns when VOX opened and how loud the sound was                                                                             | 2026-10-24                                |
-| VOX has no cap and no duty limit                             | Sound that keeps the gate open keeps the burst on air. A pause, a bounded sensitivity range and the notification's Pause are the limits. PTT keeps its 30 s cap                                                                                                                              | 2026-10-24                                |
-| VOX talks over incoming voice on wired and USB headsets      | They are half-duplex, so they miss incoming voice while VOX sends. The Settings hint says so                                                                                                                                                                                                 | 2026-10-24                                |
-| Bluetooth VOX holds a call while armed                       | Alarms and notification sounds go to the headset, notifications lose their vibration and other apps' recordings get silence. The Settings hint names the first only                                                                                                                          | 2026-10-23, and 2026-10-24 for the hint   |
-| Everyone who may listen to a net hears every VOX burst (P25) | Murmur grants Listen on every net that is not invite-only, and the pane counts members only, so a VOX burst, asides and room sound included, reaches listeners the wearer cannot see. The short Settings hint does not name the audience                                                     | 2026-10-24                                |
-| What the wire shows about VOX (P16)                          | An on-path observer sees TLS record timing: that the user runs VOX, roughly when each burst began, and when it ended. Packets have a constant size, and only cover traffic would close the rest                                                                                              | D1, 2026-10-14. The wider text is pending |
+| Risk                                                         | What remains                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A forged volume-key press (P29)                              | Any installed app can hand its own window a volume key, and the framework passes it on as the system's, so the media session cannot tell it from a press. While Volume-up PTT is on and ATAK is not in front, such an app can key the microphone, and repeated presses get past the 30 s cap |
+| VOX levels in the log                                        | The log has numbers, never audio: the level and threshold at each gate open, the time at each close, and a summary each second at DEBUG. Whoever reads the log learns when VOX opened and how loud the sound was                                                                             |
+| VOX has no cap and no duty limit                             | Sound that keeps the gate open keeps the burst on air. A pause, a bounded sensitivity range and the notification's Pause are the limits. PTT keeps its 30 s cap                                                                                                                              |
+| VOX talks over incoming voice on wired and USB headsets      | They are half-duplex, so they miss incoming voice while VOX sends. The Settings hint says so                                                                                                                                                                                                 |
+| Bluetooth VOX holds a call while armed                       | Alarms and notification sounds go to the headset, notifications lose their vibration and other apps' recordings get silence. The Settings hint names the first only                                                                                                                          |
+| Everyone who may listen to a net hears every VOX burst (P25) | Murmur grants Listen on every net that is not invite-only, and the pane counts members only, so a VOX burst, asides and room sound included, reaches listeners the wearer cannot see. The short Settings hint does not name the audience                                                     |
+| What the wire shows about VOX (P16)                          | An on-path observer sees TLS record timing: that the user runs VOX, roughly when each burst began, and when it ended. Packets have a constant size, and only cover traffic would close the rest                                                                                              |
 
 On the forged press: it sends only to ODVoice's own server and the user's net. What remains is that anyone in or
 listening to that net hears the room, and that repeated presses can fill the net. Android's microphone indicator shows
@@ -162,10 +162,7 @@ ODVoice has no accessibility service with key-event filtering, which would see o
 13's restricted-settings step for sideloaded apps, its screen-off delivery is uncertain, and it is a powerful
 capability in the APK that holds the microphone.
 
-## Not signed off yet
-
-The plan's risk rows P16 (its wider text), P18, P19, P22 and P28 await sign-off, because the Mumble-style VOX change
-touched all five.
+## Risks that remain
 
 - **P22, pocket VOX:** anyone in earshot of an armed headset, or holding the locked phone with its trusted headset
   still connected, can speak or play the wearer's recorded voice. The gate opens on it, and it goes out as plain talk
@@ -183,9 +180,9 @@ touched all five.
 - **Other plugins in ATAK's process (P19):** they share ATAK's UID, so `CallerGate` cannot tell them from ATAK. Such
   code can press the PTT, set VOX and its sensitivity, and already reads the TAK credentials. ODVoice limits it: the
   binder takes only the two input ids and checked values, the sensitivity range is bounded, the pane shows the
-  service's state first, and each switch, lift and sensitivity change writes an AUDIT line. Open: such code can also
-  write the stored VOX setting in ATAK's data directory, which the plugin then re-sends at every focus, a pause does
-  not bind it, and whether ATAK's own preference import and export can write that file is not checked yet.
+  service's state first, and each switch, lift and sensitivity change writes an AUDIT line. Such code can also write
+  the stored VOX setting in ATAK's data directory, which the plugin then re-sends at every focus, and a pause does not
+  bind it. Whether ATAK's own preference import and export can write that file is unknown.
 - **A foreign foreground start (N19):** while the service is not armed, another app's `startForegroundService` can
   crash the APK's process: at once when no client is bound, and after the platform's foreground timeout when ATAK is
   bound but has not armed it. That is an availability loss: the service comes back when ATAK binds it again, but PTT
@@ -219,4 +216,4 @@ depend on how it signs.
 
 ## Reporting
 
-Report security issues privately to the maintainers, never in a public issue.
+Report security issues privately to contact@opendefence.fi, never in a public issue.
