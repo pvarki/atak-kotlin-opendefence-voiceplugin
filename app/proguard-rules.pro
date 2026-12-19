@@ -35,7 +35,7 @@
 
 # --- Plugin rules below: -keep and -dontwarn only ---
 # :audio's kotlin-stdlib ships in the APK for the plugin's own process. Keep it at kotlin.*, where ATAK's copy
-# wins inside ATAK's process; -repackageclasses would otherwise move it under atakplugin (plan N13).
+# wins inside ATAK's process; -repackageclasses would otherwise move it under atakplugin.
 -keep class kotlin.** { *; }
 # protobuf-lite reads message fields by name, and its jar carries no rules (protobuf's java/lite.md).
 -keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
