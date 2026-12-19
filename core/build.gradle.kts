@@ -35,15 +35,15 @@ protobuf {
 
 dependencies {
     compileOnly(libs.kotlin.stdlib) // ATAK provides it at runtime
-    implementation(libs.protobuf.javalite) // ATAK ships no protobuf; owner-approved (B5)
+    implementation(libs.protobuf.javalite) // ATAK ships no protobuf
     testFixturesImplementation(libs.kotlin.stdlib)
     testFixturesImplementation(libs.protobuf.javalite) // the fake Murmur speaks the protobuf messages
-    testFixturesImplementation(libs.bcpkix) // test only (B5); never on a main or app runtime classpath
+    testFixturesImplementation(libs.bcpkix) // test only; never on a main or app runtime classpath
     testImplementation(libs.kotlin.test.junit)
     probe.compileOnlyConfigurationName(libs.kotlin.stdlib)
 }
 
-// The floor and the report measure our main Kotlin only: not the test fixtures, and not protoc's Java (sources
+// The floor and the report measure :core's main Kotlin only: not the test fixtures, and not protoc's Java (sources
 // are .kt only, no-java-sources).
 tasks.withType<JacocoReportBase>().configureEach {
     classDirectories.setFrom(tasks.compileKotlin.flatMap { it.destinationDirectory })

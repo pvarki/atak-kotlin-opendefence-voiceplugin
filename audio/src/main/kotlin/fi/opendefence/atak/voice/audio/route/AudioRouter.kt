@@ -17,8 +17,8 @@ import fi.opendefence.atak.voice.audio.TAG
 import java.util.concurrent.Executor
 
 /**
- * Picks the output for playback in one fixed order (plan §1): Bluetooth, wired, speaker, earpiece. There is no
- * route preference in v1. Of a headset's two Bluetooth outputs SCO wins over A2DP: BtAudioPolicy then says it
+ * Picks the output for playback in one fixed order: Bluetooth, wired, speaker, earpiece. There is no
+ * route preference. Of a headset's two Bluetooth outputs SCO wins over A2DP: BtAudioPolicy then says it
  * needs SCO, playback runs over SCO, and audio policy suspends A2DP meanwhile. A device that only the communication
  * device can select (LE Audio, a hearing aid) gets no explicit route rather than the speaker, so the net never plays
  * aloud next to an operator who wears one; the platform's own default (the earpiece) applies until such devices are
@@ -102,7 +102,7 @@ internal class AudioRouter(
                 AudioDeviceInfo.TYPE_USB_DEVICE,
             )
 
-        /** Outputs that voice reaches only through setCommunicationDevice, which v1 does not do for them. */
+        /** Outputs that voice reaches only through setCommunicationDevice, which ODVoice does not do for them. */
         private val COMMUNICATION_ONLY =
             setOf(
                 AudioDeviceInfo.TYPE_BLE_HEADSET,

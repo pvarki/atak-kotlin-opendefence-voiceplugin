@@ -1,6 +1,6 @@
 # Manual style
 
-How OpenDefence plugin manuals read and look, so that the family's manuals match. English, British spelling
+How OpenDefence plugin manuals read and look, so that all of them match. English, British spelling
 (favourite, armoured, licence, enrol, colour). The README in this folder covers the file, the build and the
 screenshots' privacy rules.
 

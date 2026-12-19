@@ -58,7 +58,7 @@ internal const val IDLE_TAG = -1
 internal fun pressTag(tag: Int) = tag > 0
 
 /**
- * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read (plan §11.8). It runs on the
+ * The read loop, kept apart from AudioRecord so the JVM tests drive it with a fake read. It runs on the
  * capture thread; [running] is written by the audio thread and by [fault], and [reportSilenced] is called on the main
  * thread. [pump] forks each frame by the tag it was read under (J2): a press's burst's go to [onFrame] alone, and idle
  * ones ([IDLE_TAG]) to [detect] alone, only while no [hold] is in force, and with the generation of the hold they were
@@ -66,7 +66,7 @@ internal fun pressTag(tag: Int) = tag > 0
  * capture's loops share, so neither a route report nor an idle frame of an earlier loop ever carries a later loop's
  * generation.
  *
- * VOX's onset (VOICE-ROADMAP M6c): once [onVoxOpen] is wired, an idle frame after which [detect] answers that the gate
+ * VOX's onset: once [onVoxOpen] is wired, an idle frame after which [detect] answers that the gate
  * is open, right after a read the detector heard with the gate closed ([prev]), begins a VOX burst. The loop draws its
  * number from [voxIds], which the capture's loops share so none is used twice, and tags the record with it; then it
  * posts the open, the onset ring (that previous read and this one, by reference, never copied), and from the next read
@@ -499,7 +499,7 @@ internal class AudioCapture(
     }
 
     /**
-     * VOX (VOICE-ROADMAP §1.3): keeps a record open under [IDLE_TAG], its frames withheld until the owner checked the
+     * VOX: keeps a record open under [IDLE_TAG], its frames withheld until the owner checked the
      * input the record reports ([onRoute]) and lifted the hold this returns ([releaseHold]), then heard by the
      * detector. Once [onVoxOpen] is wired, VOX's onset hands frames over: the two that open the gate and each later one
      * it stays open for go to [onFrame] as well, under the number of the VOX burst the onset begins ([CaptureLoop]). A

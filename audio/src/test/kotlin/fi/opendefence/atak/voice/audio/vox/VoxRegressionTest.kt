@@ -102,7 +102,7 @@ private class Clip(
 }
 
 /**
- * VOX's gate on recorded speech (VOICE-ROADMAP M6b, the acceptance as tested): the regression set in resources/vox,
+ * VOX's gate on recorded speech (the acceptance as tested): the regression set in resources/vox,
  * whose SOURCES.md gives each clip's source, reader, text and cut. Each clip is upsampled to 48 kHz, its active level
  * after the reference high-pass set to -26 or -32 dBFS (14 or 8 dB over the default start threshold), and laid over
  * seeded white, pink or brown noise at -70, -60 or -55 dBFS, under the continue threshold as any noise over the start
@@ -156,7 +156,7 @@ class VoxRegressionTest {
 
     /**
      * A quiet room at the most sensitive position, with no speech: 20 s of seeded white, pink, brown or band noise at
-     * -55 or -60 dBFS, the peaks the owner's AirPods logged in a quiet room (2026-10-24), opens nothing; after half a
+     * -55 or -60 dBFS, the peaks logged on AirPods in a quiet room, opens nothing; after half a
      * second of speech-level tone over it, the gate closes again within its hold and stays closed.
      */
     @Test

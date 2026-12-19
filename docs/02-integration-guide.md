@@ -20,9 +20,10 @@ hardware: adding a BLE PTT device family.
 
 ## The voice server contract
 
-ODVoice is coded against the platform's voice server: Murmur, its agent and `mumblermapi`. The server side lives in the
-platform repository. ODVoice follows `identity.py`, `tickets.py` and `channels.py` of the platform's `feat/voice-murmur`
-at commit 841f2da, and the contract is to be checked again when that branch reaches the platform's main.
+ODVoice is coded against the platform's voice server: Murmur, its agent and `mumblermapi`. The server side lives in
+the `feat/voice-murmur` branch of pvarki/opendefence-platform. ODVoice follows `identity.py`, `tickets.py` and
+`channels.py` in `mumble/src/mumblermapi/`. Murmur listens on `mumble.<domain>`, TCP 64738, for the TAK server
+`tak.<domain>`.
 
 ### Identity
 
@@ -58,7 +59,7 @@ at commit 841f2da, and the contract is to be checked again when that branch reac
 - Opus at 48 kHz, mono, 20 ms frames and a constant 32 kbit/s. Any frame duration is accepted when receiving. A voice
   packet over 1,024 bytes is dropped.
 - A key-up is an empty voice packet with no terminator. ODVoice sends them while a press waits for its first frame.
-  Murmur 1.5 relays them. Receivers that predate them, ODVoice's own earlier parser and the browser client's player
+  Murmur 1.5 relays them. Receivers that predate them, older ODVoice releases and the browser client's player
   among them, drop them unplayed, and other clients are untested.
 - The fixed encoder needs about 40,000 bit/s of the server's `max_bandwidth` with Mumble's overhead. ODVoice logs a
   warning below that and does not adapt.
@@ -76,7 +77,7 @@ resets at sync and when the schedule changes, and a retry request during a LONG 
 | No client certificate in ATAK or none valid now, a refused CN, a blank device UID, no anchor  | Voice setup error: certificate                                                       | STOP   |
 | Reject NoCertificate                                                                          | Voice setup error: certificate                                                       | STOP   |
 | Reject WrongUserPW: revoked, voice disabled or a CN mismatch                                  | Refused: revoked, voice disabled or certificate mismatch                             | LONG   |
-| The server removed our session                                                                | The server's reason, cleaned, else "Removed by the voice server"                     | LONG   |
+| The server removed ODVoice's session                                                          | The server's reason, cleaned, else "Removed by the voice server"                     | LONG   |
 | Reject AuthenticatorFail: the server cannot check the certificate now                         | Server cannot check the certificate now                                              | SHORT  |
 | Reject WrongServerPW: the server's agent is down                                              | Voice server not ready                                                               | NORMAL |
 | Reject ServerFull                                                                             | Voice server full                                                                    | NORMAL |
@@ -99,7 +100,7 @@ Each Reject, removal and TLS failure writes one AUDIT line. A lost link and a fa
   connection, and the question which server to use shows once it and another Deploy App server are connected.
 - **The device UID:** `MapView.getDeviceUid()`, for the slot.
 - **Team and role:** `locationTeam` and `atakRoleType` in ATAK's default preferences, to follow `Teams/` and `Roles/`.
-  The role key is not confirmed against ATAK yet, and a user who set neither gets `Cyan` and `Team Member`.
+  A user who set neither gets `Cyan` and `Team Member`, and a blank or non-text value means none.
 - **The window:** ATAK's window focus, to arm the service, and the key events of ATAK's `MapView`, for the hold keys.
 - **The volume keys:** while Volume-up PTT and voice are both on, ODVoice disables ATAK's `VolumeSwitchManager`, which
   would cycle the map layers. It enables it again when either goes off and when the plugin stops.
@@ -113,14 +114,14 @@ It writes none of ATAK's preferences, imports nothing and sends no CoT.
 ## ODMain's thumb bar
 
 ODVoice is a provider of ODMain's in-ATAK API, version 1, for the thumb bar alone. The contract is
-`contract/IN-ATAK.md` in the ODMain repository, and ODVoice's `OdMainBar` is a copy of the protocol written from it,
-with no ODMain dependency. If this page and the contract differ, the contract wins. The contract is unreleased, so
-ODVoice is to be checked against it again when ODMain releases version 1.
+`contract/IN-ATAK.md` in atak-kotlin-opendefence-mainplugin, with its fixtures `BarApiTest.kt` and
+`BarRegistryTest.kt` in ODMain's `:core` tests. ODVoice's `OdMainBar` is a copy of the protocol written from it, with
+no ODMain dependency. If this page and the contract differ, the contract wins.
 
 The button: provider `fi.opendefence.atak.voice` (the APK's package), topic `voice`, label `Voice` (`Puhe` in Finnish),
 app `ODVoice`, and as its icon the identifier of ODVoice's own toolbar item, which is also the package name. ODMain
-draws that picture. ODMain holds at most two family buttons, ordered by provider id, so the bar reads Chat (ODMatrix),
-then Voice. A tap opens ODVoice's pane, as its toolbar button does, and sends nothing back.
+draws that picture. ODMain holds at most five family buttons, ordered by provider id, so ODMatrix's Chat comes before
+Voice. A tap opens ODVoice's pane, as its toolbar button does, and sends nothing back.
 
 ```mermaid
 sequenceDiagram
@@ -169,7 +170,7 @@ is the model.
    to its pattern in the same change.
 4. Test the config and the scan filter, as `PrymeTest` does. The edge logic is the same for every family, and
    `BitmaskGattPttReaderTest` covers it.
-5. Check a real device, and record it in the README's support table.
+5. Check a real device, and add the family to the README's support table.
 
 What the reader does: the scan keeps a device that advertises the family's service or a name that starts with its
 prefix, either of which can be spoofed, so it only keeps unrelated devices out of the list. The user picks one, and

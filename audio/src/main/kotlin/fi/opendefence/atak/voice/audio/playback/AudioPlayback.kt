@@ -11,13 +11,13 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Decoders kept at once; the least recently used one goes first (REV 10, P11). */
+/** Decoders kept at once; the least recently used one goes first (P11). */
 internal const val DECODER_LRU = 32
 
 /** A decoder unused this long is closed; a session whose decoder fails is muted this long. */
 internal const val DECODER_IDLE_MS = 30_000L
 
-/** Packets waiting for the playback thread; more are dropped (plan §11.3). */
+/** Packets waiting for the playback thread; more are dropped. */
 internal const val PLAY_QUEUE_MAX = 256
 
 /**
@@ -36,7 +36,7 @@ private const val QUEUE_START_SAMPLES = 8 * FRAME_SAMPLES
  */
 internal const val DECODE_FAILURES_MAX = 3
 
-/** D43: the jitter cushion a link starts with, in ms, and its bounds. */
+/** The jitter cushion a link starts with, in ms, and its bounds. */
 internal const val CUSHION_START_MS = 60
 internal const val CUSHION_MIN_MS = 20
 internal const val CUSHION_MAX_MS = 60
@@ -58,8 +58,7 @@ internal const val CONCEAL_MAX_SAMPLES = 60 * SAMPLES_PER_MS
 
 /**
  * A 10 ms chunk whose samples all stay within this, -40 dBFS, is quiet: a speaker past its level may drop one inside a
- * pause. ponytail: a fixed level, so noise above it (a vehicle, wind) never drains; one set from the burst's own noise
- * floor if field backlogs need it.
+ * pause. The level is fixed, so noise above it (a vehicle, wind) never drains.
  */
 internal const val QUIET_PEAK = 328
 
@@ -89,28 +88,28 @@ private const val COUNTS = 5
  * One decoder per speaker session, at most [DECODER_LRU]; a timer closes a decoder idle for [DECODER_IDLE_MS], with
  * or without later traffic, and once the link has been quiet for [WARM_WINDOW_MS], past nearly every reply gap, builds
  * a fresh spare in its place, one at most, which the next speaker without a decoder takes: a talker back after a pause
- * starts without building one on its burst's path (36-61 ms on an SM-A356B, VOICE-250MS-PLAN). A spare whose first
+ * starts without building one on its burst's path (36-61 ms on an SM-A356B). A spare whose first
  * decode fails, as one does after the codec service restarted while it idled, gives way to a fresh decoder for the
  * same packet, with no failure counted. A session whose decoder fails to build, or throws [DECODE_FAILURES_MAX] times within
  * [DECODER_IDLE_MS] (good packets between them or not), is muted for [DECODER_IDLE_MS], so bad packets cost at most
  * [DECODE_FAILURES_MAX] decoders per session in that time, never one per packet.
  *
  * Each speaker's decoded audio waits in its own queue until the writer takes it, and the tone and the link's cushion
- * with it: the one state two threads write, against plan §11.3's one owner per state. One short lock guards it, under
+ * with it: the one state two threads write, against the rule of one owner per state. One short lock guards it, under
  * which both threads only copy samples and set fields: no allocation, logging, IPC or blocking. The playback thread
  * adds what it decodes, grows a queue outside the lock, and tells the sink there is audio ([demand]). Each [pull] sums
  * [PULL_SAMPLES] from every playing speaker and the tone, clamped, silence where nobody plays. Speakers who talk at the
  * same time, Guard and the joined net among them, are summed sample by sample. A tone plays at once over the voice,
  * and is done once the write that carried its last sample returned ([toneWritten]). While [halfDuplex] holds
- * (transmitting on the fast track, which the call path's echo canceller does not see: D42), a pull takes the speakers'
+ * (transmitting on the fast track, which the call path's echo canceller does not see), a pull takes the speakers'
  * audio as ever and plays none of it, and tells [drained] how many samples it took, which VOX's armed-run summary
  * counts; the tone still plays.
  *
- * The jitter buffer (D43) plays each speaker on a schedule. A speaker starts once it holds its level, the link's
+ * The jitter buffer plays each speaker on a schedule. A speaker starts once it holds its level, the link's
  * cushion and one frame, or once the cushion's time passed since its burst's first audio came, whichever is first.
  * Once a playing speaker holds less than a pull and its burst is not over, the writer asks the playback thread to
  * conceal it: that decodes the TOC byte of the speaker's last packet alone, as a one-frame packet (code 0, RFC 6716
- * §3.2; VOICE-250MS-PLAN S1), at most [CONCEAL_MAX_SAMPLES] in a row, and owes the speaker as much audio. A decoder
+ * §3.2), at most [CONCEAL_MAX_SAMPLES] in a row, and owes the speaker as much audio. A decoder
  * that still holds output is left alone: the next packet brings it. Audio that comes while owed is late: the part
  * whose concealment played is dropped once decoded, the decode keeping the decoder's state, and the rest is written
  * over the concealment still queued, cross-faded in over [FADE_SAMPLES] where it does not follow the speaker's last
@@ -131,7 +130,7 @@ private const val COUNTS = 5
  * to play that is quiet ([QUIET_PEAK]), with the chunk it played last and the one after it quiet too, so a backlog, as
  * after a radio hold, drains through the talker's pauses with no word or stop lost (Android's speed control is refused
  * on fast tracks). Warm audio more than [CUT_ABOVE_MS] past the level is cut down to it, cross-fading over
- * [FADE_SAMPLES]. Audio that came while no track played (a cold start, a reopen) is never cut (M4): a speaker that
+ * [FADE_SAMPLES]. Audio that came while no track played (a cold start, a reopen) is never cut: a speaker that
  * holds any drains through its pauses alone, and plays late, until its queue has run empty.
  *
  * A terminator ends its burst also when its packet's decode puts out nothing or fails. A packet [TRACK_IDLE_MS] after
@@ -140,7 +139,7 @@ private const val COUNTS = 5
  * holds at its burst's terminator plays as that burst's last audio; at a stale gap it belongs to the burst before the
  * gap, and is dropped.
  *
- * Timing (M2, [Timing]): each packet's arrival and decode; each spare's build; a speaker's start, logged between the pull that mixed it
+ * Timing ([Timing]): each packet's arrival and decode; each spare's build; a speaker's start, logged between the pull that mixed it
  * and its write, with 1 when [trackOpen] said the track was open already when its audio came (warm) and the cushion
  * in ms; and each burst that played out, in ms: the concealment heard, the late audio dropped, the concealment
  * decoded, the quiet audio dropped and the audio cut. No line names the speaker: its session number, with Murmur's
@@ -153,7 +152,7 @@ internal class AudioPlayback(
     private val trackOpen: () -> Boolean,
     private val demand: () -> Unit,
     // halfDuplex has no default: without it, incoming voice would play on the fast track while we transmit, which the
-    // call path's echo canceller does not see (D42), and in a VOX burst could hold VOX's gate open.
+    // call path's echo canceller does not see, and in a VOX burst could hold VOX's gate open.
     private val halfDuplex: () -> Boolean,
     private val drained: (samples: Int) -> Unit, // no default, so the service cannot drop it unseen
 ) {

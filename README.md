@@ -1,8 +1,8 @@
 # OpenDefence Voice (ATAK plugin)
 
-Push-to-talk voice for ATAK on the OpenDefence voice server (Murmur with the Deploy App integration). The design
-is `VOICE-PLUGIN-PLAN.md` in the planning repo. The developer docs are the site in [docs/](docs/00-overview.md),
-published with GitHub Pages from that folder as in the other OpenDefence plugins.
+Push-to-talk voice for ATAK on the OpenDefence voice server (Murmur with the Deploy App integration). The developer
+docs are the site in [docs/](docs/00-overview.md), published with GitHub Pages from that folder as in the other
+OpenDefence plugins.
 
 - `:core` is plain Kotlin with no SDK: the Mumble protocol, TLS, identity and nets. Public CI builds and tests it.
 - `:audio` is the Android edge: audio, Bluetooth and PTT in the plugin APK's own process. It needs the Android SDK
@@ -25,6 +25,7 @@ nothing visible changes.
 - The ATAK CIV (civilian) SDK from TAK.gov for each ATAK line you build: 5.6.0.26 for 5.6, 5.7.0.17 for 5.7,
   5.8.0.10 for 5.8 and 5.9.0.3 for 5.9 are the reviewed releases ([MAINTAINING.md](MAINTAINING.md#atak-lines)). It may not be redistributed, so it is never in this
   repo.
+- No `gradlew.bat`: CRLF conflicts with the `forbid-crlf` hook. On Windows, build in WSL2.
 - prek and bump-my-version, per user (`uv tool install prek`, `uv tool install bump-my-version`), and for the
   release checks the SDK's `cmdline-tools;latest` (apkanalyzer).
 - `local.properties` (gitignored), with the SDK's own development key for debug builds:
@@ -48,24 +49,24 @@ nothing visible changes.
   folder uses that SDK. A checkout inside another SDK or an ATAK source tree fails, because takdev would take that
   `main.jar`.
 
-  Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch takdev to devkit mode, which
-  fails dependency verification until its hashes are recorded (template plan, D7), and the build refuses its
-  `takdev.plugin`: takdev comes from the SDK folder.
+  Do not copy the SDK guide's `local.properties`. Its `takrepo.*` settings switch takdev to devkit mode, TPP's build
+  from artifacts.tak.gov (AGENTS.md, Gotchas), and the build refuses its `takdev.plugin`: takdev comes from the SDK
+  folder.
 
 ## Commands
 
 See [AGENTS.md](AGENTS.md#commands). The full gate builds the line that `atakVersion` in `gradle.properties` names,
-5.6 on `main`. Another line from the same checkout, here 5.8, with `sdk.path.5.8` in `local.properties` or
-`-Psdk.path=<5.8 SDK folder>`: `./gradlew -PatakVersion=5.8.0 check :app:assembleCivDebug :app:assembleCivRelease`.
+5.8 on `main`. Another line from the same checkout, here 5.6, with `sdk.path.5.6` in `local.properties` or
+`-Psdk.path=<5.6 SDK folder>`: `./gradlew -PatakVersion=5.6.0 check :app:assembleCivDebug :app:assembleCivRelease`.
 A plugin loads only in the ATAK line it was built for: install the developer ATAK of that line (`atak.apk` in its
 SDK folder).
 
 ## Device tests
 
-The owner runs `:audio`'s instrumented tests on a test handset or emulator, at S9, at S11 and before every release.
-Agents only compile them. The test APK carries the shipped APK's targetSdk (the catalog's `targetSdk`), so the platform
-applies the same rules to both. Each run skips the cases that belong to another run, with a message that says which,
-and still reports success, so it takes runs 1 to 4, and before every release run 5 as well:
+`:audio`'s instrumented tests run by hand on a test handset or emulator. The test APK carries the shipped APK's
+targetSdk (the catalog's `targetSdk`), so the platform applies the same rules to both. Each run skips the cases that
+belong to another run, with a message that says which, and still reports success, so a full pass takes all five
+runs, and run 5 tests the release build type:
 
 1. With the four `takDebugKey*` settings, the test APK carries the debug pin, and the service cases attach as
    developer ATAK: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`. AGP installs the test APK without
@@ -86,8 +87,8 @@ and still reports success, so it takes runs 1 to 4, and before every release run
    `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.service.ForeignForegroundStartTest -Pandroid.testInstrumentationRunnerArguments.n19=true`.
    On a Samsung S21 (Android 15) and S23 (Android 17) with the default timeouts (read 2026-11-19), the bound process
    outlived the timeout: the test fails at 60 s with "N19 did not reproduce", and the process crashes at the unbind
-   that follows, with `ForegroundServiceDidNotStartInTimeException`. Record which of the two a handset shows.
-5. Before every release, against the release build type, whose `ATAK_SIGNERS` and `ATAK_PACKAGES` admit only Play
+   that follows, with `ForegroundServiceDidNotStartInTimeException`. A handset shows one of the two.
+5. Against the release build type, whose `ATAK_SIGNERS` and `ATAK_PACKAGES` admit only Play
    ATAK, with the `takDebugKey*` settings:
    `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. The switch
    passes the SDK development key's digest to the test run, and `theReleaseBuildRefusesTheSdkSignedTestApk` and
@@ -125,14 +126,17 @@ fork's pull request would run its own copy of the workflow, so "Run workflows fr
 
 ## Support
 
-| ATAK        | minSdk | Handsets                    | PTT                                                                                                | Codec                                       | Verified | By         |
-| ----------- | ------ | --------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------- | -------- | ---------- |
-| 5.6.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
-| 5.7.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
-| 5.8.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
-| 5.9.0 (CIV) | 31     | Samsung XCover, Tab Active5 | on-screen; Samsung Active Key and opt-in volume up (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | not yet  | maintainer |
+| ATAK        | minSdk | Active Key models                                                       | PTT                                                                                                                  | Codec                                       | Swept SDK release     |
+| ----------- | ------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | --------------------- |
+| 5.6.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.6.0.26 (`main.jar`) |
+| 5.7.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.7.0.17 (`main.jar`) |
+| 5.8.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.8.0.10 (`main.jar`) |
+| 5.9.0 (CIV) | 31     | Samsung XCover6 Pro, XCover7, Tab Active3, Tab Active4 Pro, Tab Active5 | on-screen; Samsung Active Key; opt-in volume up and headset talk key (in ATAK, other apps or locked); Pryme BT-PTT-Z | Opus 48 kHz mono, the platform's MediaCodec | 5.9.0.3 (`main.jar`)  |
 
-Origin: template v1.4.0+261118 (37bff02).
+The last column is the SDK release that local and preflight builds use and that the deny rules are swept against. TPP
+builds each line against the newest patch release of it on artifacts.tak.gov.
+
+Origin: template v1.4.0+261118 (37bff02)
 
 ## Versioning
 
@@ -140,30 +144,16 @@ Origin: template v1.4.0+261118 (37bff02).
 versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`, ATAK 5.7 `507010203`, ATAK 5.8
 `508010203`, ATAK 5.9 `509010203`), so moving to a newer ATAK always upgrades. Every line carries the same version.
 
-## Rulesets (set by hand; templates do not copy them)
+## Rulesets (set by hand in the repository settings)
 
 - `main`: a PR with one approval and last-push approval, linear history, rebase as the only allowed merge method
   (turn off squash merging in the repo settings), no force-push, deletion or bypass, and these required checks:
   `general-check / Run Pre-Commit Checks using Prek`, `general-check / Validate .bumpversion.toml` and
-  `sdk-free`. Require code-owner review once CODEOWNERS exists.
+  `sdk-free`.
 - `refs/tags/v*`: block updates and deletions, with no bypass. Creation stays open, so the release job can tag.
-
-## Cut on purpose, and when to add it
-
-| Cut                                                  | Add when                                                             |
-| ---------------------------------------------------- | -------------------------------------------------------------------- |
-| `gradlew.bat`                                        | Never: CRLF conflicts with `forbid-crlf`; Windows works through WSL2 |
-| build-logic, convention plugins                      | Four or more modules                                                 |
-| detekt, Spotless, Kover, JUnit 5, MockK, Robolectric | Not in the template; a plugin adds one only with a proof it can fail |
-| androidx.test, Espresso in ATAK                      | Android logic that unit tests cannot reach                           |
-| Compose, more styles or widgets                      | The first custom widget, or an owner decision on Compose             |
-| Native code, mil or gov flavors, App Bundle files    | The first native library, a mil or gov order, AAB distribution       |
-| CI cache, PGP verification                           | CI time hurts, or TPP or a customer asks                             |
-| CODEOWNERS                                           | Harness adoption, with real names; then require code-owner review    |
-| A styles repository                                  | Two shipped plugins share real UI code beyond one theme              |
 
 ## Licence
 
-OpenDefence Voice is proprietary software. Copyright 2026 OpenDefence. All rights reserved ([LICENSE](LICENSE)). The
-parts that [NOTICE](NOTICE) lists are open-source software under their own licences, and their texts are the
-`LICENSE-*.txt` files. The APK carries LICENSE, NOTICE and those texts under `assets/licenses/`.
+OpenDefence Voice is licensed under the Mozilla Public License 2.0 ([LICENSE](LICENSE)). The parts that
+[NOTICE](NOTICE) lists are open-source software under their own licences, and their texts are the `LICENSE-*.txt`
+files. The APK carries LICENSE, NOTICE and those texts under `assets/licenses/`.

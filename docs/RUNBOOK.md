@@ -11,14 +11,12 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 
 ## Before the merge
 
-- The owner runs `:audio`'s instrumented tests on a test handset, runs 1 to 5 in
+- Run `:audio`'s instrumented tests on a test handset: runs 1 to 5 in
   [README, Device tests](../README.md#device-tests). Run 2 keeps the platform debug key and must be refused on every
-  call. Run 4 (N19) is expected to kill the test process; record its result for the owner's §4.4 row. Run 5 tests
-  the release build type: it fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse
-  it.
-- The owner runs the device steps of the slices that changed (plan §7), and records the result in the support table.
-- VOX arms on Bluetooth in every build (D4, 2026-10-23), so no release ships before VOICE-ROADMAP M6a's car-kit and
-  speakerphone check has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes first.
+  call. Run 4 (N19) is expected to kill the test process, or to fail with "N19 did not reproduce" (README). Run 5
+  tests the release build type: it fails, rather than skips, unless the test APK is SDK-signed and the release pins
+  refuse it.
+- Run the device checks for what changed.
 - Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
   in the preflight checkout:
 
@@ -36,10 +34,9 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 
 ## Build the TPP zip
 
-TPP builds in devkit mode (AGENTS.md, TPP gotcha): takdev and the ATAK SDK come from artifacts.tak.gov. Nobody
-here can hash them, so `gradle/verification-metadata.xml` trusts takdev at its pinned version and the SDK at the line's
-patch releases, as takdev takes the newest patch there (owner decisions 2026-10-26; the plugin template's README, "TPP
-and dependency verification"). TPP needs no other access.
+TPP builds in devkit mode (AGENTS.md, Gotchas): takdev and the ATAK SDK come from artifacts.tak.gov. Their hashes
+cannot be recorded in advance, so `gradle/verification-metadata.xml` trusts takdev at its pinned version and the SDK at
+the line's patch releases, as takdev takes the newest patch there. TPP needs no other access.
 
 1. Merge to `main`. CI tags `v<version>` and writes the release notes. If the run warns that the version was
    already released, stop: CI did not make the tag.
@@ -56,21 +53,20 @@ and dependency verification"). TPP needs no other access.
 
 3. Run steps 3 to 5 for each zip. Unpack it in its own `<scratch>`, outside any git work tree
    (`git -C <scratch> rev-parse` fails), and copy in `local.properties` with its line's SDK as `sdk.path`. TPP
-   builds with no `.git`, so build with a `git` trap first on `PATH` (template plan R6), a script that logs its
-   arguments and exits 127:
+   builds with no `.git`, so build with a `git` trap first on `PATH`, a script that logs its arguments and exits 127:
 
    ```sh
    mkdir -p <scratch>/bin && printf '#!/bin/sh\necho "git $*" >> <scratch>/git-trap.log\nexit 127\n' > <scratch>/bin/git && chmod +x <scratch>/bin/git
    cd <scratch>/OpenDefenceVoice && PATH=<scratch>/bin:$PATH ./gradlew --no-daemon check :app:assembleCivRelease
    ```
 
-   `<scratch>/git-trap.log` must stay absent: if takdev calls `git`, stop and raise it with the owner. `check` fails
-   on the release APK's manifest surface, licence texts and protobuf schemas. Check by hand what it does not cover:
+   `<scratch>/git-trap.log` must stay absent: if takdev calls `git`, stop. `check`
+   fails on the release APK's manifest surface, licence texts and protobuf schemas. Check by hand what it does not
+   cover:
    - kotlin at its own package: `apkanalyzer dex packages --defined-only app/build/outputs/apk/civ/release/*.apk`
      lists `kotlin`, and
      `grep -E '^(kotlin|org\.jetbrains|org\.intellij)\.[^ ]+ -> atakplugin' app/build/outputs/mapping/civRelease/mapping.txt | grep -v '\$\$ExternalSynthetic'`
-     prints nothing;
-   - the code-line budget (AGENTS.md, Commands) stays near 7,000.
+     prints nothing.
 
 4. CI has added the user manual to each zip ([MAINTAINING.md](../MAINTAINING.md#user-manual)). Just before the
    submission, compare the zip with a fresh archive of the tag, names and contents; CI added the point-of-contact file,
@@ -90,14 +86,14 @@ and dependency verification"). TPP needs no other access.
    which builds and signs it.
 
 5. `tpp-result` (0.5.0 or later) reads TPP's downloads: each line's build, the APK's signer, Fortify's findings and
-   dependency-check's CVEs. Then check the TPP-signed APK, the one that ships, before the E2 PR. The lists live in
-   `app/build.gradle.kts`:
+   dependency-check's CVEs. Then check the TPP-signed APK, the one that ships, before the update server's pull request
+   (Publish). The lists live in `app/build.gradle.kts`:
    - `apksigner verify --print-certs <apk>` names TPP's signer, which `:app`'s `SERVICE_SIGNERS_SHA256` pins: TAK
      Product Center's "ATAK Untrusted Plugin Release" key, `f24a3805…bb8c17` (read from TPP's 1.15.4 on 2026-10-27).
      A different digest here means that pin is wrong: correct it, or the release binds no service. `:audio`'s
      `ATAK_SIGNERS`, with `ATAK_PACKAGES` `com.atakmap.app.civ`, admits ATAK-CIV signed with `94cf4bac…8961da`, as
      Play's 5.6.0.12 (read 2026-10-26) and TAK.gov's 5.6.0.24, 5.7.0.17 and 5.8.0.10 (read 2026-11-19) and 5.7.0.18,
-     5.8.0.12 and 5.9.0.4 (read 2026-12-13) are; check each new TAK.gov release (plan Q10, N5);
+     5.8.0.12 and 5.9.0.4 (read 2026-12-13) are; check each new TAK.gov release;
    - `aapt2 dump permissions <apk>` requests exactly `surfacePermissions`, so never `INTERNET`;
    - `apkanalyzer manifest print <apk> | grep -B4 'android:exported="true"'` shows exactly `surfaceExported`;
    - `apkanalyzer manifest print <apk> | grep -E 'android:(process|foregroundServiceType)='` shows exactly
@@ -119,19 +115,17 @@ and dependency verification"). TPP needs no other access.
    publishes the release (python-atak-tpp-preflight's `docs/ci.md`, Signed build). Testers take the APKs from
    the latest release.
 
-## Publish (E2, platform side)
+## Publish (platform side)
 
 The plugin repo puts nothing on the update server. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
-`product.infz` under `update/<baseline>/`, behind CODEOWNERS on `update/`, and bumps its version (plan §5.6, E2).
-The platform then bumps the image in `k8s/app-tak`. Before the first release, confirm how ATAK picks the
-`update/<baseline>/` folder, and run the plan's Phase 2 exit test: a clean Play ATAK imports the data package,
-installs from the update server and joins voice with no other step.
+`product.infz` under `update/<baseline>/`, and bumps its version. The platform then bumps the image in
+`k8s/app-tak`.
 
 ## Support
 
 The [support table](../README.md#support) in the README is the one list of supported ATAK baselines, minSdk,
-handsets, PTT devices and the codec. Each row records when it was last verified, and by whom. Drop a row when its
-hardware, tester or vendor support is gone (plan §6).
+Active Key models, PTT devices and the codec, with the SDK release each line is swept against. A row goes when its line
+is retired ([MAINTAINING.md](../MAINTAINING.md#atak-lines)).
 
 ## Never
 

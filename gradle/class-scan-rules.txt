@@ -17,32 +17,30 @@
 # handle, method type or dynamic constant.
 #
 # A plugin that needs one rule lifted for one class lists it in gradle/class-scan-exceptions-<module>.txt, under a
-# "## " heading that says why and where it was reviewed: "allow <a/b/Class> <the rule as written here>". Only that
+# "## " heading that says why and when it was reviewed: "allow <a/b/Class> <the rule as written here>". Only that
 # class, by its exact name, and only that rule; never a pinned rule or a handle constant; an exception nothing uses
-# fails the build. Each one is a security relaxation: it needs security review, and CODEOWNERS owns the file.
+# fails the build. Each one is a security relaxation and needs security review.
 #
-# Each line in gradle/atak-lines.txt has one sweep record: its main.jar swept into these rules and who reviewed it.
-# checkAtakLines refuses a line without one, and a record for a line no longer shipped. A pending review blocks the
-# release (README, Release).
-# Swept: ATAK 5.6, main.jar 5.6.0.26, security review: Street3r, 2026-11-04. The rules were reviewed against
-#   5.6.0.18 (2026-10-26); 5.6.0.26 has every 5.6 rule target, and its sweep, from OD Navigation, found no rule-owned,
-#   trust, preference or client class changing its public or protected members. A direct sweep of 5.6.0.18 to 5.6.0.26
-#   (OD UAVOps, 2026-11-18) closes the gap Navigation's had: no rule target added or removed and no rule-owned class
-#   changed; the 75 added classes are MIL-STD-2525 symbology and two anonymous classes (AlertDialogHelper,
-#   EnrollmentDialog), and the 20 removed are symbology.
-# Swept: ATAK 5.7, main.jar 5.7.0.17, security review: Street3r, 2026-11-18. Every class it adds to 5.6 is also in
-#   5.8, so the 5.8 rules cover it, as OD Navigation's review of the same main.jar found (2026-11-04); its
-#   AtakPreferences, like 5.6's, decrypts no "encrypted::" key.
-# Swept: ATAK 5.8, main.jar 5.8.0.10, security review: Street3r, 2026-11-18. The rules were reviewed against 5.8.0.7
-#   (2026-10-26) and 5.8.0.8 (2026-11-04). OD Navigation's sweep of 5.8.0.8 to 5.8.0.10 found no class removed, every
-#   rule target present in both or in neither, and no public or protected member changed; its four new classes, a
-#   PKCS12 key store provider in gov/tak/platform/engine/net, are not public.
-# Swept: ATAK 5.9, main.jar 5.9.0.3, security review: Street3r, 2026-12-13. The template's sweep of 5.9.0.3 against
-#   5.8.0.10 (2026-12-01), rerun against these rules (2026-12-13), found every rule target present in both or in
-#   neither, and no class any OpenDefence plugin's surface lock names, or member it calls, gone.
-#   CertificateManager.PKCS12_PROVIDER in gov/tak/platform/engine/net is now public and has its own rule below. Of the
-#   classes AtakIdentity's exceptions lift, only AtakAuthenticationDatabase's and AtakCertificateDatabaseBase's clear()
-#   and initialize(Context) changed, and AtakIdentity calls neither. Its AtakPreferences, like 5.8's, decrypts
+# Each line in gradle/atak-lines.txt has one sweep record: its main.jar swept into these rules, and when it was
+# reviewed. checkAtakLines refuses a line without one, and a record for a line no longer shipped.
+# Swept: ATAK 5.6, main.jar 5.6.0.26, reviewed 2026-11-04. The rules were reviewed against 5.6.0.18 (2026-10-26);
+#   5.6.0.26 has every 5.6 rule target, and no rule-owned, trust, preference or client class changed its public or
+#   protected members. A direct sweep of 5.6.0.18 to 5.6.0.26 (2026-11-18) found no rule target added or removed and no
+#   rule-owned class changed; the 75 added classes are MIL-STD-2525 symbology and two anonymous classes
+#   (AlertDialogHelper, EnrollmentDialog), and the 20 removed are symbology.
+# Swept: ATAK 5.7, main.jar 5.7.0.17, reviewed 2026-11-18. Every class it adds to 5.6 is also in 5.8, so the 5.8
+#   rules cover it, as a review of the same main.jar found (2026-11-04); its AtakPreferences, like 5.6's, decrypts no
+#   "encrypted::" key.
+# Swept: ATAK 5.8, main.jar 5.8.0.10, reviewed 2026-11-18. The rules were reviewed against 5.8.0.7 (2026-10-26) and
+#   5.8.0.8 (2026-11-04). A sweep of 5.8.0.8 to 5.8.0.10 found no class removed, every rule target present in both or
+#   in neither, and no public or protected member changed; its four new classes, a PKCS12 key store provider in
+#   gov/tak/platform/engine/net, are not public.
+# Swept: ATAK 5.9, main.jar 5.9.0.3, reviewed 2026-12-13. A sweep of 5.9.0.3 against 5.8.0.10 (2026-12-01), rerun
+#   against these rules (2026-12-13), found every rule target present in both or in neither, and no class a surface
+#   lock names, or member it calls, gone.
+#   CertificateManager.PKCS12_PROVIDER in gov/tak/platform/engine/net is public in 5.9 and has its own rule below. Of
+#   the classes AtakIdentity's exceptions lift, only AtakAuthenticationDatabase's and AtakCertificateDatabaseBase's
+#   clear() and initialize(Context) changed, and AtakIdentity calls neither. Its AtakPreferences, like 5.8's, decrypts
 #   "encrypted::" keys. Other new public members of rule-owned, trust, preference and client classes:
 #   CommsMapComponent's registerPreSendProcessor(PreSendProcessor2), CotImporterManager's
 #   registerImporter(CotEventImporter, int) and AtakPreferences.ENCRYPTED_KEY_PREFIX. New packages:

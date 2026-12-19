@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * What the client sends (plan §5.3, §5.4, §11.2): the wanted net, permission queries, pings and voice. Events
+ * What the client sends: the wanted net, permission queries, pings and voice. Events
  * reach the client through `onEvent` on a ManualScheduler; what it sends crosses a real TLS link to the
  * scripted fake Murmur.
  */

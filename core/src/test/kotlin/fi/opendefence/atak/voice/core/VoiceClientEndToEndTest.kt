@@ -18,8 +18,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * One client against the scripted fake Murmur over the S4 TLS fixtures, on a real single-thread executor
- * (plan §7 S5 "End to end", §11.5 b, d and e): connect, sync, auto-join, talk, hear, drop, reconnect, close.
+ * One client against the scripted fake Murmur over the TLS test fixtures, on a real single-thread executor
+ *: connect, sync, auto-join, talk, hear, drop, reconnect, close.
  */
 class VoiceClientEndToEndTest {
     private val ca = TestCa.root("Platform CA")

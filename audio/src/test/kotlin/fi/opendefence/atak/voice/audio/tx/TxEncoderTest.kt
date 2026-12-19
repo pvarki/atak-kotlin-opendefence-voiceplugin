@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 private val TAIL = listOf(byteArrayOf(-1), byteArrayOf(-2))
 
 /**
- * Transmit's encoder (VOICE-ROADMAP M3): every packet the codec hands back goes out, oldest first, and the end of the
+ * Transmit's encoder: every packet the codec hands back goes out, oldest first, and the end of the
  * stream goes out ahead of the terminator, always a burst's last packet. Each burst encodes on a fresh codec, built
  * ahead of the press while the service is armed, and closed when the burst ends.
  */

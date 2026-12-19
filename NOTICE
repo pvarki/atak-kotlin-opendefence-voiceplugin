@@ -1,11 +1,11 @@
 OpenDefence Voice
-Copyright 2026 OpenDefence. All rights reserved.
+Copyright 2026 OpenDefence.
 
-OpenDefence Voice is proprietary software (LICENSE). The parts named below come
-from open-source projects and stay under their own licences. The APK carries
-this NOTICE, LICENSE and the licence texts named below under assets/licenses/.
-LICENSE-Apache-2.0.txt is the text for the Apache-licensed parts named below; it
-does not license OpenDefence Voice itself.
+OpenDefence Voice is licensed under the Mozilla Public License 2.0 (LICENSE).
+The parts named below come from open-source projects and stay under their own
+licences. The APK carries this NOTICE, LICENSE and the licence texts named below
+under assets/licenses/. LICENSE-Apache-2.0.txt is the text for the
+Apache-licensed parts named below; it does not license OpenDefence Voice itself.
 
 This product includes software derived from TAK-XVoice
 (https://github.com/TX-RX/TAK-XVoice), licensed under the Apache License,

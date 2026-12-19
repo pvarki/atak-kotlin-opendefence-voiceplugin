@@ -9,7 +9,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The high-pass's corner (VOICE-ROADMAP §1.3): hum, handling rumble and DC stay out of the level, and speech's formants
+ * The high-pass's corner: hum, handling rumble and DC stay out of the level, and speech's formants
  * lose nothing. The response is -47 dB at 10 Hz, -19.1 at 50 (mains), -7.8 at 100, -3.0 at 150, -0.26 at 300, and 0
  * from 1 kHz.
  */
@@ -17,7 +17,7 @@ private const val HPF_HZ = 150.0
 
 /**
  * The default start threshold, -40 dBFS: 14 dB under nominal speech, -26 dBFS. The most sensitive start, 7 dB under it
- * ([startFor]), is bound so its continue threshold stays over the quiet-room noise the owner's AirPods logged.
+ * ([startFor]), is bound so its continue threshold stays over the quiet-room noise logged on AirPods.
  */
 private const val START_DBFS = -40.0
 
@@ -28,10 +28,10 @@ private const val HOLD_FRAMES = 13
  * The start threshold for VOX's sensitivity [position], in dBFS: more is more sensitive. The default position gives the
  * default start. Each position under it raises the start by 0.5 dB, so 0 gives -15 dBFS, the least sensitive: only
  * close, loud speech. Each one over it lowers the start by 0.14 dB, so 100 gives -47, the most: its continue threshold,
- * -51.9 ([keepFor]), stays over the quiet-room noise the owner's AirPods logged, peaks up to about -60 to -55 dBFS, so
- * no position opens or holds the gate on that noise alone. The old least sensitive start, -36, still opened on other
- * people speaking in the same room (owner's AirPods, 2026-10-24): their speech opened it at about -35 to -27 dBFS and
- * the wearer's own at about -25 to -16, as the call path's AGC lifts distant voices.
+ * -51.9 ([keepFor]), stays over the quiet-room noise logged on AirPods, peaks up to about -60 to -55 dBFS, so no
+ * position opens or holds the gate on that noise alone. A least sensitive start of -36 would still open on other
+ * people speaking in the same room (logged on AirPods): their speech reached about -35 to -27 dBFS and the wearer's
+ * own about -25 to -16, as the call path's AGC lifts distant voices.
  */
 internal fun startFor(position: Int): Double {
     val over = position - VOX_SENSITIVITY_DEFAULT
@@ -63,7 +63,7 @@ private fun dbfs(
 ): Double = 10 * log10(energy / samples) - FULL_SCALE_DB
 
 /**
- * VOX's level gate (VOICE-ROADMAP §1.3, M6b), fed the armed record's frames one at a time ([frame]). A frame's level is
+ * VOX's level gate, fed the armed record's frames one at a time ([frame]). A frame's level is
  * taken after a [HPF_HZ] high-pass, and the gate detects speech as Mumble's clients do, by that level against two
  * thresholds the detector sets ([startAt]), with no noise floor. A frame is loud at or over [threshold]: the start
  * threshold ([start]) while the gate is closed, the lower continue threshold ([keep]) while it is open. Two loud frames
@@ -93,7 +93,7 @@ internal class VoxGate(
     var open = false
         private set
 
-    /** Whether the last frame was all zero (M6a's counter). */
+    /** Whether the last frame was all zero. */
     var zero = false
         private set
 

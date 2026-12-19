@@ -37,7 +37,7 @@ internal interface GattPort<C : Any> {
 }
 
 /**
- * The link of the one selected BLE PTT device (plan §11.2, P12) as a state machine over its connections, without the
+ * The link of the one selected BLE PTT device as a state machine over its connections, without the
  * platform: BitmaskGattPttReader gives it the platform calls ([port]) and posts the platform's callbacks to it, so the
  * JVM tests reach every rule here.
  *

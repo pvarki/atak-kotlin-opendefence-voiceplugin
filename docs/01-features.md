@@ -6,11 +6,10 @@ nav_order: 2
 # Features
 
 What ODVoice does, feature by feature, as built on `main`. Each section names the rules that guard it. The
-[architecture](03-architecture.md) says where each part runs, [security](04-security.md) covers the threats, and the
-[roadmap](07-roadmap.md) lists what is not built yet.
+[architecture](03-architecture.md) says where each part runs, and [security](04-security.md) covers the threats.
 
 ODVoice runs on ATAK-CIV 5.6, 5.7, 5.8 and 5.9, one APK per line, and Android 12 (API 31) or later. The support table in
-the README is the one list of supported baselines, handsets, PTT devices and the codec.
+the README is the one list of supported baselines, Active Key models, PTT devices and the codec.
 
 ## Connection and identity
 
@@ -44,7 +43,7 @@ the README is the one list of supported baselines, handsets, PTT devices and the
   refused with no retry timer or the audio service is untrusted or refused, grey when off. The line reads Connecting…
   until the device has been synced with that voice server once, and Reconnecting… after. When nothing answers at
   `mumble.<domain>` on a server never synced (the name does not resolve or the connect fails), it reads "No service in
-  connected TAK server", with "ODVoice requires Deploy App Voice service." below the PTT card. Offline it reads
+  connected TAK server", with "OD Voice requires the Deploy App Voice service." below the PTT card. Offline it reads
   Connecting….
 - **Staying connected:** a Ping every 8 s, or every 20 s in power-saving mode, which adds delay but costs less battery.
   A change of ATAK's network redials at once, apart from a long backoff, which keeps its timer. A partial wake lock in
@@ -89,8 +88,9 @@ writes the AUDIT line of each refusal that has one, apart from `no_anchor`, whic
 - **Refused:** a join or a listener that the server refuses is blocked until the server's next flush, and shows as
   `No access to <net>`. ODVoice does not fight the server's agent by asking again.
 
-The team comes from ATAK's `locationTeam` preference. The role key, `atakRoleType`, and the defaults used when a user
-set neither (`Cyan` and `Team Member`) are not confirmed against ATAK yet.
+The team comes from ATAK's `locationTeam` preference and the role from `atakRoleType`. A user who set neither gets
+`Cyan` and `Team Member`, so a fresh install follows `Teams/Cyan` and `Roles/Team Member`. A blank or non-text value
+means no team or role.
 
 Rules: `Nets` holds the tree, the permissions and the blocks, and decides in one place where ODVoice may talk.
 `desiredListens` is a pure function of the tree, the team and the role, and never joins anything.
@@ -177,7 +177,7 @@ consent.
   headphones (AirPods report headphones). Voice must play on that headset too, and the live record must use its
   microphone. The phone's own speaker, earpiece and microphone, headphones without a microphone, A2DP-only devices, LE
   Audio and hearing aids never arm VOX, and neither does a car kit or speakerphone that reports another class. One that
-  reports an allowed class would arm it: that check is still open ([roadmap](07-roadmap.md)).
+  reports an allowed class arms it, and the log shows the class (`VOX headset check`).
 - **Trust:** a headset arms VOX only if it was listed at an evaluation while the phone was unlocked since it connected.
   One that connected while the phone was locked stays refused until such an evaluation sees it. A USB headset's open is
   refused while the phone is locked, because a USB audio interface can stay connected with nothing in its jack.
@@ -262,4 +262,4 @@ button carries no badge. The [integration guide](02-integration-guide.md#odmains
   listeners.
 - It talks in one net at a time, the net you joined. A second net is not built.
 - Its bitrate is fixed at 32 kbit/s. The server's `max_bandwidth` is only logged when it is under 40 kbit/s.
-- It has no voice commands. The rules for them, written for a later phase, are in AGENTS.md.
+- It has no voice commands. AGENTS.md sets the rules for them.

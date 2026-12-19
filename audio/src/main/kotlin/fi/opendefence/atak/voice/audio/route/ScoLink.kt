@@ -215,7 +215,7 @@ internal class ScoLink(
             val am = checkNotNull(context.getSystemService(AudioManager::class.java))
             return ScoLink(
                 scheduler = scheduler,
-                // v1 has no route preference (plan §1): the first Bluetooth SCO device. Only communication devices are
+                // There is no route preference: the first Bluetooth SCO device. Only communication devices are
                 // candidates, and setCommunicationDevice takes no other, so A2DP never appears.
                 pin = {
                     val sco = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }

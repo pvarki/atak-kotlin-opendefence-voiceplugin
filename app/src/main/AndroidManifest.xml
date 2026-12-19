@@ -14,7 +14,7 @@
         <meta-data android:name="app_desc" android:value="@string/app_desc" />
 
         <!-- ATAK finds plugins through this intent filter. The class does not exist, so a launch crashes:
-             its own process keeps that crash away from the voice service (plan P5). -->
+             its own process keeps that crash away from the voice service (P5). -->
         <activity
             android:name="com.atakmap.app.component"
             android:exported="true"

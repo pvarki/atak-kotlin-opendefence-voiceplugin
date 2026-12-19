@@ -32,7 +32,7 @@ internal class TimingReset : ExternalResource() {
     }
 }
 
-/** The M2 timing line (VOICE-ROADMAP M2): numbers only, debug builds only. */
+/** The timing line: numbers only, debug builds only. */
 class TimingTest {
     @get:Rule
     val reset: TestRule = TimingReset()

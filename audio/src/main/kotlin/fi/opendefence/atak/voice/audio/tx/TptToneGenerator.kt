@@ -22,7 +22,7 @@ internal object TptToneGenerator {
     /** The length of [tone]'s PCM in milliseconds. */
     fun durationMs(tone: TptTone): Long = generate(tone).size * 1000L / SAMPLE_RATE_HZ
 
-    /** A triple chirp at 910 Hz, 30 ms twice with 20 ms gaps, then 50 ms: 150 ms in all (P25 style). */
+    /** A triple chirp at 910 Hz, 30 ms twice with 20 ms gaps, then 50 ms: 150 ms in all (P25). */
     private fun permit(): ShortArray {
         val chirp = samples(30)
         val gap = samples(20)

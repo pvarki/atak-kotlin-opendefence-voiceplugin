@@ -16,7 +16,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * VOX's opens in transmit (VOICE-ROADMAP M6c): IDLE to TALKING within the call on VOX's live record and the encoder
+ * VOX's opens in transmit: IDLE to TALKING within the call on VOX's live record and the encoder
  * built ahead, with no priming, refractory or SCO hold of transmit's own, the permit tone only with tones on, and
  * refused quietly. The rig plays tones, so each refusal also shows that none plays; its first run builds the encoder
  * for the next burst.

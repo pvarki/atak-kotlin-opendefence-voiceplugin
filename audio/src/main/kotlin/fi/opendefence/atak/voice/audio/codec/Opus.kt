@@ -5,7 +5,7 @@ package fi.opendefence.atak.voice.audio.codec
 /** Opus runs at 48 kHz mono, as Mumble's legacy voice packets and the browser client carry it. */
 internal const val SAMPLE_RATE_HZ = 48_000
 
-/** One transmitted frame, also the browser's frame (plan §5.3). */
+/** One transmitted frame, also the browser's frame. */
 internal const val FRAME_MS = 20
 
 /** 960 samples. */
@@ -35,13 +35,13 @@ internal fun opusSamples(packet: ByteArray): Int {
     return frames * frame
 }
 
-/** Fixed (N14): the binder has no bitrate setting, so the server's max_bandwidth is only logged, never obeyed. */
+/** Fixed: the binder has no bitrate setting, so the server's max_bandwidth is only logged, never obeyed. */
 internal const val OPUS_BITRATE = 32_000
 
 /**
  * PCM to raw Opus packets, the form Mumble's legacy voice packet carries. Stateful: one instance per outgoing
  * stream, used from one thread. The one implementation is [MediaCodecOpusEncoder]; the interface is the test seam
- * the transmit tests use (plan §11.8).
+ * the transmit tests use.
  */
 internal interface OpusEncoder {
     /**

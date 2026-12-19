@@ -11,7 +11,7 @@ internal const val PIN_BYTES = 32
 private const val NO_UID = -1
 
 /**
- * Who may drive the voice binder (crown jewel J2, plan §4.2): the caller of `attach` must be signed with one of
+ * Who may drive the voice binder (crown jewel J2): the caller of `attach` must be signed with one of
  * [pins], the SHA-256 digests of the ATAK signing certificates for this build type, and its UID must hold one of
  * [packages], the ATAK package names for this build type; every later call must come from the UID that attached.
  * The package check matters because TAK.gov's Third-Party Pipeline is believed to sign partners' plugins with
@@ -22,9 +22,9 @@ private const val NO_UID = -1
  *
  * Runs on binder threads; [check], [mayAttach] and [isCurrent] are lock-free, the rest is synchronized and never
  * waits on other work. Each successful attach starts a new [generation], so a death or unbind that belongs to an
- * older attach detaches nothing (plan §11.3).
+ * older attach detaches nothing.
  *
- * AUDIT lines (plan §11.6): `caller_attached uid=<n>` for every attach, and `caller_rejected uid=<n>` through
+ * AUDIT lines: `caller_attached uid=<n>` for every attach, and `caller_rejected uid=<n>` through
  * [rejections], which every gate of the process shares, so that a recreated service does not start it afresh.
  */
 internal class CallerGate(

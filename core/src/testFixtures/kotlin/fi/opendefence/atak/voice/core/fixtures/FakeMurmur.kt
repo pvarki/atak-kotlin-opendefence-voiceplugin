@@ -15,8 +15,8 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
 
 /**
- * A scripted Murmur for tests (plan §11.8): a [LoopbackServer.tls] server that speaks Mumble's TCP framing
- * with the S3 wire layer and the protobuf classes, and nothing else. It has no Murmur logic: each test writes
+ * A scripted Murmur for tests: a [LoopbackServer.tls] server that speaks Mumble's TCP framing
+ * with the client's wire layer and the protobuf classes, and nothing else. It has no Murmur logic: each test writes
  * what the server says and reads what the client sent. It serves one client at a time; [accept] hands over the
  * next one after its TLS handshake.
  */

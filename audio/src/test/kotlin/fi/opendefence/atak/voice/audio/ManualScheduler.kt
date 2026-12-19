@@ -8,7 +8,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * A single-thread scheduler on a manual clock (plan §11.8): every task, delayed or not, waits until the test calls
+ * A single-thread scheduler on a manual clock: every task, delayed or not, waits until the test calls
  * [runUntilIdle] or [advance], and then runs on the test's thread in time order.
  */
 class ManualScheduler :

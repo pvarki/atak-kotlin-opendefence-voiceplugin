@@ -26,10 +26,10 @@ internal fun audit(
 }
 
 /**
- * One AUDIT stream's rate limit (plan §11.6): any app can repeat what triggers an AUDIT line, and an unlimited line
- * would rotate the evidence out of logcat (logd prunes the noisiest UID first, which would be ours). [hit] answers
- * whether a line is due: 0 for the first hit, then at most once per [REJECT_LOG_EVERY_MS] the count of hits since
- * the last line, and null otherwise. Thread-safe.
+ * One AUDIT stream's rate limit: any app can repeat what triggers an AUDIT line, and an unlimited line
+ * would rotate the evidence out of logcat (logd prunes the noisiest UID first, which would be this APK's). [hit]
+ * answers whether a line is due: 0 for the first hit, then at most once per [REJECT_LOG_EVERY_MS] the count of hits
+ * since the last line, and null otherwise. Thread-safe.
  *
  * A limiter must outlive the service instance it serves: the service is bound-only, so any app recreates it by
  * binding and unbinding, and a limiter built with the instance would start clean each time. VoiceService holds
@@ -62,7 +62,7 @@ internal class AuditLimiter(
 }
 
 /**
- * AUDIT `<event> uid=<n>`, by default `caller_rejected uid=<n>` (plan §11.6): one [AuditLimiter] per UID, in a table
+ * AUDIT `<event> uid=<n>`, by default `caller_rejected uid=<n>`: one [AuditLimiter] per UID, in a table
  * of at most [REJECT_UIDS_MAX] UIDs that forgets the oldest first. A caller that changes UID (each isolated process of
  * an app gets a new one) would earn a first line per UID, so at most [REJECT_FIRSTS_MAX] first lines are written per
  * [REJECT_LOG_EVERY_MS]; refusals of further new UIDs go to `<event> uids_over_limit`, itself rate-limited. The
@@ -107,8 +107,8 @@ internal class RejectionLog(
 }
 
 /**
- * AUDIT `vox_switch on` and `vox_switch off`: VOX's switch changed (Vox), which any code under ATAK's UID can do (plan
- * P19), and an off then an on lifts any pause. Each value is a stream of its own, limited as [AuditLimiter] says, so a
+ * AUDIT `vox_switch on` and `vox_switch off`: VOX's switch changed (Vox), which any code under ATAK's UID can do (P19),
+ * and an off then an on lifts any pause. Each value is a stream of its own, limited as [AuditLimiter] says, so a
  * quick off and on both show at once. With [primedAt] (see [AuditLimiter]) a new process writes nothing before the
  * last line's minute is over. Lines go to [write].
  */
@@ -127,7 +127,7 @@ internal class VoxSwitchLog(
 
 /**
  * AUDIT `vox_pause_lifted reason=<pause> by=<press|switch>`: a press or the switch going off lifted VOX's pause (Vox),
- * so VOX may send again, and any code under ATAK's UID can press or switch (plan P19). Each reason and lifter is a
+ * so VOX may send again, and any code under ATAK's UID can press or switch. Each reason and lifter is a
  * stream of its own, limited as [AuditLimiter] says, so no count mixes two. With [primedAt] (see [AuditLimiter]) a new
  * process writes nothing before the last line's minute is over. Lines go to [write].
  */
@@ -150,8 +150,8 @@ internal class VoxLiftLog(
 
 /**
  * The time (elapsedRealtime) of the last AUDIT line that any process of this APK wrote, kept in [file] so that the
- * limits survive process death too (plan §11.6). On API 31 to 33 any app holding KILL_BACKGROUND_PROCESSES, an
- * install-time permission, may kill our cached process; with the limits in memory only, every cold start would
+ * limits survive process death too. On API 31 to 33 any app holding KILL_BACKGROUND_PROCESSES, an
+ * install-time permission, may kill this APK's cached process; with the limits in memory only, every cold start would
  * begin with each stream's first line due, as often as the process starts. A new process whose mark lies within
  * [REJECT_LOG_EVERY_MS] starts every limit from it ([primedAt]): it counts, and writes nothing before the minute is
  * over. [write] marks before each line, so a caller earns at most one write per line the limits allow.

@@ -92,7 +92,7 @@ class MumbleSessionDispatchTest {
                 .setVersion(0x10500)
                 .build(),
         )
-        peer.sendRaw(11, byteArrayOf()) // TextMessage: v1 reads no chat
+        peer.sendRaw(11, byteArrayOf()) // TextMessage: ODVoice reads no chat
         peer.sendRaw(15, byteArrayOf()) // CryptSetup: voice stays in the TCP tunnel
         sentinel()
     }

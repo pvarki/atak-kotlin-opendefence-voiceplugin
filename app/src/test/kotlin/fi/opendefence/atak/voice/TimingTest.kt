@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The M2 press line: debug builds only, so the release unit tests check that it logs nothing. */
+/** The press timing line: debug builds only, so the release unit tests check that it logs nothing. */
 class TimingTest {
     @BeforeTest
     fun clearLog() = Log.lines.clear()

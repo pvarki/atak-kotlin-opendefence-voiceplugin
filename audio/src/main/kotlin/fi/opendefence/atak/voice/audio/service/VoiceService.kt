@@ -88,7 +88,7 @@ private const val VOX_PAUSE_FILE = "vox-pause"
 private const val TEARDOWN_WAIT_MS = 1_000L
 
 /**
- * VOX's lock (D2, plan P17), from KeyguardManager's two reads: a headset is trusted only once listed at an evaluation
+ * VOX's lock, from KeyguardManager's two reads: a headset is trusted only once listed at an evaluation
  * this calls unlocked, so the lock that counts is the one that guards ATAK. Unlocked needs both reads, and a missing
  * one (null: no KeyguardManager) is locked. [keyguardLocked] is the lock screen, one for the whole device: with ATAK in
  * a work profile that has its own challenge, unlocking the personal side lowers it while ATAK stays locked, and a
@@ -102,10 +102,10 @@ internal fun voxLocked(
 ): Boolean = keyguardLocked != false || deviceLocked != false
 
 /**
- * Composition root B (plan §2.2, §11.2): the voice service in the plugin APK's own process. Exported, so that
+ * Composition root B: the voice service in the plugin APK's own process. Exported, so that
  * ATAK's UID can bind it, and gated by signer in [GatedStub]; bound by ATAK and armed by its start, with the
  * microphone and connected-device foreground-service types and one notification channel. It builds the audio pieces and the BLE PTT scanner and
- * readers for the device families in [DEVICES], which it names none of, wires them on their threads (plan §11.3)
+ * readers for the device families in [DEVICES], which it names none of, wires them on their threads
  * and hands the binder's rules to [Plant]. [BtAudioPolicy] hands it the adapter's state for the scanner and reader:
  * Bluetooth off drops the reader's GATT client and the scan without any callback to them. Without BLUETOOTH_CONNECT
  * that broadcast never arrives, and the reader's retries poll the adapter instead.
@@ -213,7 +213,7 @@ class VoiceService : Service() {
         // policy.start() runs below.
         policy = BtAudioPolicy.create(this, SystemClock::elapsedRealtime) { on -> plant.bluetooth(on) }
         val needsSco = policy::needsSco
-        // Playback is the fast track, and the call mode stays off (D51): the speaker, wired and USB without SCO.
+        // Playback is the fast track, and the call mode stays off: the speaker, wired and USB without SCO.
         val fastRoute = { scoLink.holdersCount() == 0 && isFast(router.preferredDevice()?.type) }
         // The fast track plays at the media volume (PcmTrack), the call track at the voice-call one.
         val voiceStream = { if (fastRoute()) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL }
@@ -301,7 +301,7 @@ class VoiceService : Service() {
                 schedule = playSchedule,
                 trackOpen = { sink.playing },
                 demand = { sink.demand() },
-                halfDuplex = { capturing && track.fast }, // off the call path's echo canceller (D42)
+                halfDuplex = { capturing && track.fast }, // off the call path's echo canceller
                 drained = detector::drained,
             )
         playout =
@@ -454,7 +454,7 @@ class VoiceService : Service() {
     override fun onBind(intent: Intent): IBinder? = if (isPlant(intent)) binder else null
 
     /**
-     * Every client of the plugin's intent is gone (plan §11.5 f): the attach in force now ends, so transmit stops and
+     * Every client of the plugin's intent is gone: the attach in force now ends, so transmit stops and
      * the service leaves the foreground; an attach admitted after this read survives. An unbind of any other intent
      * ends nothing. True for the plugin's intent, so that the next bind of it re-arms this call (see the class).
      */
@@ -536,7 +536,7 @@ class VoiceService : Service() {
     }
 
     /**
-     * On odvoice-audio: the microphone type, plus connected-device when BLUETOOTH_CONNECT is granted (plan §11.4),
+     * On odvoice-audio: the microphone type, plus connected-device when BLUETOOTH_CONNECT is granted,
      * which keeps the BLE PTT link while ATAK is in the background; without the grant API 34 refuses that type.
      * True once in the foreground. Both refusals mean the APK may not start a microphone foreground service now:
      * ForegroundServiceStartNotAllowed from the background-start rules, SecurityException from the while-in-use
@@ -646,7 +646,7 @@ class VoiceService : Service() {
         // The AUDIT rate limits outlive each service instance: any app can recreate the service by binding
         // and unbinding, and limiters built with the instance would start clean each time. They outlive the process
         // through the mark in noBackupFilesDir: on API 31 to 33 any app with KILL_BACKGROUND_PROCESSES may kill the
-        // cached process, and limiters in memory only would start clean at each cold start (plan §11.6, AuditMark).
+        // cached process, and limiters in memory only would start clean at each cold start (AuditMark).
         lateinit var auditMark: AuditMark
         lateinit var rejections: RejectionLog
         lateinit var foreignStarts: AuditLimiter

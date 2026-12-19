@@ -7,19 +7,19 @@ import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.wire.Mumble
 
 /**
- * Murmur's channel tree, its users and our permissions, as one session sees them (plan §5.4, §11.2). Coded
- * against the voice server's tree at PV `mumble/src/mumblermapi/channels.py` (841f2da): `Units/`, `Missions/`
- * (with `Guard`), `Teams/` and `Roles/` under the root.
+ * Murmur's channel tree, its users and our permissions, as one session sees them. Coded
+ * against the voice server's tree at the OpenDefence platform's `mumble/src/mumblermapi/channels.py`: `Units/`,
+ * `Missions/` (with `Guard`), `Teams/` and `Roles/` under the root.
  *
  * - A net is addressed by its full path, such as `Teams/Red`, so the same name in two branches is two nets.
  * - The root and its direct children, the containers, are never nets: the root means "no net".
  * - A temporary channel, and any below it, has no path, so it is never a net: Murmur's root ACL lets any enrolled user
- *   make one and the platform makes none, so one could take the path of a net that went away (P26). The session in
- *   one is in no net.
+ *   make one and the OpenDefence platform makes none, so one could take the path of a net that went away. The
+ *   session in one is in no net.
  * - Membership comes only from PermissionQuery replies. A join the server refused, or a net it moved us out of,
  *   blocks joining that path until the next flush; a listener it refused or stopped blocks listening there. So
- *   the client never fights the agent (PV `agent.py`, `enforce.py`), which only ever removes a listener, never
- *   adds one, and a refused join never costs a listener.
+ *   the client never fights the agent (the OpenDefence platform's `agent.py`, `enforce.py`), which only ever removes
+ *   a listener, never adds one, and a refused join never costs a listener.
  * - A flush makes every answer stale rather than forgetting it. Murmur flushes this client on every ACL change
  *   anywhere on the server and on each of our own moves, so a stale answer still lists the net and keeps Speak,
  *   and only a fresh answer allows a join or a listen.
@@ -205,8 +205,8 @@ internal class Nets {
      * [s] with the tree filled in: our net, the nets we listen to, who is in each net, the nets sorted by path, whether
      * our net is [wanted], the one the user last joined (null while a join of ours elsewhere is unanswered), and
      * `canSpeak` (SYNCED, in [wanted], Speak there, and not server-muted or deafened). A `Units/` net is listed only if
-     * it, or a net below it, has the Enter permission, so ancestors stay for context, as in the browser (PV
-     * `mumble/ui/src/voice/nets.ts`).
+     * it, or a net below it, has the Enter permission, so ancestors stay for context, as in the browser (the
+     * OpenDefence platform's `mumble/ui/src/voice/nets.ts`).
      *
      * This is the one place that decides where we may talk. Only the net counts, never who moved us there: the actor
      * is the server's word, and our own move carries out a join the user may have replaced since.
@@ -252,7 +252,7 @@ internal class Nets {
         private const val UNITS = "Units/"
         private const val MAX_DEPTH = 32 // a loop in a broken tree ends here
 
-        // Mumble's permission bits, as the agent writes them (PV enforce.py at 841f2da).
+        // Mumble's permission bits, as the agent writes them (the OpenDefence platform's enforce.py).
         const val ENTER = 0x04
         const val SPEAK = 0x08
         const val LISTEN = 0x800
@@ -260,15 +260,17 @@ internal class Nets {
 }
 
 /**
- * The nets to follow by listening (plan §5.4, §11.2): root A recomputes this on every state and calls
+ * The nets to follow by listening: root A recomputes this on every state and calls
  * `VoiceClient.listen` for the difference. It never joins anything, so transmitting anywhere takes a deliberate
- * join (N6, safe default).
+ * join (a safe default).
  *
  * - `Missions/Guard` whenever the tree has it, so root A needs no Guard special case;
  * - every other `Missions/<name>` with Enter or Listen: the server admits a TAK mission's subscribers, and grants
- *   the two together (PV `enforce.py` at 841f2da), so a refused join, which clears `enter` alone, keeps the net;
+ *   the two together (the OpenDefence platform's `enforce.py`), so a refused join, which clears `enter` alone, keeps
+ *   the net;
  * - `Teams/<team>` and `Roles/<role>` from the ATAK preferences, when given and the net exists. Their values are
- *   the server's channel names one to one (PV `channels.py` at 841f2da: 14 colours, 8 roles), matched exactly.
+ *   the server's channel names one to one (the OpenDefence platform's `channels.py`: 14 colours, 8 roles), matched
+ *   exactly.
  *
  * Pure: the core still adds a listener only where Listen is granted.
  */

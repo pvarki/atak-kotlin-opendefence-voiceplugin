@@ -151,7 +151,7 @@ extra["takrepoUrl"] = prop("takrepo.url").orEmpty()
 extra["takrepoUser"] = prop("takrepo.user").orEmpty()
 extra["takrepoPassword"] = prop("takrepo.password").orEmpty()
 // Devkit mode: no takrepo.devkit.version, as in the SDK's samples. takdev takes the newest patch release of atakVersion
-// on the TAK repo: that repo has not had the local SDK's exact release (TPP, 2026-10-26).
+// on the TAK repo, which may not hold the local SDK's exact release.
 // Every com.atakmap artifact comes from the TAK repo, never Google or Central (their filters below). Declared before
 // takdev applies, because takdev uses its own repositories while it applies. Filters, not exclusiveContent (buildscript
 // block above).
@@ -222,7 +222,7 @@ android {
     namespace = "fi.opendefence.atak.voice"
     compileSdk = 36
     defaultConfig {
-        minSdk = 31 // B9: :audio ships in this APK and needs API 31
+        minSdk = 31 // :audio ships in this APK and needs API 31
         targetSdk =
             libs.versions.targetSdk
                 .get()
@@ -246,7 +246,7 @@ android {
     }
     buildFeatures { buildConfig = true }
     // The certificates that may sign this APK's voice service, as SHA-256 digests of the signing certificate:
-    // the plugin binds the service only after checking its signer against these (plan §2.4, §11.7).
+    // the plugin binds the service only after checking its signer against these.
     val serviceSigners = "SERVICE_SIGNERS_SHA256"
     buildTypes {
         debug {
@@ -255,10 +255,10 @@ android {
             buildConfigField("String[]", serviceSigners, "{\"$sdkKeySha256\"}")
         }
         release {
-            // Unsigned: TAK.gov's TPP signs it, with TAK Product Center's "ATAK Untrusted Plugin Release" key (read with
-            // apksigner from TPP's signed 1.15.4 on 2026-10-27). TPP signs every third-party plugin with it, so it keeps out
-            // other keys and does not prove the APK is ours (docs/04-security.md). RUNBOOK step 5 checks every TPP-signed
-            // APK against this pin. A wrong pin fails closed: the release binds no service.
+            // Unsigned: TAK.gov's TPP signs it, with TAK Product Center's "ATAK Untrusted Plugin Release" key (read
+            // with apksigner from TPP's signed 1.15.4 on 2026-10-27). TPP signs every third-party plugin with it, so it
+            // keeps out other keys and does not prove the APK is ODVoice's (docs/04-security.md). RUNBOOK step 5 checks
+            // every TPP-signed APK against this pin. A wrong pin fails closed: the release binds no service.
             buildConfigField(
                 "String[]",
                 serviceSigners,
@@ -291,7 +291,7 @@ android {
     }
 }
 
-// The shipped APK's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
+// The shipped APK's whole surface, checked by the root build script's check<Variant>ManifestSurface:
 // the discovery stub plus exactly what :audio merges in, the voice service and the permission activity, its eight
 // permissions (never INTERNET) and the microphone and connectedDevice foreground-service types. Any other addition fails the check.
 extra["surfaceExported"] =
@@ -314,12 +314,11 @@ extra["surfacePermissions"] =
         .toSet()
 extra["surfaceServiceTypes"] = setOf("microphone", "connectedDevice")
 
-// The discovery stub runs in its own process (P5): a launch of the missing class crashes there, never where the
+// The discovery stub runs in its own process: a launch of the missing class crashes there, never where the
 // service and the permission activity run. Every other component stays in the default process.
 extra["surfaceProcesses"] = mapOf("com.atakmap.app.component" to ":atakstub")
 
-// LICENSE, NOTICE and the licence texts that the bundled code requires, shipped in the APK as assets/licenses/
-// (plan §3.4).
+// LICENSE, NOTICE and the licence texts that the bundled code requires, shipped in the APK as assets/licenses/.
 abstract class LicenceAssets : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -405,7 +404,7 @@ dependencies {
     implementation(project(":audio")) { exclude(group = "org.jetbrains", module = "annotations") }
     compileOnly(libs.kotlin.stdlib) // ATAK provides it; takdev adds ATAK's main.jar compileOnly
     testImplementation(libs.kotlin.test.junit)
-    testImplementation(testFixtures(project(":core"))) // the in-memory test CA; bcpkix stays test-only (B5)
+    testImplementation(testFixtures(project(":core"))) // the in-memory test CA; bcpkix stays test-only
 }
 
 // What the APK ships is locked: a new or changed library fails the build until app/gradle.lockfile is rewritten, so

@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Transmit's M2 timing lines (VOICE-ROADMAP M2): they change nothing about a burst, a VOX open's too, and each emit
+ * Transmit's timing lines: they change nothing about a burst, a VOX open's too, and each emit
  * names the captured frame it encodes, across the warning tone's gap too.
  */
 class TxTimingTest {

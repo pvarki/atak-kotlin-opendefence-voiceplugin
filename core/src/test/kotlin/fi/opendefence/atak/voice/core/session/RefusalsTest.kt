@@ -30,7 +30,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Plan §5.3, §11.2 and §11.6: each failure becomes one Refusal, with one tier and at most one AUDIT line. */
+/** Each failure becomes one Refusal, with one tier and at most one AUDIT line. */
 class RefusalsTest {
     private fun handshake(
         message: String,

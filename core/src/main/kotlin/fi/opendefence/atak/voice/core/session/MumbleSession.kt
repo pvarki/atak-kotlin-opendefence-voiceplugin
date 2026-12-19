@@ -51,7 +51,7 @@ internal sealed class Event {
 }
 
 /**
- * One connection to Murmur (plan §11.2, §11.3). Its own `odvoice-session` thread creates the socket unconnected,
+ * One connection to Murmur. Its own `odvoice-session` thread creates the socket unconnected,
  * publishes it, connects within [CONNECT_TIMEOUT_MS], runs the TLS handshake through [Tls.secure], posts
  * [Event.Secured] and reads frames until the link ends. A single read timeout detects a dead link: the client pings
  * every [PING_MS], so a live Murmur always answers within [READ_TIMEOUT_MS]. There is no stale-link watchdog.
@@ -59,8 +59,8 @@ internal sealed class Event {
  * [send] and [sendVoice] run on the core thread only. [close] works from any thread, is idempotent, and
  * unblocks a stuck connect, read or write by closing the plain socket under the TLS layer.
  *
- * [deliver] hands an event to the client and returns false once nobody takes it (the core scheduler shut down,
- * plan §11.3). The session then closes itself and its thread exits instead of holding the link open.
+ * [deliver] hands an event to the client and returns false once nobody takes it (the core scheduler shut
+ * down). The session then closes itself and its thread exits instead of holding the link open.
  *
  * With [timing], each voice packet read logs a TIMING line ([logTiming]) before it is handed on: the packet's index in
  * its speaker's burst (a terminator ends it), its sequence number and whether it ends the burst. The speaker's
@@ -194,7 +194,7 @@ internal class MumbleSession(
                     MumbleMessageType.USER_STATE -> Mumble.UserState.parseFrom(body)
                     MumbleMessageType.PERMISSION_QUERY -> Mumble.PermissionQuery.parseFrom(body)
                     MumbleMessageType.PERMISSION_DENIED -> Mumble.PermissionDenied.parseFrom(body)
-                    else -> return null // Version, Ping replies, CryptSetup, chat and the rest carry nothing v1 uses
+                    else -> return null // Version, Ping replies, CryptSetup, chat and the rest: ODVoice uses none
                 }
             } catch (_: InvalidProtocolBufferException) {
                 log.warning("dropped a malformed frame of type $type")
@@ -205,7 +205,7 @@ internal class MumbleSession(
     }
 
     private fun synced(sync: Mumble.ServerSync): Event.Ended? {
-        // Logged, not obeyed (N14): the encoder runs at a fixed rate, and E1 owns the server's value.
+        // Logged, not obeyed: the encoder runs at a fixed rate, and E1 owns the server's value.
         if (sync.hasMaxBandwidth() && sync.maxBandwidth < MIN_BANDWIDTH) {
             log.warning("server max_bandwidth ${sync.maxBandwidth} is below $MIN_BANDWIDTH")
         }
@@ -215,7 +215,7 @@ internal class MumbleSession(
         return null
     }
 
-    // A Reject goes straight to its Refusal (plan §3.1): no MumbleFailures table.
+    // A Reject goes straight to its Refusal: no MumbleFailures table.
     private fun rejected(reject: Mumble.Reject): Event.Ended =
         Event.Ended(Refusals.of(reject.type), reject.reason.takeIf { reject.hasReason() }?.let(Refusals::clean))
 
@@ -259,7 +259,7 @@ internal class MumbleSession(
 
         /**
          * How often the client pings, from the core scheduler: often enough to keep a mobile radio connected on
-         * networks whose idle timer is 10 s or more (VOICE-FIELD-PLAN D28).
+         * networks whose idle timer is 10 s or more.
          */
         const val PING_MS = 8_000L
 
@@ -272,7 +272,7 @@ internal class MumbleSession(
         /** The largest frame body read; a larger one ends the link before anything is allocated. */
         const val FRAME_CAP_BYTES = 256 * 1024
 
-        // N14: the plan's fixed 32 kbps encoder needs about this much with Mumble's overhead.
+        // The fixed 32 kbps encoder needs about this much with Mumble's overhead.
         private const val MIN_BANDWIDTH = 40_000
     }
 }

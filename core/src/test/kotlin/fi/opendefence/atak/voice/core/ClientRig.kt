@@ -21,8 +21,8 @@ internal const val USERNAME = "Alpha---a3f8b2VS1"
 internal const val SELF = 7
 
 /**
- * The standard tree below the root (PV channels.py at 841f2da), as (id, parent, name). Nets 11 `Units/A/Red`, 12
- * `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`.
+ * The standard tree below the root (the OpenDefence platform's channels.py), as (id, parent, name). Nets 11
+ * `Units/A/Red`, 12 `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`.
  */
 private val TREE =
     listOf(
@@ -66,7 +66,7 @@ internal fun FakeMurmur.Peer.assertNothingSent() {
 }
 
 /**
- * A [VoiceClient] on a [ManualScheduler] (plan §11.8). Events reach it through [event], the `onEvent` seam, so
+ * A [VoiceClient] on a [ManualScheduler]. Events reach it through [event], the `onEvent` seam, so
  * each test decides exactly what the server says. The client still dials for real: to a [FakeMurmur] when a
  * test reads what the client sends, otherwise to a server that accepts TCP and never answers, so the session
  * thread posts nothing on its own while the test runs.

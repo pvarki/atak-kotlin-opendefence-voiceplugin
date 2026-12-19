@@ -18,11 +18,11 @@ import java.security.KeyStore
 import java.security.cert.X509Certificate
 
 /**
- * The voice identity, read from ATAK (plan §5.1, §5.2, §11.2): ATAK's TAK servers, and for one dial the client key,
+ * The voice identity, read from ATAK: ATAK's TAK servers, and for one dial the client key,
  * the server anchors and the username.
  *
  * Crown jewel J1. [load] reads ATAK's stores each time it runs, inside the voice client's dial supplier before
- * every dial, so a re-enrolled certificate applies on the next dial. It keeps nothing: the PKCS#12 bytes and our
+ * every dial, so a re-enrolled certificate applies on the next dial. It keeps nothing: the PKCS#12 bytes and its
  * CharArray copies of their passwords are zeroed before it returns or throws, and no field in :app holds a key, a
  * password or a [Dial]. ATAK returns each password as a String, which cannot be zeroed; :app keeps no reference
  * to it.
@@ -56,7 +56,7 @@ object AtakIdentity {
             commonName = ::commonName,
         )
 
-    // ATAK's entry for this server, else its default (plan §5.1). ATAK saves certificates per host and port; this
+    // ATAK's entry for this server, else its default. ATAK saves certificates per host and port; this
     // lookup tries the exact port, then the host alone, as KeyManagerFactory.getKeyManagers(NetConnectString) does
     // for ATAK's own TAK link. The password is keyed by host, as there, falling back to the default password when
     // ATAK keeps none for the server.
@@ -86,7 +86,7 @@ data class TakServer(
 )
 
 /**
- * Option A of plan §5.2 (B3): only the CAs whose subject is the client leaf's issuer, from the truststore and from
+ * Only the CAs whose subject is the client leaf's issuer, from the truststore and from
  * the client's own [chain]; a chain CA must also have signed the leaf. A platform whose truststore holds only its
  * public chain still ships its CA beside the leaf. No public CA can then vouch for the voice server, and the CA
  * that vouches for this device vouches for the server. Option B would be `trust.toSet()`. System anchors are
@@ -127,7 +127,7 @@ internal fun dialFrom(
 /**
  * The [Dial] for a selected client [key]: the anchors for its leaf from [trust] and the key's chain, and the username
  * from the leaf's CN and the slot of [deviceUid]. A missing or refused CN and a blank UID throw
- * [IllegalArgumentException]; there is no fallback name and no fallback UID (plan §5.1).
+ * [IllegalArgumentException]; there is no fallback name and no fallback UID.
  */
 internal fun dialOf(
     key: KeyStore.PrivateKeyEntry,

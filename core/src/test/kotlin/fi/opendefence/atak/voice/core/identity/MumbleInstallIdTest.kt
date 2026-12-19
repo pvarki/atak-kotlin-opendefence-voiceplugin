@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * The slot is half of the Murmur username, so a drift in it splits an operator's identity on the server. The
- * pinned values are XVoice's, so a device moving from the fork keeps its Murmur user (N3).
+ * pinned values are XVoice's, so a device moving from the fork keeps its Murmur user.
  */
 class MumbleInstallIdTest {
     private val uid = "ANDROID-cc22d724c0152f37"
@@ -47,7 +47,7 @@ class MumbleInstallIdTest {
 
     @Test
     fun `the slot passes the server's slot rules`() {
-        // PV mumble/src/mumblermapi/identity.py _SLOT_RE and tickets.py is_web_slot at 841f2da.
+        // The OpenDefence platform's mumble/src/mumblermapi/identity.py _SLOT_RE and tickets.py is_web_slot.
         val slot = MumbleInstallId.slot(uid)
         assertTrue(slot.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         assertTrue(!slot.lowercase().startsWith("web-"))

@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * VOX's bursts through transmit (VOICE-ROADMAP M6c): TxRig's TxController, a real PttDispatcher with the service's cap,
+ * VOX's bursts through transmit: TxRig's TxController, a real PttDispatcher with the service's cap,
  * and a real Vox on the rig's clock and ScoLink, listening on a wired headset whose record is a recorder ([record]).
  * The test is the capture thread, posting the open, the onset ring, the frames and the close as CaptureLoop does, and
  * Plant: a press goes to the dispatcher, then to VOX, and PTT_IDLE posts VOX's evaluation.

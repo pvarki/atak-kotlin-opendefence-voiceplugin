@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Root A's auto-follow (plan §5.4, §11.2): the difference between the nets to follow and the ones already asked
+ * Root A's auto-follow: the difference between the nets to follow and the ones already asked
  * for goes to the client, Guard included, and nothing goes when nothing changed.
  */
 class ListenFollowerTest {

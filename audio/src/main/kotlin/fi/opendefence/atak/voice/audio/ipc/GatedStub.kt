@@ -7,7 +7,7 @@ import android.os.Parcel
 import fi.opendefence.atak.voice.audio.service.CallerGate
 
 /**
- * [IVoicePlant.Stub] with [gate] in front of every transaction (plan §11.2): `attach` must come from a pinned
+ * [IVoicePlant.Stub] with [gate] in front of every transaction: `attach` must come from a pinned
  * signer, every other call from the attached UID. A refused caller gets SecurityException before the call's
  * arguments are read, and the gate logs it (rate-limited). A refused one-way transaction is dropped instead: its
  * caller could not receive the exception, and the platform would log a stack trace for every one.

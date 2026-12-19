@@ -10,7 +10,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.StandardOpenOption
 
 /**
- * Why VOX is paused. Only a press, or switching VOX off and on, lifts a pause (VOICE-ROADMAP §1.3). [VoxPauseMark]
+ * Why VOX is paused. Only a press, or switching VOX off and on, lifts a pause. [VoxPauseMark]
  * stores the name, so none is renamed.
  */
 internal enum class VoxPause { MIC, USER }

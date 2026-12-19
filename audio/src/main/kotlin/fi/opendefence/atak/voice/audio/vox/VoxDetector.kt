@@ -25,7 +25,7 @@ private const val SECOND_FRAMES = 1_000 / FRAME_MS
 private fun tenths(x: Double) = "%.1f".format(Locale.ROOT, x)
 
 /**
- * VOX's detector (VOICE-ROADMAP M6b, M6c): it runs [gate] on the armed record's frames ([onFrame], on the capture
+ * VOX's detector: it runs [gate] on the armed record's frames ([onFrame], on the capture
  * thread), the idle ones and those of VOX's own bursts, so a burst's hold counts, and answers with the gate's state
  * after each: the capture loop hands VOX's onset over on it (CaptureLoop). It counts each decision, and itself sends,
  * posts and shows nothing. Each frame carries the hold it was released under, and each new hold is a new input (an
@@ -116,7 +116,7 @@ internal class VoxDetector(
 
     /**
      * The audio thread: VOX's sensitivity is [position], 0 to 100, so the gate's start threshold is [startFor]'s. True
-     * when it changed, for its AUDIT line: any code under ATAK's UID can set it (plan P19).
+     * when it changed, for its AUDIT line: any code under ATAK's UID can set it.
      */
     @Synchronized fun sensitivity(position: Int): Boolean {
         if (position == this.position) return false
@@ -178,7 +178,7 @@ internal class VoxDetector(
 
     /**
      * Playback drained [samples] of incoming voice unheard (on the writer's thread): a wired or USB route plays none
-     * while transmitting (half-duplex, D42). Counted while VOX's burst is on air, but for a pull or two at either end.
+     * while transmitting (half-duplex). Counted while VOX's burst is on air, but for a pull or two at either end.
      */
     fun drained(samples: Int) {
         if (sending) unheard.addAndGet(samples.toLong())

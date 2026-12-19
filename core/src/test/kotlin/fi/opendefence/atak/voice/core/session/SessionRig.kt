@@ -52,7 +52,7 @@ internal class SessionRig(
         return s.also { sessions += it }
     }
 
-    /** Fails unless the last [Event.Ended] was posted after the socket closed (plan §11.4). */
+    /** Fails unless the last [Event.Ended] was posted after the socket closed. */
     fun assertClosedBeforeEnded() = assertEquals(true, closedAtEnd.poll(), "Ended was posted with the socket open")
 
     /** A started session that reached [Event.Secured], and the fake Murmur's side of it. */

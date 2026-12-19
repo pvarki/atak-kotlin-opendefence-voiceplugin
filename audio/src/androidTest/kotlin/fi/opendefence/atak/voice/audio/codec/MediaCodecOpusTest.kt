@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * The platform Opus codec on a real handset or emulator (the owner runs these; plan §8.2). The JVM has no
+ * The platform Opus codec on a real handset or emulator (run by hand). The JVM has no
  * MediaCodec, so these are the only tests of [MediaCodecOpusEncoder] and [MediaCodecOpusDecoder].
  */
 @RunWith(AndroidJUnit4::class)
@@ -65,7 +65,8 @@ class MediaCodecOpusTest {
     fun everyFrameComesOutOfItsOwnCall() {
         val encoder = MediaCodecOpusEncoder()
         try {
-            // The configuration output comes first and must not end the first call's wait (M2: one frame late).
+            // The configuration output comes first and must not end the first call's wait: every frame would come
+            // one call late.
             assertEquals(1, encoder.encode(tone(0)).size)
             val packets = (1 until FRAMES).sumOf { encoder.encode(tone(it)).size }
             assertEquals(FRAMES - 1, packets)
@@ -194,7 +195,7 @@ class MediaCodecOpusTest {
         const val TONE_AMPLITUDE = 8_000.0
         const val CBR_BYTES = OPUS_BITRATE / Byte.SIZE_BITS * FRAME_MS / 1000
         const val CATCH_UP_MS = 200L
-        const val MAX_OPUS_BYTES = 1000 // the binder's limit (plan §2.4)
+        const val MAX_OPUS_BYTES = 1000 // the binder's limit
         const val OVERSIZED_PACKET = 1 shl 20
         const val OVERSIZED_REPEATS = 64
         const val MAX_FRAME_SAMPLES = 5760 // 120 ms, Opus's longest frame

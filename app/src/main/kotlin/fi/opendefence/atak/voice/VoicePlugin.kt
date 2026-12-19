@@ -55,7 +55,7 @@ import java.util.concurrent.TimeUnit
 internal const val TAG = "ODVoice"
 
 /**
- * The M2 measurement line of a PTT press (VOICE-ROADMAP M2), logged before the press goes out: [input], the age of
+ * The timing line of a PTT press, logged before the press goes out: [input], the age of
  * its event ([eventTime] on the [now] clock, uptime milliseconds) and the monotonic time, at DEBUG. Only a debug build
  * with `log.tag.ODVoice` at DEBUG logs it, the switch the core's and the voice service's timing lines share.
  */
@@ -69,19 +69,19 @@ internal fun timePress(
 }
 
 /**
- * The plugin's composition root (root A, plan §11.2). ATAK creates it from assets/plugin.xml; whatever onStart
- * registers, onStop unregisters (plan §11.5 f).
+ * The plugin's composition root (root A). ATAK creates it from assets/plugin.xml; whatever onStart
+ * registers, onStop unregisters.
  *
  * It binds the voice service by signer ([PlantClient]) and, once the service attached, builds one voice client
- * for the TAK server voice uses on the `odvoice-core` scheduler, and a new one when that server changes (plan §11.5
- * a, g). The client reads the identity inside its dial supplier before every dial, so no field here holds a key or a
+ * for the TAK server voice uses on the `odvoice-core` scheduler, and a new one when that server changes. The
+ * client reads the identity inside its dial supplier before every dial, so no field here holds a key or a
  * Dial (J1). Incoming voice goes to the service, the service's frames to the client. The client's canSpeak reaches
  * the service only from `odvoice-core` ([CanTalkMirror]), so the service always ends on the newest value, and the
- * last value goes again after every (re)attach (plan §11.3). Every state also feeds the auto-follow
- * ([ListenFollower], plan §5.4), with the team and role read from ATAK's preferences on start and on every change,
+ * last value goes again after every (re)attach. Every state also feeds the auto-follow
+ * ([ListenFollower]), with the team and role read from ATAK's preferences on start and on every change,
  * and posted to `odvoice-core`, which alone uses them. The pane's listen toggles go there too, and live in memory
  * until the plugin stops. A net the client reports lost (`VoiceState.lostNet`: the server took the session out of it,
- * or it went away) leaves [VoicePrefs] on `odvoice-core`, so no later client joins it unasked (P26).
+ * or it went away) leaves [VoicePrefs] on `odvoice-core`, so no later client joins it unasked.
  *
  * The TAK server ([pickServer]): voice uses a Deploy App TAK server ATAK is connected to, the user's choice while ATAK
  * is connected to it, else the first one connected. With none connected the client goes, and the next change of
@@ -99,15 +99,15 @@ internal fun timePress(
  * gains focus again; an armed service stays armed until the attach ends. [PlantClient] says why only ATAK in front
  * can arm, and when it binds anew instead.
  *
- * Key sources (plan §2.3: root A lists them): on a Samsung model with the Active Key ([SamsungKey]), a [HoldKey] reads
+ * Key sources: on a Samsung model with the Active Key ([SamsungKey]), a [HoldKey] reads
  * ATAK's key events while ATAK is in the foreground and presses INPUT_KEY, and so does volume up while the user's
- * "Volume-up PTT" is on ([VoicePrefs.volumeKeyPtt], VOICE-ROADMAP M10); volume down stays ATAK's. The key listener is
+ * "Volume-up PTT" is on ([VoicePrefs.volumeKeyPtt]); volume down stays ATAK's. The key listener is
  * on ATAK's MapView only while a key needs it. Turning the setting off, voice off and the stop release a press; the
  * stop also unregisters the listener. ATAK's own volume-key listener, VolumeSwitchManager, which cycles the map layers,
  * is disabled while volume up is a hold key and voice is on, and enabled again otherwise ([atakVolumeSwitch]). The
  * service hears it ([PlantClient.setVolumeKey]) as the setting on and ATAK's window not in front ([volumeKeyOutside]),
  * at each change of either, attach and focus: there, with the phone locked or another app in front, the service's own
- * session takes volume up (M11).
+ * session takes volume up.
  *
  * ODMain's thumb bar ([OdMainLink]): while ODMain answers in the same ATAK, a Voice button on its thumb bar opens the
  * pane as the toolbar item does; without ODMain nothing visible changes, though the link still listens on ATAK's bus
@@ -118,9 +118,9 @@ internal fun timePress(
  * them through the same setters ([settings]); every render refreshes an open page. It registers after the service's
  * client and unregisters first, each guarded, so a failure there costs only the page.
  *
- * Debug builds measure (VOICE-ROADMAP M2): the client logs its timing lines, and each press logs its own ([timePress]).
+ * Debug builds measure: the client logs its timing lines, and each press logs its own ([timePress]).
  *
- * The voice link keeps the CPU awake when it says so (D28, VOICE-FIELD-PLAN): a partial wake lock in ATAK's process,
+ * The voice link keeps the CPU awake when it says so: a partial wake lock in ATAK's process,
  * under ATAK's WAKE_LOCK and billed to ATAK, timed so it lapses on its own, and released at the stop. The user's
  * "power-saving mode" makes the link ping less often ([VoicePrefs.powerSaving]); switching it redials at once.
  *
@@ -177,7 +177,7 @@ class VoicePlugin(
     private var serverDialog: AlertDialog? = null // android.app.AlertDialog
     private var serverRows: ArrayAdapter<String>? = null // android.widget.ArrayAdapter: the open question's rows
     private var shownOffered: List<AtakServer> = emptyList() // the servers those rows name, in order
-    private var attached = false // the service attached since onStart: the client may dial (plan §11.5 a)
+    private var attached = false // the service attached since onStart: the client may dial
     private lateinit var canTalk: CanTalkMirror
     private var follower: ListenFollower<VoiceClient>? = null // main hands it to each core task; only those use it
     private var atakPrefs: AtakPreferences? = null
@@ -250,8 +250,8 @@ class VoicePlugin(
         }
 
     // ATAK's clear content: the stored net with its TAK server, the PTT device, the chosen and known TAK servers, the
-    // pending question and the synced voice servers go ([VoicePrefs.clear], plan §7 S9 commit 7), the service lets the device go and stops its scan, and the
-    // picker forgets the devices it found, on main. XV's panic wipe left its preferences.
+    // pending question and the synced voice servers go ([VoicePrefs.clear]), the service lets the device go and stops
+    // its scan, and the picker forgets the devices it found, on main. XV's panic wipe left its preferences.
     private val clearContent =
         object : ClearContentRegistry.ClearContentListener {
             override fun onClearContent(clearMaps: Boolean) =
@@ -591,7 +591,7 @@ class VoicePlugin(
 
     // The service's state, on main. Each (re)attach clears the old PTT state, fault and VOX state, re-sends can-talk
     // from the core, and the selected PTT device and the settings from here; the first one lets the voice client dial. A refusal or an untrusted
-    // signer holds until the plugin reloads: with no audio there is no voice session either (plan §11.5 a), so the
+    // signer holds until the plugin reloads: with no audio there is no voice session either, so the
     // client goes and none dials again.
     private fun plantLinked(link: PlantLink) {
         audio = link
@@ -602,7 +602,7 @@ class VoicePlugin(
         when (link) {
             PlantLink.ATTACHED -> {
                 scheduler?.execute(guardedTask("can-talk") { canTalk.resend() })
-                prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio (§11.5 f)
+                prefs?.pttAddress?.let { plant?.selectPtt(it) } // state only, never a PTT edge or audio
                 plant?.setTones(prefs?.tones == true)
                 plant?.setVoxSensitivity(voxSensitivity())
                 plant?.setVox(voxWanted()) // a replayed true never lifts a pause; the service keeps it
@@ -744,7 +744,7 @@ class VoicePlugin(
         render()
     }
 
-    // On odvoice-core, when the voice client asks (D28): ms from now, or 0 to let the CPU sleep.
+    // On odvoice-core, when the voice client asks: ms from now, or 0 to let the CPU sleep.
     private fun keepAwake(ms: Long) =
         guarded("wake lock") {
             val lock = wakeLock ?: return@guarded
@@ -850,7 +850,7 @@ class VoicePlugin(
         if (prefs?.voxStray(voxState) == true) plant?.correctVox()
     }
 
-    // The on-screen PTT and the hold keys (plan §11.5 c): never queued, so a press while the service is away is
+    // The on-screen PTT and the hold keys: never queued, so a press while the service is away is
     // lost. A key's press is timed here, where its HoldKey decided it; the screen's in VoicePane's touch listener.
     private fun ptt(
         input: String,
@@ -866,8 +866,8 @@ class VoicePlugin(
         mapView?.context?.startActivity(permissionIntent(context.packageName))
     }
 
-    // One client per TAK server that voice uses: the same host and port keep their client, any change replaces it
-    // (plan §11.5 g). The port counts because ATAK keys the identity by it (AtakIdentity.read). Nothing dials before
+    // One client per TAK server that voice uses: the same host and port keep their client, any change replaces it.
+    // The port counts because ATAK keys the identity by it (AtakIdentity.read). Nothing dials before
     // the service attached: without it there is no audio either way.
     private fun rebuild(next: Pick) {
         pick = next
@@ -1110,7 +1110,7 @@ class VoicePlugin(
         show(text, if (line == LinkLine.NO_SERVICE) context.getString(R.string.status_voice_hint) else "")
     }
 
-    // The user's text for each refusal (plan §11.6); a kick shows the server's reason, cleaned by the core.
+    // The user's text for each refusal; a kick shows the server's reason, cleaned by the core.
     private fun reasonOf(state: VoiceState): String =
         state.serverText?.takeIf { state.refusal == Refusal.KICKED && it.isNotBlank() }
             ?: context.getString(reasonOf(state.refusal))
@@ -1177,9 +1177,9 @@ class VoicePlugin(
         const val WAKE_LOCK_TAG = "OpenDefenceVoice:link"
 
         /**
-         * D41's switch: whether our presses send key-ups. On by the owner's word (2026-10-17); a build constant, so
-         * turning it off takes a build too. A key-up has an empty payload and no terminator, which plugins from before
-         * D41 and the browser client drop unplayed; a browser client from before its key-up fix lights its talker line
+         * The key-up switch: whether this client's presses send key-ups. On, as a build constant, so turning it off
+         * takes a build too. A key-up has an empty payload and no terminator, which plugins from before
+         * key-ups and the browser client drop unplayed; a browser client from before its key-up fix lights its talker line
          * from the press.
          */
         const val BEACONS = true
@@ -1187,7 +1187,7 @@ class VoicePlugin(
 }
 
 /**
- * Root A's copy of the voice client's canSpeak for the service (plan §11.3). Only `odvoice-core` calls it, so the
+ * Root A's copy of the voice client's canSpeak for the service. Only `odvoice-core` calls it, so the
  * service always ends on the newest value. The service starts every attach with can-talk false.
  */
 internal class CanTalkMirror(

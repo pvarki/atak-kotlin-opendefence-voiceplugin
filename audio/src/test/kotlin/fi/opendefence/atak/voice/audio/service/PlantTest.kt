@@ -105,7 +105,7 @@ internal class FakeListener : IVoiceListener {
 }
 
 /**
- * Root B's binder side (plan §2.4, §11.3, §11.5 a and f, §11.8 S8) on the transmit rig: a real TxController and
+ * Root B's binder side on the transmit rig: a real TxController and
  * PttDispatcher on the manual clock, the gate on a fake signer check, and the platform calls recorded.
  */
 class PlantTest {
@@ -1061,7 +1061,7 @@ class PlantTest {
         assertEquals(1, releases)
     }
 
-    // PTT devices (plan §7 S11, §11.8).
+    // PTT devices.
 
     @Test
     fun `only the selected address is opened, and a new selection closes the old reader first`() {

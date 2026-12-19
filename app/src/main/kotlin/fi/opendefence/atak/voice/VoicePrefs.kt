@@ -7,7 +7,7 @@ import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_DEFAULT
 import fi.opendefence.atak.voice.audio.ipc.IVoicePlant.VOX_SENSITIVITY_MAX
 
 /**
- * The plugin's only stored values (plan §11.7): the net the user joined, by full path, with the TAK server it was
+ * The plugin's only stored values: the net the user joined, by full path, with the TAK server it was
  * joined on ([join], [netOn]) until the core loses it ([forgetNet]) or the user leaves it ([leave]), the selected PTT
  * device's address, whether the PTT tones play, whether voice is off, whether power saving is on, whether VOX is on,
  * VOX's sensitivity, whether volume up is a PTT key, the TAK server the user chose for voice ([server]), the Deploy
@@ -78,7 +78,7 @@ internal class VoicePrefs(
         get() = sp.getBoolean(POWER_SAVING, false)
         set(value) = sp.edit { putBoolean(POWER_SAVING, value) }
 
-    /** Off unless the user turned it on in Settings, which is their consent (D2): VOX arms only on a qualifying headset. */
+    /** Off unless the user turned it on in Settings, which is their consent: VOX arms only on a qualifying headset. */
     var vox: Boolean
         get() = sp.getBoolean(VOX, false)
         set(value) = sp.edit { putBoolean(VOX, value) }
@@ -88,7 +88,7 @@ internal class VoicePrefs(
         get() = sp.getInt(VOX_SENSITIVITY, VOX_SENSITIVITY_DEFAULT).takeIf { it in 0..VOX_SENSITIVITY_MAX } ?: VOX_SENSITIVITY_DEFAULT
         set(value) = sp.edit { putInt(VOX_SENSITIVITY, value) }
 
-    /** Off unless the user turned it on in Settings: volume up then talks in ATAK, other apps and locked (M10, M11). */
+    /** Off unless the user turned it on in Settings: volume up then talks in ATAK, other apps and locked. */
     var volumeKeyPtt: Boolean
         get() = sp.getBoolean(VOLUME_KEY_PTT, false)
         set(value) = sp.edit { putBoolean(VOLUME_KEY_PTT, value) }

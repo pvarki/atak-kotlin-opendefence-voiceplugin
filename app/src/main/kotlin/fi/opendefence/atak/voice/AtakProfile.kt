@@ -3,17 +3,15 @@ package fi.opendefence.atak.voice
 import android.content.SharedPreferences
 
 /**
- * The user's team colour and role as ATAK reports them in its own position reports (plan §5.4), the inputs of
+ * The user's team colour and role as ATAK reports them in its own position reports, the inputs of
  * `desiredListens`. Read from ATAK's default preferences on start and on every change of [TEAM] or [ROLE].
  *
- * N17: the SDK's docs/preferences.txt names the team key, `locationTeam` ("My Team"), but for the role only
- * `atakRoleTypeAction` ("My Role"), the preference screen's entry. The role is read from `atakRoleType`, the name
- * the SDK's helloworld sample reads a marker's role from. The keys are confirmed on a device: ATAK 5.8's My Team and
- * My Role write `locationTeam` and `atakRoleType`, and the `Teams/` and `Roles/` nets follow at once. Still open:
- * the defaults, [DEFAULT_TEAM] and [DEFAULT_ROLE], are names from the voice server's lists (PV
- * `mumble/src/mumblermapi/channels.py` at 841f2da); that ATAK uses them for a user who never set a team or role is
- * not confirmed, so a fresh install following `Teams/Cyan` and `Roles/Team Member` is provisional. An absent value
- * means the provisional default; a blank or non-text value means none.
+ * The team key is `locationTeam` ("My Team"). The role key is `atakRoleType`, which ATAK 5.8's My Role writes; the
+ * SDK's docs/preferences.txt names only `atakRoleTypeAction`, the preference screen's entry, which is not read. An
+ * absent value reads as the default, [DEFAULT_TEAM] or [DEFAULT_ROLE], names from the voice server's lists (the
+ * OpenDefence platform's `mumble/src/mumblermapi/channels.py`), so a fresh install follows `Teams/Cyan` and
+ * `Roles/Team Member`.
+ * A blank or non-text value means none.
  */
 internal data class AtakProfile(
     val team: String?,

@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 
 /**
  * Mumble's TCP control-channel message types and frame header. A frame is a uint16 big-endian type, a uint32
- * big-endian length and that many bytes of payload. Only the ids v1 sends or dispatches are kept; each is the
+ * big-endian length and that many bytes of payload. Only the ids ODVoice sends or dispatches are kept; each is the
  * message's index in upstream Mumble.proto.
  */
 internal object MumbleMessageType {

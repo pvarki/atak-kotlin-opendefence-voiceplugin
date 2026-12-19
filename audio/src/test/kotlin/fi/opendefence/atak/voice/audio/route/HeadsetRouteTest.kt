@@ -12,7 +12,7 @@ import android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** VOX's headset rule over the devices VOICE-ROADMAP M6a lists, each as the platform reports it. */
+/** VOX's headset rule over known devices, each as the platform reports it. */
 class HeadsetRouteTest {
     private val mic = Port(TYPE_BUILTIN_MIC, 1, "bottom")
     private val speaker = Port(TYPE_BUILTIN_SPEAKER, 2, "")
@@ -82,7 +82,7 @@ class HeadsetRouteTest {
         assertEquals(
             HeadsetVerdict.Other,
             verdict(carKit, listOf(mic, carKit, earbuds), scoClass = carAudio),
-            "earbuds beside a pinned car kit: no route preference in v1",
+            "earbuds beside a pinned car kit: no route preference",
         )
     }
 

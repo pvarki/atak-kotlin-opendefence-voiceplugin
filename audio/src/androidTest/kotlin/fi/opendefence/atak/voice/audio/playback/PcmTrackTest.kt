@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The playback AudioTrack on a real handset or emulator (the owner runs these). The JVM has no AudioTrack, so these
+ * The playback AudioTrack on a real handset or emulator (run by hand). The JVM has no AudioTrack, so these
  * are the only tests of what PcmTrack asks of the platform. They play silence and need no permission.
  */
 @RunWith(AndroidJUnit4::class)

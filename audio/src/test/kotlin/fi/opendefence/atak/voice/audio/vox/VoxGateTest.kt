@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * VOX's level gate on seeded signals (VOICE-ROADMAP M6b), so every run decides the same. The tests read decisions only;
+ * VOX's level gate on seeded signals, so every run decides the same. The tests read decisions only;
  * VoxDetectorTest reads the levels it logs. Noise levels are RMS after the reference high-pass; tones and DC are raw.
  * Each signal starts on a fresh gate at the default thresholds, whose warm-up takes its first second.
  */

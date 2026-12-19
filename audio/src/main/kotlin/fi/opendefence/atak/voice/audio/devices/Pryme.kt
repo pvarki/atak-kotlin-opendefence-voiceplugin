@@ -9,10 +9,10 @@ import java.util.UUID
  * Pryme BT-PTT-Z: an HM-10 (TI CC2540) transparent-UART button, found by scanning and never OS-bonded (XV
  * docs/hardware/pryme-bt-ptt-z.md). Its GATT tree offers the service 0xFFE0 with the notify characteristic 0xFFE1,
  * which carries a button-state byte: any non-zero value is the PTT held, until wire-format documentation tells the
- * buttons apart. XV's second service UUID, taken from the Vx APK, is dropped (plan §3.1).
+ * buttons apart. XV's second service UUID, taken from the Vx APK, is dropped.
  *
- * The name prefix is the "PTT-Z" family's; the advertised name is not verified on this unit, and the service match
- * alone finds it (S11 device step).
+ * The name prefix is the "PTT-Z" family's; the advertised name is not verified on the unit tested, where the service
+ * match alone found it.
  */
 internal val PRYME =
     GattPttConfig(

@@ -1,10 +1,10 @@
 package fi.opendefence.atak.voice.core
 
-/** The voice link, as `VoiceClient` reports it (plan §11.4). TCP, TLS and authentication are phases of [CONNECTING]. */
+/** The voice link, as `VoiceClient` reports it. TCP, TLS and authentication are phases of [CONNECTING]. */
 enum class Link { CLOSED, CONNECTING, SYNCED, BACKOFF, REFUSED }
 
 /**
- * A backoff schedule (plan §5.3, §11.2; the values are proposals, N15). The last delay repeats. [STOP] has no
+ * A backoff schedule (the values are proposals). The last delay repeats. [STOP] has no
  * timer: the next `connect()` (a network change, a host change or a plugin reload) retries, so no refusal is a
  * dead end.
  */
@@ -21,7 +21,7 @@ enum class Retry(
     fun delayMs(attempt: Int): Long? = scheduleMs?.let { it[attempt.coerceIn(0, it.lastIndex)] }
 }
 
-/** Why the link is down: every failure becomes exactly one of these, each with one [Retry] tier (plan §5.3). */
+/** Why the link is down: every failure becomes exactly one of these, each with one [Retry] tier. */
 enum class Refusal(
     val retry: Retry,
 ) {
@@ -60,10 +60,10 @@ enum class Refusal(
 }
 
 /**
- * A net the user may see (plan §5.4): a channel addressed by its full path, such as `Teams/Red`. Never the root
+ * A net the user may see: a channel addressed by its full path, such as `Teams/Red`. Never the root
  * or one of the four containers. [enter] is false while joining the path is blocked (a refused join, a ChannelFull
  * or a server move), and [listen] while listening there is (a Listen denial, a listener limit or a listener someone
- * else removed), each until the next flush (plan §11.6).
+ * else removed), each until the next flush.
  */
 data class Net(
     val path: String,
@@ -71,11 +71,11 @@ data class Net(
     val listen: Boolean,
     /** A PermissionQuery answer for the net arrived this session; until then every permission above reads false. */
     val answered: Boolean = true,
-    /** Listening here is blocked until the next flush, so [listen] is false whatever the answer (plan §11.6). */
+    /** Listening here is blocked until the next flush, so [listen] is false whatever the answer. */
     val listenBlocked: Boolean = false,
 )
 
-/** One immutable snapshot of the voice link (plan §2.5, §11.2). */
+/** One immutable snapshot of the voice link. */
 data class VoiceState(
     val link: Link = Link.CLOSED,
     /** The cause of the last failure; null once SYNCED. */
@@ -109,7 +109,7 @@ data class VoiceState(
      * The net the user last joined once the server took the session out of it (a move not ours: an admin's, or one with
      * no actor when its net or one above is renamed or deleted) or it went away (its channel removed, renamed or moved,
      * or no net there at the sync); null again at the user's next join. The client never joins it again by itself, so
-     * nothing is sent until the user joins a net (P26), and root A forgets the stored net.
+     * nothing is sent until the user joins a net, and root A forgets the stored net.
      */
     val lostNet: String? = null,
     /** SYNCED, [inWantedNet], Speak granted there, and not server-muted or deafened. */

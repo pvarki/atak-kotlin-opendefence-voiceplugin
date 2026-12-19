@@ -6,8 +6,7 @@ nav_order: 4
 # Architecture
 
 Where each part of ODVoice runs and why, and what may cross between the parts. Features are in
-[features](01-features.md) and threats in [security](04-security.md). The design is `VOICE-PLUGIN-PLAN.md` in the
-planning repository, `pvarki/markdown-opendefence-pm`.
+[features](01-features.md) and threats in [security](04-security.md).
 
 ## The platform it runs against
 
@@ -230,8 +229,9 @@ lock.
 | Coverage floors for instructions and branches                                                                                                                                                        | JaCoCo in `:core` and `:audio`, fail-closed                                                                                                                                     |
 
 `:app`'s checks, the discovery stub's process and the APK contents among them, need the ATAK SDK. They run in the
-local gate and when the owner builds the TPP zip (step 3 of the runbook), not in public CI, where `-PsdkFree=true`
-still checks `:audio`'s manifest. The TPP-signed APK is checked by hand (step 5).
+local gate and in the build of each TPP zip (step 3 of the runbook), not in public CI, where `-PsdkFree=true` still
+checks `:audio`'s manifest. The TPP-signed APK is checked by hand (step 5), and its signer, package, version and line
+by the Signed build workflow (step 6).
 
 ## Dependencies
 
@@ -240,7 +240,7 @@ still checks `:audio`'s manifest. The TPP-signed APK is checked by hand (step 5)
   copy wins.
 - **Build and test only:** ktlint, BouncyCastle for the test certificate authority, androidx.test for the instrumented
   tests, and JaCoCo. None reaches a runtime classpath.
-- Each runtime dependency is exact, hash-verified and approved by the owner. A new one in `:core` or `:app` is a
+- Each runtime dependency is exact, hash-verified and approved. A new one in `:core` or `:app` is a
   crown-jewel change.
 
 ## Logging
@@ -252,7 +252,7 @@ the AUDIT lines.
 
 ## Versions and ATAK baselines
 
-One build serves one ATAK line, a major and minor: `atakVersion` in `gradle.properties`, 5.6.0 on `main`, from one
+One build serves one ATAK line, a major and minor: `atakVersion` in `gradle.properties`, 5.8.0 on `main`, from one
 source tree. `gradle/atak-lines.txt` pins each line's SDK release, its `main.jar` and its takdev.
 The plugin's version is `X.Y.Z+YYMMDD`, and the Android `versionCode` puts the ATAK baseline
 first, so ATAK 5.6 with 1.2.3 gives `506010203`, 5.7 gives `507010203`, 5.8 gives `508010203`,

@@ -34,7 +34,7 @@ fun armIntent(
 ): Intent = Intent(ARM_ACTION).setClassName(pkg, PLANT_SERVICE).putExtra(ARM_TOKEN, token)
 
 /**
- * The intent the plugin starts the permission activity in [pkg] with, for its "Allow microphone" (plan §11.6). It
+ * The intent the plugin starts the permission activity in [pkg] with, for its "Allow microphone". It
  * names the class here for the same reason as [PLANT_SERVICE]. The activity reads nothing from it.
  */
 fun permissionIntent(pkg: String): Intent = Intent().setClassName(pkg, PermissionRequestActivity::class.java.name)

@@ -18,7 +18,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
 
 /**
- * The one place the voice link's TLS is built (crown jewel J3, plan §4.3). Platform JSSE only: PKIX over
+ * The one place the voice link's TLS is built (crown jewel J3). Platform JSSE only: PKIX over
  * exactly the anchors of a [Dial], never the system anchors, the platform defaults or a hand-written trust
  * manager. Every connection goes through [secure]: [harden]ed before its handshake and checked with
  * [requireTls13] after it.
@@ -61,7 +61,7 @@ internal object Tls {
     }
 
     /**
-     * Call before the handshake. TLS 1.3 only, with no fallback (B4); SNI is [host] without one trailing dot,
+     * Call before the handshake. TLS 1.3 only, with no fallback; SNI is [host] without one trailing dot,
      * and none for an IP literal; and the platform checks that the server's certificate names [host]
      * (endpoint identification "HTTPS") during the handshake, so a chain from a trusted CA for another name
      * never completes one. Voice sets no hostname verifier of its own; on Android, Conscrypt makes this check with

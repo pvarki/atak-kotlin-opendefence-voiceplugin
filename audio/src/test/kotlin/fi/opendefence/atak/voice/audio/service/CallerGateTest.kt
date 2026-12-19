@@ -29,7 +29,7 @@ private const val ATAK_PACKAGE = "com.atakmap.app.civ"
 /** The instrumented test APK's package, which the debug build allows as well. */
 private const val TEST_PACKAGE = "fi.opendefence.atak.voice.audio.test"
 
-/** The CallerGate table of plan §7 S8 and §11.8, on a fake package manager and a manual clock. */
+/** The CallerGate table, on a fake package manager and a manual clock. */
 class CallerGateTest {
     private var now = 0L
     private val rejections = RejectionLog { now }

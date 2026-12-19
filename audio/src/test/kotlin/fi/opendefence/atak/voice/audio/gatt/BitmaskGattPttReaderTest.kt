@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The reader's pure parts: the masked bit as edges (plan §11.2: an edge only on a change of the masked bit) and the
+ * The reader's pure parts: the masked bit as edges (an edge only on a change of the masked bit) and the
  * reconnect delays. One mask per config, so XV's per-button sets and their diff are gone.
  */
 class BitmaskGattPttReaderTest {

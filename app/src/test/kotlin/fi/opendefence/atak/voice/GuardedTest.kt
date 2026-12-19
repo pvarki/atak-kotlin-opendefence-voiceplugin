@@ -5,7 +5,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** A throwable never leaves plugin code for ATAK's thread, and one failed step skips no other (plan §11.5 f). */
+/** A throwable never leaves plugin code for ATAK's thread, and one failed step skips no other. */
 class GuardedTest {
     @BeforeTest
     fun clearLog() = Log.lines.clear()

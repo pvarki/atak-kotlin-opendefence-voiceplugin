@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 /**
  * Transmit with the tones off, the plugin's default: no tone ever plays, and no audio waits for one. Without SCO the
- * burst's first frame ends priming and goes out (VOICE-ROADMAP M3); with the tones on, priming's gates stay
+ * burst's first frame ends priming and goes out; with the tones on, priming's gates stay
  * (TxControllerStateMachineTest).
  */
 class TxTonesOffTest {

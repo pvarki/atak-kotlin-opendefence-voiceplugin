@@ -5,8 +5,8 @@ package fi.opendefence.atak.voice.devices
 import android.view.KeyEvent
 
 /**
- * A hardware key held to talk while ATAK is in the foreground (plan §3.1, N1): the Samsung Active Key
- * ([SamsungKey]), or volume up while the user's "Volume-up PTT" is on (VOICE-ROADMAP M10). Root A feeds it the key
+ * A hardware key held to talk while ATAK is in the foreground: the Samsung Active Key
+ * ([SamsungKey]), or volume up while the user's "Volume-up PTT" is on. Root A feeds it the key
  * events of ATAK's own window only (MapView.addOnKeyListener) and sends what it reports to the service as INPUT_KEY
  * down and up. It adds no permission, receiver or binder method: INPUT_KEY is the existing key input, and no key
  * reaches it while another app is in front.

@@ -33,7 +33,7 @@ private const val RETRY_FIRST_MS = 3_000L
 private const val RETRY_MAX_MS = 30_000L
 
 /**
- * What VOX reports to the plugin (D5) as [code], in [Vox]'s order of precedence, and what the notification says of it
+ * What VOX reports to the plugin as [code], in [Vox]'s order of precedence, and what the notification says of it
  * ([notice]). ARMED: its record listens. OPEN: it sends, in a burst of its own. PAUSED_HEADSET, named before VOX
  * stopped pausing for it: no pause, but VOX waits for the Bluetooth headset's call and tries again by itself.
  */
@@ -62,15 +62,15 @@ internal enum class VoxState(
 }
 
 /**
- * What the foreground notification says of VOX. ON: "Voice activation on", with Pause, its one action (never Resume,
- * P20). PAUSED: "Voice activation paused", with no action, as only a press or the switch lifts a pause. NONE: the PTT
+ * What the foreground notification says of VOX. ON: "Voice activation on", with Pause, its one action (never Resume).
+ * PAUSED: "Voice activation paused", with no action, as only a press or the switch lifts a pause. NONE: the PTT
  * title alone. OPEN reads as ARMED: a title that followed each burst would change twice an utterance on the lock
  * screen, and NotificationManager drops a package's updates above 5 a second.
  */
 internal enum class VoxNotice { ON, PAUSED, NONE }
 
 /**
- * VOX's arming (VOICE-ROADMAP §1.3, M6a) and its bursts (M6c): the one owner of the record armed between bursts, of
+ * VOX's arming and its bursts: the one owner of the record armed between bursts, of
  * VOX's SCO hold and its wait for it, of its pauses and of its own id in the dispatcher, INPUT_VOX, on the audio
  * thread, which [audio] is. The armed record's idle frames reach only the detector, until the capture thread hands
  * VOX's onset over ([onOpen]).
@@ -78,7 +78,7 @@ internal enum class VoxNotice { ON, PAUSED, NONE }
  * VOX wants a record while its switch is on ([setSwitch]), no pause is set, the service is armed ([armed]), the net
  * can be talked on ([canTalk]), and the headset check ([HeadsetRoute], Bluetooth only with [bluetooth]) over [devices]
  * finds a qualifying headset that is neither rejected nor untrusted. Untrusted: its input was not listed at any
- * evaluation while the phone was unlocked ([locked]) since it connected (D2), kept in memory only; each refusal goes
+ * evaluation while the phone was unlocked ([locked]) since it connected, kept in memory only; each refusal goes
  * to [lockedConnect], whatever the pause. Rejected: its record routed elsewhere, until the devices change
  * ([devicesChanged]).
  *
@@ -188,7 +188,7 @@ internal class Vox(
     /**
      * The plugin's switch. Off lifts a pause; on never does. Each call reports the state again: none the binder lost
      * stays lost. Each change goes to [switched] for its AUDIT line, never a replay of the same value: any code under
-     * ATAK's UID can switch VOX (plan P19). Vox starts off, so a new service's first on is a change.
+     * ATAK's UID can switch VOX. Vox starts off, so a new service's first on is a change.
      */
     fun setSwitch(on: Boolean) {
         if (on != switchOn) switched(on)
@@ -233,8 +233,8 @@ internal class Vox(
         val changed = v != verdict
         val seen = s.output?.type to s.scoClass
         if (changed || seen != checked) {
-            // The device check's record (VOICE-ROADMAP §1.3): types and the class, never an address. Each headset once,
-            // the ones VOX passes over too: a car kit's class is what the open car-kit check needs (M6a's device checks).
+            // The device check's record: types and the class, never an address. Each headset once,
+            // the ones VOX passes over too, so the log shows the class a car kit reports.
             Log.i(TAG, "VOX headset check: output type ${s.output?.type}, Bluetooth class ${s.scoClass}: ${v.javaClass.simpleName}")
             checked = seen
         }
@@ -256,7 +256,7 @@ internal class Vox(
      * an open too, and an arm's retag can drop the number; transmit is idle, whatever audio plays, as in Mumble's
      * clients; the record is still on the checked headset's own input ([routed]), as frames from a new input can reach
      * the gate ahead of the routing callback (one routed elsewhere is handled as in [onRoute]; an unknown one only
-     * refuses); the phone is not [locked] when that input is a USB headset's (D2, plan P17), as a USB audio interface
+     * refuses); the phone is not [locked] when that input is a USB headset's, as a USB audio interface
      * can stay connected with nothing in its jack, keeping its trust, and a headset plugged into it raises no device
      * event: USB VOX opens only while unlocked; and its press of INPUT_VOX ([press]) began the burst, which the
      * dispatcher refuses while any input is held or locked out, and transmit quietly. A refusal gives the record's tag
@@ -399,8 +399,7 @@ internal class Vox(
     /**
      * VOX's burst ended, whatever ended it: transmit is inside its stop or abort, past the burst's capture. The id is
      * forgotten, never released, as a release from in here would stop transmit again and send a second terminator; the
-     * record, VOX's again if it still runs, is untagged with no hold, so the detector hears it on with no warm-up (M6b
-     * §11). The report follows once the task that ended the burst is done.
+     * record, VOX's again if it still runs, is untagged with no hold, so the detector hears it on with no warm-up. The report follows once the task that ended the burst is done.
      */
     private fun ended() {
         val burst = voxBurst
@@ -432,7 +431,7 @@ internal class Vox(
         val bluetooth = want && verdict is HeadsetVerdict.Bluetooth
         scoDeferred = bluetooth && link == Link.NONE && transmitting()
         // A disarm closes the record ahead of the link and the mode: a SCO record stopped after the call mode's drop
-        // waits out the route change, 155 ms against 22 on the A35 with AirPods (RM M6a's 100 ms close).
+        // waits out the route change, 155 ms against 22 on an SM-A356B with AirPods.
         if (!want) close()
         if (bluetooth && link == Link.NONE && !scoDeferred) {
             scoLink.release(this) // a release still posted goes first: this hold starts afresh
@@ -567,7 +566,7 @@ internal class Vox(
     /**
      * Lifts the pause in force. Each lift goes to [lifted] with its reason and what lifted it, a press ([byPress]) or
      * the switch, for its AUDIT line: VOX may send again, and any code under ATAK's UID can press or switch
-     * (plan P19). A pause a start reads from [mark] shows only in its lift.
+     *. A pause a start reads from [mark] shows only in its lift.
      */
     private fun lift(byPress: Boolean) {
         val reason = pause ?: return

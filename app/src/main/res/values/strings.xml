@@ -2,11 +2,11 @@
     <string name="app_name" translatable="false">OpenDefence Voice</string>
     <!-- ATAK requires a single line. -->
     <string name="app_desc">Push-to-talk voice on the OpenDefence voice server.</string>
-    <!-- Voice status in the pane (plan §11.6). -->
+    <!-- Voice status in the pane. -->
     <string name="status_no_tak_server">Connect ATAK to the TAK server first</string>
     <string name="status_no_voice_server">No service in connected TAK server</string>
     <string name="status_choose_server">Choose the TAK server for voice</string>
-    <string name="status_voice_hint">ODVoice requires Deploy App Voice service.</string>
+    <string name="status_voice_hint">OD Voice requires the Deploy App Voice service.</string>
     <string name="status_closed">Not connected</string>
     <string name="status_connecting">Connecting…</string>
     <string name="status_synced">Connected to %1$s</string>
@@ -20,7 +20,7 @@
     <string name="refused_not_ready">Voice server not ready</string>
     <string name="refused_full">Voice server full</string>
     <string name="refused_other">Voice server refused</string>
-    <!-- The voice service, in the plugin APK's own process (plan §11.6). -->
+    <!-- The voice service, in the plugin APK's own process. -->
     <string name="audio_unbound">Audio service not running, PTT does nothing</string>
     <string name="audio_untrusted">Audio service not trusted</string>
     <string name="audio_refused">Audio service refused</string>
@@ -79,12 +79,12 @@
     <string name="net_joining">Joining %1$s…</string>
     <string name="net_listen">Listen</string>
     <string name="net_listen_desc">Listen to %1$s</string>
-    <string name="net_listening">%1$s · listening</string>
+    <string name="net_listening">%1$s, listening</string>
     <string name="net_no_access">No access to %1$s</string>
     <string name="net_lost">No longer in %1$s</string>
     <!-- Members. -->
     <string name="members_none">Nobody in this net</string>
-    <!-- The PTT device picker (plan §7 S11 commit 3). -->
+    <!-- The PTT device picker. -->
     <string name="ptt_devices">PTT device</string>
     <string name="ptt_device_none">No PTT device selected</string>
     <string name="ptt_device_connected">%1$s: connected</string>
@@ -117,7 +117,7 @@
     <string name="headset_ptt">Headset PTT</string>
     <string name="headset_ptt_hint">A Bluetooth headset\'s or PTT\'s talk button talks in ATAK, in other apps and with the phone locked. Only for devices whose talk button sends a talk event. Needs the Bluetooth permission.</string>
     <string name="vox">Voice activation (VOX)</string>
-    <string name="vox_hint">VOX sends any sound loud enough at your headset\'s microphone, without a press, under your name, even with the phone locked. Use a wired, USB-C or Bluetooth headset with a microphone, connected while the phone is unlocked; USB-C works only while unlocked. Wired and USB-C headsets miss incoming voice while VOX sends. With Bluetooth, alarms and notifications sound only in the headset. Uses more battery. A pause lasts until your next press.</string>
+    <string name="vox_hint">VOX sends any sound loud enough at your headset\'s microphone, without a press, under your name, even with the phone locked. Use a wired, USB-C or Bluetooth headset with a microphone, connected while the phone is unlocked. USB-C works only while unlocked. Wired and USB-C headsets miss incoming voice while VOX sends. With Bluetooth, alarms and notifications sound only in the headset. Uses more battery. A pause lasts until your next press.</string>
     <string name="vox_sensitivity">VOX sensitivity</string>
     <string name="vox_less">Less</string>
     <string name="vox_more">More</string>
@@ -131,7 +131,8 @@
     <string name="vox_paused_user">Voice activation paused</string>
     <string name="vox_waiting_net">Voice activation waits for the net</string>
     <string name="vox_not_armed">Voice activation: open ATAK to re-arm</string>
-    <!-- ATAK's Settings > Tool Preferences > OD Voice: the pane's settings under the pane's texts, and these. -->
+    <!-- ATAK Settings > Tool Preferences > Specific Tool Preferences > OD Voice Preferences: the pane's settings under
+         the pane's texts, and these. -->
     <string name="prefs_parent">Tool Preferences</string>
     <string name="prefs_title">OD Voice Preferences</string>
     <string name="prefs_summary">Push-to-talk voice: connection, PTT device, transmit and VOX</string>

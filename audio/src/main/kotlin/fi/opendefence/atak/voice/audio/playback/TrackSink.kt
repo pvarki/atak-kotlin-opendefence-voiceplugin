@@ -42,7 +42,7 @@ internal const val SCO_PENDING_MAX_MS = 4_000L
 /**
  * Over SCO, the least audio a new track holds before its first voice frame plays, padded with silence where the mix
  * holds less: a resampling SCO output mixes a period a little over a frame, and on a link already warm (SCO_HOT, or
- * SCO that transmit holds) nearly all of it is silence. Kept until SCO gets its own step (VOICE-LATENCY-PLAN R4). A
+ * SCO that transmit holds) nearly all of it is silence. Kept while SCO has no step of its own. A
  * track without SCO gets none: the writer keeps its effective buffer full, of silence while nobody talks.
  */
 internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
@@ -97,7 +97,7 @@ internal const val PREROLL_SAMPLES = SAMPLE_RATE_HZ / 10
  * root B acquires the link, posts [onScoUp] at once if it is CONNECTED, and otherwise forwards its next CONNECTED
  * (onScoUp), DISCONNECTED or SUSPENDED (onScoDown). A missing answer ends the wait after [SCO_PENDING_MAX_MS].
  *
- * Timing (M2, [Timing]): each focus answer acted on, each track built for one, and a track over SCO's silent pad, as it
+ * Timing ([Timing]): each focus answer acted on, each track built for one, and a track over SCO's silent pad, as it
  * opens, so its voice starts at track position n.
  */
 internal class TrackSink(
@@ -136,7 +136,7 @@ internal class TrackSink(
     private var keyed = false // a key-up began this run and no audio has reached it yet (in FAILED: it failed so)
 
     /**
-     * A speaker keyed up (D41): a sink at rest starts as a cold burst does, so its track plays before their audio
+     * A speaker keyed up: a sink at rest starts as a cold burst does, so its track plays before their audio
      * comes. A run no audio reaches ends [TRACK_IDLE_MS] after the train, as a failed one does, and however it ends it
      * gives focus back at once ([drop]): nobody spoke, so no warm window holds other apps' media for a reply. A
      * cool-down the controller still owes (a press of ours that ended under the run, or one it began in) gets a warm
@@ -391,7 +391,7 @@ internal class TrackSink(
 
     /**
      * A key-up's run ends [TRACK_IDLE_MS] after the train unless audio reached it ([keyUp]). Audio held up longer, as a
-     * stall on LTE may, begins afresh as a cold burst; Timing logs each end (rx.dry), so S2's runs can size the wait.
+     * stall on LTE may, begins afresh as a cold burst; Timing logs each end (rx.dry), so field runs can size the wait.
      */
     private fun endDryLater() {
         cancelIdle?.invoke()
@@ -519,12 +519,12 @@ internal class TrackSink(
  * keeps only the effective size filled (Playout). It starts once that is full, which the writer's first writes do at
  * once. No app may capture it (ALLOW_CAPTURE_BY_NONE).
  *
- * On the speaker and wired routes, USB included, it is the fast track (D42): game usage at low latency, the one usage
+ * On the speaker and wired routes, USB included, it is the fast track: game usage at low latency, the one usage
  * the platform grants low latency on an SM-A356B, where the call usage's request comes back refused. That moves the
  * track off the call path, so its level follows the media volume, not the call volume, and the call path's echo
  * canceller no longer has it: the mix mutes while transmitting there (half-duplex, AudioPlayback). The call mode, whose
- * every entry mutes the media strategy for 2 s, stays off those routes (D51, AudioControllerImpl). On an SM-A356B's
- * speaker it played ~40 ms sooner in a conversation (VOICE-250MS-PLAN). Over SCO, on the earpiece and with no route
+ * every entry mutes the media strategy for 2 s, stays off those routes (AudioControllerImpl). On an SM-A356B's
+ * speaker it played ~40 ms sooner in a conversation. Over SCO, on the earpiece and with no route
  * it is the call track: voice-communication usage at the call volume. [fast] tells which one is open; [FAST_OUTPUT]
  * false keeps the call track, and the call mode, on every route.
  *
@@ -532,11 +532,11 @@ internal class TrackSink(
  * audio session ([captureSession]), so the echo canceller has the downlink to subtract from the microphone, and has
  * one of its own while none runs (0 asks the platform for a new one). On an SM-A356B, playback outside the capture's
  * session leaked into the uplink at about -25 to -35 dB through a whole full-duplex run; inside it the canceller
- * converged after the first burst (VOICE-LATENCY-PLAN). [prepare], [open] and [close] run on the playback thread,
+ * converged after the first burst. [prepare], [open] and [close] run on the playback thread,
  * after the writer let go of the previous track and before it takes the new one; the writer makes every call in
  * between, through the [OutTrack] [open] returns.
  *
- * Timing (M2, [Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
+ * Timing ([Timing]): each open with the performance mode the track got, its buffer's capacity and size in frames
  * and the type of the device it is routed to (-1 for none); each write once it returns, with its start position in
  * the track, the track's latest presentation timestamp (zeros until one), its underrun count so far and its effective
  * size in frames; and that count again at each close.
@@ -722,12 +722,12 @@ internal fun unplayedMs(
 ): Long = ((written.toInt() - head).coerceAtLeast(0) * 1000L + SAMPLE_RATE_HZ - 1) / SAMPLE_RATE_HZ
 
 /**
- * D51's switch: true plays the speaker, wired and USB routes on the fast track, with the call mode kept off them
+ * The fast-track switch: true plays the speaker, wired and USB routes on the fast track, with the call mode kept off them
  * (AudioControllerImpl); false puts every route back on the call track and the call mode.
  */
 internal const val FAST_OUTPUT = true
 
-/** The outputs the fast track plays on: the speaker and wired ones, USB included (D42). */
+/** The outputs the fast track plays on: the speaker and wired ones, USB included. */
 private val FAST_ROUTES =
     setOf(
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,

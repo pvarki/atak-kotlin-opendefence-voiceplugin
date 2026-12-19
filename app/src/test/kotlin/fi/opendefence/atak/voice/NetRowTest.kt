@@ -6,7 +6,7 @@ import fi.opendefence.atak.voice.core.VoiceState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The pane's net tree (plan §7 S10 commit 4): headings, tree order, joins and listen toggles. */
+/** The pane's net tree: headings, tree order, joins and listen toggles. */
 class NetRowTest {
     private fun net(
         path: String,

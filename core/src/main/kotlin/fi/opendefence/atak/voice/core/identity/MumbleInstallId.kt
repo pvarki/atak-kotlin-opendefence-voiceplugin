@@ -5,10 +5,10 @@ package fi.opendefence.atak.voice.core.identity
 import java.security.MessageDigest
 
 /**
- * The per-device slot after the `---` in the Mumble username `<callsign>---<slot>` (plan §5.1).
+ * The per-device slot after the `---` in the Mumble username `<callsign>---<slot>`.
  *
  * Format: `<6hex>VS1`, where `<6hex>` is the first 24 bits of SHA-256 of the ATAK device UID, in lowercase hex.
- * It is XVoice's primary slot, so people moving from the fork keep their Murmur user (N3). It is stable for a
+ * It is XVoice's primary slot, so people moving from the fork keep their Murmur user. It is stable for a
  * device, and the truncated hash does not reveal the UID.
  *
  * Two devices sharing a slot would keep kicking each other off, so there is no fallback UID: a blank UID

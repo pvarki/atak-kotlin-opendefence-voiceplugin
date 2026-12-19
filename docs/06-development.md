@@ -59,15 +59,14 @@ that, as the job `sdk-free`. `:app` needs the SDK, so its checks run only in the
 - **Coverage floors:** `check` fails below them, and a run with no tests counts as 0 %. `:core` needs 75 % of
   instructions and of branches. `:audio` needs 61 % and 67 %. They hold what the JVM tests reach: the Android shells,
   such as the voice service and the BLE scanner's platform calls, run only on a device and count against them.
-- **In an agent's sandbox,** add `--gradle-user-home .gradle-home --no-daemon` to Gradle runs.
-- **The code stays small on purpose.** AGENTS.md has the command that counts the code lines, and the budget.
+- **Code lines.** AGENTS.md has the command that counts them.
 - **Product names stay in `devices/`.** AGENTS.md has the `git grep` that prints nothing when they do.
 
 ## The hooks
 
-The hooks run at every commit, and CI runs them again. Besides the family's usual ones (conventional commit type, no
-commit to `main`, whitespace, CRLF and tabs, detect-secrets and Prettier for Markdown, YAML and JSON), this repository
-adds fences, among them:
+The hooks run at every commit, and CI runs them again. Besides the usual ones from pvarki/config-ci-library
+(conventional commit type, no commit to `main`, whitespace, CRLF and tabs, detect-secrets and Prettier for Markdown,
+YAML and JSON), this repository adds fences, among them:
 
 - no invisible or bidi characters in any text file;
 - no process execution, class loader, reflection, custom trust manager or host name verifier, WebView or HTML rendering in
@@ -94,10 +93,10 @@ A commit subject is 50 characters or fewer. Review checks that, and the commit-m
 
 ## Device tests
 
-The owner runs `:audio`'s instrumented tests on a test handset or emulator, and agents only compile them. The test APK
-carries the shipped APK's `targetSdk`, so the platform applies the same rules to both. Each run skips the cases that
-belong to another run, says which, and still reports success. So a pass takes runs 1 to 4, and run 5 as well before a
-release. The capture cases grant `RECORD_AUDIO` themselves.
+`:audio`'s instrumented tests run by hand on a test handset or emulator. The test APK carries the shipped APK's
+`targetSdk`, so the platform applies the same rules to both. Each run skips the cases that belong to another run, says
+which, and still reports success. So a full pass takes all five runs, and run 5 tests the release build type. The
+capture cases grant `RECORD_AUDIO` themselves.
 
 | Run | Command, in short                                                                                  | What it shows                                                                                                                        |
 | --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

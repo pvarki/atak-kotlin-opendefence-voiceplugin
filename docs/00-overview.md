@@ -9,8 +9,8 @@ permalink: /
 ODVoice is an ATAK plugin for push-to-talk (PTT) voice. It puts the OpenDefence platform's voice server inside ATAK:
 hold a button, talk to your net, and hear the others, with the map still in front of you.
 
-> **Status:** in development. Version 1.15.0 is on `main`, and the support table in the README lists no verified
-> handset yet.
+> TAK.gov's Third-Party Pipeline signs each release, which carries one APK per ATAK line. The support table in the
+> README lists the ATAK lines, the PTT devices and the codec.
 
 ## The problem
 
@@ -81,14 +81,13 @@ This is ODMain's in-ATAK API, version 1. Without ODMain nothing visible changes.
 
 ## Next
 
-- [Features](01-features.md): what ODVoice does today, feature by feature.
+- [Features](01-features.md): what ODVoice does, feature by feature.
 - [Integration guide](02-integration-guide.md): what ODVoice expects of the voice server and ATAK, the thumb bar and how
   to add a PTT device.
 - [Architecture](03-architecture.md): processes, modules, the binder and the data flow.
 - [Security](04-security.md): crown jewels, `CallerGate`, AUDIT lines and accepted risks.
 - [Licensing](05-licensing.md): the licence and the third-party notices.
 - [Development](06-development.md): build, test and release.
-- [Roadmap](07-roadmap.md): what is not built yet.
 
 ## Words used here
 

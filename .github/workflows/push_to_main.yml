@@ -6,8 +6,7 @@ on:
 permissions: {} # nothing by default
 jobs:
   release:
-    # A dispatch on a branch never tags it. A repo created from this template skips its creation push, so the
-    # unrenamed copy is never released.
+    # A dispatch on a branch never tags it, and neither does the push that creates the branch.
     if: github.ref == 'refs/heads/main' && !github.event.created
     runs-on: ubuntu-24.04
     permissions:

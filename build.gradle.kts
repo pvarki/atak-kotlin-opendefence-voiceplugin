@@ -157,7 +157,7 @@ val atakShips =
     )
 
 // The one exception: :audio runs in the plugin APK's own process, which has no ATAK copies, and bundles exactly
-// ATAK's stdlib (plan N13) plus the dependencies its own POM declares. :app ships :audio in the APK, so the stdlib
+// ATAK's stdlib plus the dependencies its own POM declares. :app ships :audio in the APK, so the stdlib
 // reaches its runtime classpaths through the dependency on :audio, which excludes the annotations (no runtime
 // use). :app's own code still compiles against the stdlib compileOnly, and the release keep rules leave kotlin.*
 // where ATAK's copy wins. :core never passes.
@@ -210,7 +210,7 @@ subprojects {
         }
     plugins.withType<LifecycleBasePlugin> { tasks.named("check") { dependsOn(checkAtakShips) } }
 
-    // Each APK module's whole surface (plan §4.5), one check for all, against the module's own expected sets. A
+    // Each APK module's whole surface, one check for all, against the module's own expected sets. A
     // module that sets none fails to configure.
     listOf("com.android.application", "com.android.library").forEach { id ->
         plugins.withId(id) {
@@ -481,7 +481,7 @@ class ClassScanRules(
 
 // A plugin's reviewed exceptions to the deny rules, gradle/class-scan-exceptions-<module>.txt: each lets one class, by
 // its exact name, reach what one rule denies, nothing else. Nested classes and lambdas are other classes. The file
-// fails closed: an exception outside a "## " section (which says why, and where it was reviewed), for a rule the
+// fails closed: an exception outside a "## " section (which says why, and when it was reviewed), for a rule the
 // deny file does not have, for a pinned rule, or that no scanned class uses, stops the build. invokedynamic and the
 // other handle constants have no rule, so nothing lifts them.
 class ClassScanExceptions(
@@ -709,8 +709,8 @@ abstract class WriteClassSurface : DefaultTask() {
 // Each module scans the classes it compiles, and nothing else: :core its jar, resources included, as :app receives it
 // (the SDK-free job runs that), :audio and :app every variant's own classes. :core and :app run in ATAK's process;
 // :audio runs in the APK's own process but ships in the same APK, and its ipc classes run in ATAK's too. Test classes
-// are never scanned, nor the libraries the APK bundles, which are owner-approved and locked in app/gradle.lockfile:
-// protobuf-javalite (B5), which reads its messages through reflection, and :audio's kotlin-stdlib (N13). The surface
+// are never scanned, nor the libraries the APK bundles, which are approved and locked in app/gradle.lockfile:
+// protobuf-javalite, which reads its messages through reflection, and :audio's kotlin-stdlib. The surface
 // lock covers :core, :audio's release and :app's civRelease. All of it hangs off check.
 subprojects {
     val lock = rootProject.layout.projectDirectory.file("gradle/class-surface-${project.name}.txt")

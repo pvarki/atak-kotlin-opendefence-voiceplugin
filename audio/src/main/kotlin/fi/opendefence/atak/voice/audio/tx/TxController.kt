@@ -25,7 +25,7 @@ import kotlin.math.sqrt
 /**
  * The PCM held back while talking on a burst the BLE button ([INPUT_GATT]) began: its release click lands in it, and
  * it is dropped at the release. Only that button clicks by XVoice's data, so any other input's frames go out as soon
- * as they are encoded (VOICE-ROADMAP M3; M10's click check decides the key's).
+ * as they are encoded.
  */
 internal const val TAIL_MS = 60L
 
@@ -99,29 +99,29 @@ private val NO_PCM = ShortArray(0)
 private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
 
 /**
- * The transmit state machine (plan §11.4, "Audio PTT and TX"), on the audio thread (odvoice-audio), which
+ * The transmit state machine, on the audio thread (odvoice-audio), which
  * [scheduler] is. Only [PttDispatcher] calls [start], [stop] and [warn]; root B sets [canTalk] and [foreground]
  * and calls [abort], and posts capture frames to [onPcm], the capture's silencing to [onCaptureSilenced] and tone
  * completions to [onToneDone].
  *
  * A press runs IDLE, then ACQUIRING_SCO while a cold Bluetooth SCO link comes up ([needsSco]), then PRIMING until
  * the microphone delivers live audio, then PERMIT while the permit tone plays, then TALKING; WARNING is the last
- * [WARN_LEAD_MS] before the cap. Captured audio is discarded until TALKING, and leaves only through [deliver] (plan
- * §2.6 rule 2), encoded and handed to [emit]. A refused press, and transmit ended by the plugin, play one deny tone
+ * [WARN_LEAD_MS] before the cap. Captured audio is discarded until TALKING, and leaves only through [deliver],
+ * encoded and handed to [emit]. A refused press, and transmit ended by the plugin, play one deny tone
  * (DENYING) and then return to IDLE. Only this class reports PTT states, through [onPtt]. Without [tones] no tone
  * plays: PERMIT goes straight on to TALKING with the gate open, a refusal reports DENIED and then IDLE at once, and
  * WARNING only reports. On a route without SCO, the burst's first frame, at any level, then ends PRIMING and is the
- * first to go out; never TALKING before a frame (plan P10). SCO keeps the gates: its input starts with a cold link's
+ * first to go out; never TALKING before a frame. SCO keeps the gates: its input starts with a cold link's
  * hiss, or garbage while unrouted.
  *
- * A VOX open ([INPUT_VOX], VOICE-ROADMAP M6c) runs IDLE to TALKING at once on VOX's live record, on the encoder built
+ * A VOX open ([INPUT_VOX]) runs IDLE to TALKING at once on VOX's live record, on the encoder built
  * ahead ([startVox]). It never primes, skips the refractory, takes no SCO hold of its own, and is refused without
  * DENIED, a tone or a key-up: nobody pressed. With tones on it plays the permit tone over its first frames, which never
  * wait for it, as they carry the start of speech. Its first two frames are the onset's, the two reads that opened VOX's
  * gate. It ends as a press's burst does: the terminator at [stop], and from [abort] DENIED as well, with the deny tone
  * when tones are on.
  *
- * Hand-offs (plan §11.3): presses number their bursts up from 1, VOX's opens down from -2, so no number is used twice;
+ * Hand-offs: presses number their bursts up from 1, VOX's opens down from -2, so no number is used twice;
  * a press's frames are tagged with it at [capture], VOX's by the capture thread at its open decision, and [onPcm] drops
  * frames of any other burst, so a stopped or refused burst's frames still in flight never reach a new one. Every tone
  * request has its own id; its completion is posted with that id and acts only while that tone is the pending one,
@@ -131,7 +131,7 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  * discarded: the frame task that opens the gate is queued behind every frame read before it.
  *
  * A burst that got focus, a VOX open's too, calls [keyUp] at once, ahead of SCO, priming and any tone: the plugin's
- * key-up beacons (D41) tell listeners its audio is on its way. A press denied before focus, and a refused VOX open,
+ * key-up beacons tell listeners its audio is on its way. A press denied before focus, and a refused VOX open,
  * call nothing.
  *
  * Audio focus: [AudioController.enterTx] at the press and exitTx once the burst and its deny tone have ended. SCO:
@@ -160,7 +160,7 @@ private const val TAIL_FRAMES = (TAIL_MS / FRAME_MS).toInt()
  * arm or the attach ends ([foreground] false, or [abort] without the tone; a re-attach leaves the service armed, so a
  * fresh one is built for it) and when an encode fails.
  *
- * Timing (M2, [Timing]): the burst's start, with 1 or 0 for whether focus and the mode were still held (warm) and
+ * Timing ([Timing]): the burst's start, with 1 or 0 for whether focus and the mode were still held (warm) and
  * whether the screen was on ([screenOn], read only for this line, and never for a VOX open); the end of priming with
  * its reason, 1 the first frame (no tones, no SCO), 2 a frame at the level floor, 3 the frame count, 4 the timeout on
  * silent frames; TALKING with the time it took to get its encoder, which a VOX open that built its own spent ahead of
@@ -314,7 +314,7 @@ internal class TxController(
 
     /**
      * The last input was released, or another went down during VOX's burst (PttDispatcher). A deny tone that plays is
-     * never cancelled by it (REV 7).
+     * never cancelled by it.
      */
     fun stop() {
         when (state) {
@@ -589,7 +589,7 @@ internal class TxController(
     }
 
     /**
-     * The one place captured audio leaves transmit (plan §2.6 rule 2, §11.9): every packet the encoder hands back,
+     * The one place captured audio leaves transmit: every packet the encoder hands back,
      * oldest first. The empty frame with [last] ends the stream: what the encoder still holds goes out, then the
      * terminator, always the burst's last packet. [index] is the frame's capture index, -1 for the terminator.
      */
@@ -700,7 +700,7 @@ internal class TxController(
         clearPendingTone()
     }
 
-    /** Forgets the pending tone without cancelling it: a deny tone always plays out (REV 7). */
+    /** Forgets the pending tone without cancelling it: a deny tone always plays out. */
     private fun clearPendingTone() {
         pendingTone = null
         cancelTone = null

@@ -10,7 +10,7 @@ internal const val ACTION_VOX_PAUSE = "fi.opendefence.atak.voice.audio.action.VO
 @Volatile internal var voxPauseHook: (() -> Unit)? = null
 
 /**
- * The notification's Pause for VOX (VOICE-ROADMAP §1.3). Unexported and without an intent filter, so only the
+ * The notification's Pause for VOX. Unexported and without an intent filter, so only the
  * service's own explicit, immutable PendingIntent reaches it; it reads no extras.
  */
 class VoxPauseReceiver : BroadcastReceiver() {
