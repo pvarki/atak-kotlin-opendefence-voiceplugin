@@ -288,9 +288,9 @@ class VoicePreferences : VoicePreferencePage(R.xml.odvoice_preferences) {
     }
 
     /**
-     * The user manual row, as OD Navigation's: ATAK's PdfHelper copies the PDF from the plugin's assets under ATAK's
-     * tools folder and opens it in the device's PDF viewer. Only TPP builds carry the PDF, so elsewhere the row says it
-     * is not in this build.
+     * The user manual row: ATAK's PdfHelper copies the PDF from the plugin's assets under ATAK's tools folder and
+     * opens it in the device's PDF viewer. Only TPP builds carry the PDF, so elsewhere the row says it is not in this
+     * build.
      */
     private fun bindManual() {
         val row = findPreference(MANUAL) ?: return
