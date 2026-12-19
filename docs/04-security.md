@@ -164,12 +164,17 @@ capability in the APK that holds the microphone.
 
 ## Risks that remain
 
+These risks stay after the checks above, each with what it lets a person or a device do.
+
 - **P22, pocket VOX:** anyone in earshot of an armed headset, or holding the locked phone with its trusted headset
   still connected, can speak or play the wearer's recorded voice. The gate opens on it, and it goes out as plain talk
   under the user's callsign, which listeners cannot tell from a press.
 - **P28:** an app that the user enabled as an accessibility service can drive the pane's PTT or the VOX box while the
   screen is on and unlocked, and so send room audio as the user after the screen locks.
 - **P19:** other plugins in ATAK's process, under [known limits](#known-limits).
+- **A car kit or speakerphone as a headset:** one that reports a wearable headset or headphones Bluetooth class arms VOX
+  like a headset, and its microphone then sends room audio. The `VOX headset check` log line shows the class a device
+  reported.
 - **Headset PTT:** the vendor event is a protected broadcast that only Android's Bluetooth app can send, so no app can
   forge it. But any connected Bluetooth headset that sends `+XEVENT=TALK,1` can key the microphone while Headset PTT is
   on and the service is armed, the phone locked included. Pairing is the only check: ODVoice does not pin a headset
