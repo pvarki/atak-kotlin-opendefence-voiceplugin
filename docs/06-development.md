@@ -95,8 +95,8 @@ A commit subject is 50 characters or fewer. Review checks that, and the commit-m
 
 `:audio`'s instrumented tests run by hand on a test handset or emulator. The test APK carries the shipped APK's
 `targetSdk`, so the platform applies the same rules to both. Each run skips the cases that belong to another run, says
-which, and still reports success. So a pass takes runs 1 to 4, and run 5 tests the release build type. The capture
-cases grant `RECORD_AUDIO` themselves.
+which, and still reports success. So a full pass takes all five runs, and run 5 tests the release build type. The
+capture cases grant `RECORD_AUDIO` themselves.
 
 | Run | Command, in short                                                                                  | What it shows                                                                                                                        |
 | --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

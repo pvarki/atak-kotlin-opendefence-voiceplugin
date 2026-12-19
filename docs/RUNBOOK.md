@@ -13,8 +13,9 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 
 - Run `:audio`'s instrumented tests on a test handset: runs 1 to 5 in
   [README, Device tests](../README.md#device-tests). Run 2 keeps the platform debug key and must be refused on every
-  call. Run 4 (N19) is expected to kill the test process; record its result. Run 5 tests the release build type: it
-  fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse it.
+  call. Run 4 (N19) is expected to kill the test process, or to fail with "N19 did not reproduce" (README). Run 5
+  tests the release build type: it fails, rather than skips, unless the test APK is SDK-signed and the release pins
+  refuse it.
 - Run the device checks for what changed.
 - Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
   in the preflight checkout:

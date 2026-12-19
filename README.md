@@ -65,8 +65,8 @@ SDK folder).
 
 `:audio`'s instrumented tests run by hand on a test handset or emulator. The test APK carries the shipped APK's
 targetSdk (the catalog's `targetSdk`), so the platform applies the same rules to both. Each run skips the cases that
-belong to another run, with a message that says which, and still reports success, so it takes runs 1 to 4, and run 5
-tests the release build type:
+belong to another run, with a message that says which, and still reports success, so a full pass takes all five
+runs, and run 5 tests the release build type:
 
 1. With the four `takDebugKey*` settings, the test APK carries the debug pin, and the service cases attach as
    developer ATAK: `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest`. AGP installs the test APK without
@@ -87,7 +87,7 @@ tests the release build type:
    `./gradlew -PsdkFree=true :audio:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fi.opendefence.atak.voice.audio.service.ForeignForegroundStartTest -Pandroid.testInstrumentationRunnerArguments.n19=true`.
    On a Samsung S21 (Android 15) and S23 (Android 17) with the default timeouts (read 2026-11-19), the bound process
    outlived the timeout: the test fails at 60 s with "N19 did not reproduce", and the process crashes at the unbind
-   that follows, with `ForegroundServiceDidNotStartInTimeException`. Record which of the two a handset shows.
+   that follows, with `ForegroundServiceDidNotStartInTimeException`. A handset shows one of the two.
 5. Against the release build type, whose `ATAK_SIGNERS` and `ATAK_PACKAGES` admit only Play
    ATAK, with the `takDebugKey*` settings:
    `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. The switch
