@@ -35,10 +35,10 @@ protobuf {
 
 dependencies {
     compileOnly(libs.kotlin.stdlib) // ATAK provides it at runtime
-    implementation(libs.protobuf.javalite) // ATAK ships no protobuf (B5)
+    implementation(libs.protobuf.javalite) // ATAK ships no protobuf
     testFixturesImplementation(libs.kotlin.stdlib)
     testFixturesImplementation(libs.protobuf.javalite) // the fake Murmur speaks the protobuf messages
-    testFixturesImplementation(libs.bcpkix) // test only (B5); never on a main or app runtime classpath
+    testFixturesImplementation(libs.bcpkix) // test only; never on a main or app runtime classpath
     testImplementation(libs.kotlin.test.junit)
     probe.compileOnlyConfigurationName(libs.kotlin.stdlib)
 }

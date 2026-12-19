@@ -141,7 +141,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   takdev from it. It refuses `takdev.plugin`, and a `local.properties` `sdk.path` or a checkout layout that would give
   takdev another SDK. Every line's SDK ships the same development key.
 - Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
-  bundled stdlib is the one approved exception (plan N13). It reaches `:app`'s runtime classpaths through
+  bundled stdlib is the one approved exception. It reaches `:app`'s runtime classpaths through
   the dependency on `:audio`, by exact coordinates only; `:app` excludes the JetBrains annotations it pulls in.
   `-keep class kotlin.**` keeps the stdlib at `kotlin`; only R8's own `$$ExternalSynthetic*` helpers land in
   `atakplugin`.
@@ -239,8 +239,8 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   execution, custom trust, process-wide JVM hooks, web content and the ATAK credential, certificate, key and token
   stores it names. It reads the compiled classes of `:core` and of every `:audio` and `:app` variant, each module
   its own, and also refuses invokedynamic, which the root compiler flags keep Kotlin from emitting. The libraries the
-  APK bundles are not scanned: protobuf-javalite (B5), which reads its messages through reflection, and `:audio`'s
-  kotlin-stdlib (N13), both approved and locked in `app/gradle.lockfile`. A class rule also matches subtypes,
+  APK bundles are not scanned: protobuf-javalite, which reads its messages through reflection, and `:audio`'s
+  kotlin-stdlib, both approved and locked in `app/gradle.lockfile`. A class rule also matches subtypes,
   and a method or field rule also matches a reference through a subtype, resolved from the scanned classes, the
   compile classpath and the build's JDK (the SDK-free `:core` scan has no android.jar). ATAK's `main.jar` itself is
   not scanned, so an ATAK API the rules do not name passes: review covers the rest. A rule change needs security
