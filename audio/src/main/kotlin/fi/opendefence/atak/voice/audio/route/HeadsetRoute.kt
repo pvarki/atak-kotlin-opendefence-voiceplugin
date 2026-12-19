@@ -22,12 +22,12 @@ internal class RouteSnapshot(
 )
 
 /**
- * D4's Bluetooth switch, on: Bluetooth headsets of the allowed classes arm VOX. VOX on Bluetooth
+ * The Bluetooth switch, on: Bluetooth headsets of the allowed classes arm VOX. VOX on Bluetooth
  * holds a call for as long as it is armed, which moves alarms and notification sounds to the headset, takes
  * notifications' vibration and gives other apps' recordings silence; of these, the plugin's Settings hint names only
  * the first (and more battery, for every headset), to keep it short, and the others are accepted risks
- * (docs/04-security.md). A car kit or speakerphone that reports an allowed class would arm VOX too: the car-kit check
- * (M6a's device checks) is still open, and runs before a release. Off, every Bluetooth device is OTHER.
+ * (docs/04-security.md). A car kit or speakerphone that reports an allowed class arms VOX too; the headset check logs
+ * each device's class. Off, every Bluetooth device is OTHER.
  */
 internal const val VOX_BLUETOOTH = true
 

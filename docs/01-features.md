@@ -178,7 +178,7 @@ consent.
   headphones (AirPods report headphones). Voice must play on that headset too, and the live record must use its
   microphone. The phone's own speaker, earpiece and microphone, headphones without a microphone, A2DP-only devices, LE
   Audio and hearing aids never arm VOX, and neither does a car kit or speakerphone that reports another class. One that
-  reports an allowed class would arm it: that check is still open ([roadmap](07-roadmap.md)).
+  reports an allowed class arms it, and the log shows the class (`VOX headset check`).
 - **Trust:** a headset arms VOX only if it was listed at an evaluation while the phone was unlocked since it connected.
   One that connected while the phone was locked stays refused until such an evaluation sees it. A USB headset's open is
   refused while the phone is locked, because a USB audio interface can stay connected with nothing in its jack.

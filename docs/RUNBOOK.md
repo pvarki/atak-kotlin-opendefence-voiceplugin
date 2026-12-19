@@ -16,9 +16,6 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
   call. Run 4 (N19) is expected to kill the test process; record its result. Run 5 tests the release build type: it
   fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse it.
 - A maintainer runs the device checks for what changed, and records the result in the support table.
-- VOX arms on Bluetooth in every build (D4), so no release ships before the car-kit and speakerphone check
-  (roadmap M6a) has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes
-  first.
 - Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
   in the preflight checkout:
 

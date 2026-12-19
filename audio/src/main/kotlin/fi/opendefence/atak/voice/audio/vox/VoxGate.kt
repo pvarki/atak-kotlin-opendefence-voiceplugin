@@ -93,7 +93,7 @@ internal class VoxGate(
     var open = false
         private set
 
-    /** Whether the last frame was all zero (M6a's counter). */
+    /** Whether the last frame was all zero. */
     var zero = false
         private set
 

@@ -234,7 +234,7 @@ internal class Vox(
         val seen = s.output?.type to s.scoClass
         if (changed || seen != checked) {
             // The device check's record: types and the class, never an address. Each headset once,
-            // the ones VOX passes over too: a car kit's class is what the open car-kit check needs (M6a's device checks).
+            // the ones VOX passes over too, so the log shows the class a car kit reports.
             Log.i(TAG, "VOX headset check: output type ${s.output?.type}, Bluetooth class ${s.scoClass}: ${v.javaClass.simpleName}")
             checked = seen
         }
