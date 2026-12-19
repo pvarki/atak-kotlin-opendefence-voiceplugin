@@ -112,7 +112,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   hostname before any Mumble message, TLS 1.3 only. Speaker names come only from Murmur. Talk goes only into the net
   the user joined: can-talk needs the session there, and a move out of it that the client did not ask for, or the
   loss of its channel, ends the standing join until the user joins again (P26).
-- J4, data others act on: v1 sends no CoT, chat or channel changes.
+- J4, data others act on: ODVoice sends no CoT, chat or channel changes.
 - J5, the release path: the TPP zips from `git archive` of a tag on reviewed `main`, one per ATAK line; `v*` tags
   cannot move; a release stays a pre-release until `signed_build.yml` has checked every line's APK against TPP's
   pinned certificate, the package, the version and the line.

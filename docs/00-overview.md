@@ -81,7 +81,7 @@ This is ODMain's in-ATAK API, version 1. Without ODMain nothing visible changes.
 
 ## Next
 
-- [Features](01-features.md): what ODVoice does today, feature by feature.
+- [Features](01-features.md): what ODVoice does, feature by feature.
 - [Integration guide](02-integration-guide.md): what ODVoice expects of the voice server and ATAK, the thumb bar and how
   to add a PTT device.
 - [Architecture](03-architecture.md): processes, modules, the binder and the data flow.

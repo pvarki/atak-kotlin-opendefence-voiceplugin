@@ -82,7 +82,7 @@ class HeadsetRouteTest {
         assertEquals(
             HeadsetVerdict.Other,
             verdict(carKit, listOf(mic, carKit, earbuds), scoClass = carAudio),
-            "earbuds beside a pinned car kit: no route preference in v1",
+            "earbuds beside a pinned car kit: no route preference",
         )
     }
 

@@ -2,7 +2,7 @@ package fi.opendefence.atak.voice.audio.ipc;
 
 import fi.opendefence.atak.voice.audio.ipc.IVoiceListener;
 
-// The voice service's binder, complete for v1. The plugin and the service ship in one APK, so it is
+// The voice service's binder. The plugin and the service ship in one APK, so it is
 // never versioned. Every call passes CallerGate in GatedStub.onTransact first: the signer at attach, then the
 // attached UID. No device-specific methods and no credential-typed parameters; the settings are the user's: setTones,
 // their choice of PTT tones, setVox, setVoxSensitivity, VOX's one tuning knob, setVolumeKey and

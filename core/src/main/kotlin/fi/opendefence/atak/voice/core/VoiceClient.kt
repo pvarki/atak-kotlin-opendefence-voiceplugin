@@ -724,7 +724,7 @@ class VoiceClient(
         private const val PROTOCOL_1_4_0 = 0x0001_0400
         private const val RELEASE = "OpenDefence Voice"
 
-        // The sequence counts 10 ms units, and v1 sends 20 ms frames like the browser.
+        // The sequence counts 10 ms units, and ODVoice sends 20 ms frames like the browser.
         private const val SEQUENCE_STEP = 2
 
         /** A key-up beacon goes out this often while our press waits for its first frame. */

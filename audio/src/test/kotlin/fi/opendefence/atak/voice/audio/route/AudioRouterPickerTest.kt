@@ -11,7 +11,7 @@ import kotlin.test.assertSame
 /**
  * AudioRouter's output selector: where incoming voice and tones play. A regression here is the "audio came out of
  * the wrong speaker" field bug, visible to operators and invisible in logs. Only the fixed-order cases are ported:
- * v1 has no route preference, override or device hint.
+ * there is no route preference, override or device hint.
  */
 class AudioRouterPickerTest {
     private fun bt(sco: Boolean = true) = Device(if (sco) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)

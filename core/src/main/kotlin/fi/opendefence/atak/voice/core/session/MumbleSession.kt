@@ -194,7 +194,7 @@ internal class MumbleSession(
                     MumbleMessageType.USER_STATE -> Mumble.UserState.parseFrom(body)
                     MumbleMessageType.PERMISSION_QUERY -> Mumble.PermissionQuery.parseFrom(body)
                     MumbleMessageType.PERMISSION_DENIED -> Mumble.PermissionDenied.parseFrom(body)
-                    else -> return null // Version, Ping replies, CryptSetup, chat and the rest carry nothing v1 uses
+                    else -> return null // Version, Ping replies, CryptSetup, chat and the rest: ODVoice uses none
                 }
             } catch (_: InvalidProtocolBufferException) {
                 log.warning("dropped a malformed frame of type $type")
