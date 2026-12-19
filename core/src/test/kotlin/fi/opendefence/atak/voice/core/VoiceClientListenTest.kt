@@ -12,9 +12,9 @@ import kotlin.test.assertFalse
 /**
  * Listeners on the wire: the wanted listens survive drops, an add waits for Listen and
  * goes one at a time, a removal waits for no permission, only the UserState gap, a join goes alone, and a refusal
- * or the agent's removal waits for a flush (the platform's `agent.py` only ever removes a listener). Events reach
- * the client through `onEvent` on a ManualScheduler; what it sends crosses a real TLS link to the scripted fake
- * Murmur.
+ * or the agent's removal waits for a flush (the OpenDefence platform's `agent.py` only ever removes a listener).
+ * Events reach the client through `onEvent` on a ManualScheduler; what it sends crosses a real TLS link to the
+ * scripted fake Murmur.
  */
 class VoiceClientListenTest {
     private val rig = ClientRig(murmur = true)

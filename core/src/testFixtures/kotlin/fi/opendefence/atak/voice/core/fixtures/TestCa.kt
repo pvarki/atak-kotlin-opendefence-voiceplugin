@@ -56,7 +56,7 @@ class TestCa private constructor(
         notAfter: Date = hoursFromNow(DAY),
     ): KeyStore.PrivateKeyEntry = leaf(host, notBefore, notAfter, Role.Server(host))
 
-    /** A client identity like the platform's: CN=[cn], clientAuth only, no SAN. */
+    /** A client identity like the OpenDefence platform's: CN=[cn], clientAuth only, no SAN. */
     fun client(
         cn: String,
         notBefore: Date = hoursFromNow(-1),

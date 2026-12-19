@@ -76,7 +76,8 @@ internal object Refusals {
 
     /**
      * UserRemove for our own session; AUDIT `kicked`. The server's reason goes only to the user, cleaned: it is
-     * free text and can name the username or callsign (the platform's identity.py), so no AUDIT line carries it.
+     * free text and can name the username or callsign (the OpenDefence platform's identity.py), so no AUDIT line
+     * carries it.
      */
     fun kicked(): Refusal {
         log.log(Audit, "kicked")

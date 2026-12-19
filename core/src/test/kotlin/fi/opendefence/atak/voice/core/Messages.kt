@@ -124,7 +124,7 @@ internal fun reject(
             reason?.let { b.setReason(it) }
         }.build()
 
-/** Mumble permission bits (the platform's enforce.py). */
+/** Mumble permission bits (the OpenDefence platform's enforce.py). */
 internal const val ENTER = 0x04
 internal const val SPEAK = 0x08
 internal const val LISTEN = 0x800

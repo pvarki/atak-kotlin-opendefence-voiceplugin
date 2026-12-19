@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** The username and slot, against the platform's identity.py and tickets.py. */
+/** The username and slot, against the OpenDefence platform's identity.py and tickets.py. */
 class UsernameTest {
     private val slot = "a3f8b2VS1"
 

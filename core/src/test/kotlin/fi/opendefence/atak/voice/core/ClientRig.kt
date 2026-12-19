@@ -21,8 +21,8 @@ internal const val USERNAME = "Alpha---a3f8b2VS1"
 internal const val SELF = 7
 
 /**
- * The standard tree below the root (the platform's channels.py), as (id, parent, name). Nets 11 `Units/A/Red`, 12
- * `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`.
+ * The standard tree below the root (the OpenDefence platform's channels.py), as (id, parent, name). Nets 11
+ * `Units/A/Red`, 12 `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`.
  */
 private val TREE =
     listOf(

@@ -450,8 +450,8 @@ class VoiceClient(
         val who = packet.session.toInt()
         // A key-up, from the joined net or a listened one. Murmur also relays shouts and whispers, which Whisper gates,
         // not Speak: those that reach this phone's own channel or this phone come as SHOUT or
-        // WHISPER, no key-up, but a shout at a net it listens to comes as LISTEN and keys up. The platform grants
-        // Whisper only with Speak, so only those who may speak in that net can.
+        // WHISPER, no key-up, but a shout at a net it listens to comes as LISTEN and keys up. The OpenDefence platform
+        // grants Whisper only with Speak, so only those who may speak in that net can.
         if (packet.opusPayload.isEmpty() && !packet.terminator) {
             val heard = packet.context == MumbleVoicePacket.CONTEXT_NORMAL || packet.context == MumbleVoicePacket.CONTEXT_LISTEN
             if (heard) callback { onKeyUp(who) }
@@ -696,7 +696,7 @@ class VoiceClient(
     }
 
     companion object {
-        /** Murmur's port on the TAK host (the platform's `k8s/app-mumble` service); Mumble's registered default. */
+        /** Murmur's port on the TAK host (the OpenDefence platform's `k8s/app-mumble` service); Mumble's default. */
         const val PORT = 64738
 
         /** The longest [disconnect] waits for the core thread. */
