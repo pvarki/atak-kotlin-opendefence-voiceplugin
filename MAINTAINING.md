@@ -32,8 +32,9 @@ Add a line, with its SDK zip unpacked:
 2. Its trust lines in `gradle/verification-metadata.xml`, copied from the newest line's block with the line's
    numbers: `atak-connected-test` at the SDK release, the SDK's artifacts at the line's patch releases, and takdev
    when the version is new. `checkAtakLines` names what is missing.
-3. Sweep its `main.jar` into `gradle/class-scan-rules.txt` (AGENTS.md, Kotlin rules), and record it in that
-   file's header: `# Swept: ATAK <line>, main.jar <SDK release>, <date>.`, followed by what the sweep found.
+3. Sweep its `main.jar` into `gradle/class-scan-rules.txt` (AGENTS.md, Kotlin rules), have the sweep security
+   reviewed, and record it in that file's header: `# Swept: ATAK <line>, main.jar <SDK release>, reviewed <date>.`,
+   followed by what the sweep found.
 4. Release signer pins that admit the ATAK its users run: check the line's released ATAK against `:audio`'s
    `ATAK_SIGNERS` ([RUNBOOK](docs/RUNBOOK.md#build-the-tpp-zip), step 5).
 5. `kotlinStdlib` and every compileOnly version stay at or below what the oldest line ships (its SDK's
@@ -50,10 +51,10 @@ Retire the oldest line:
 3. The deny rules and `kotlinStdlib` may follow the new oldest line; the surface locks may shrink
    (`writeClassSurface`).
 
-Each line's sweep record, with what it found, is in the header of `gradle/class-scan-rules.txt`. Voice's one hit on a
-rule added for 5.8, `java.security.KeyStore`, is in-memory PKCS12 only, never `AndroidKeyStore`. TAK.gov's ATAK-CIV
-5.6.0.24, 5.7.0.17, 5.7.0.18, 5.8.0.10, 5.8.0.12 and 5.9.0.4 carry the release pins' signer, with no rotation
-lineage (read 2026-11-19 and 2026-12-13).
+Each line's sweep record, with its review date and what it found, is in the header of `gradle/class-scan-rules.txt`.
+Voice's one hit on a rule added for 5.8, `java.security.KeyStore`, is in-memory PKCS12 only, never `AndroidKeyStore`.
+TAK.gov's ATAK-CIV 5.6.0.24, 5.7.0.17, 5.7.0.18, 5.8.0.10, 5.8.0.12 and 5.9.0.4 carry the release pins' signer, with no
+rotation lineage (read 2026-11-19 and 2026-12-13).
 
 ## User manual
 
