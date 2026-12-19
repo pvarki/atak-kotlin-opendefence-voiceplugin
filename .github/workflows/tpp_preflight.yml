@@ -28,4 +28,4 @@ jobs:
           persist-credentials: false
       - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       # Replays every line in gradle/atak-lines.txt (MAINTAINING.md, ATAK lines), each from its SDK package.
-      - uses: pvarki/python-atak-tpp-preflight@26a0ac364546ca7990957ee7ee369cde62b11406 # 0.8.0+261213
+      - uses: pvarki/python-tpp-preflight@41b485b4229b088fdbbf4ef90a0f082bfe9dbf1c # 0.9.0+261219

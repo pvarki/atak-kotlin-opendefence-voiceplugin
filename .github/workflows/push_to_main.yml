@@ -70,7 +70,7 @@ jobs:
           } >>"$GITHUB_OUTPUT"
       # The user manual, built with OpenDefence's template, into each zip at app/src/main/assets/usermanual.pdf.
       - if: steps.zips.outputs.built != ''
-        uses: pvarki/python-atak-tpp-preflight/.github/actions/tpp-manual@26a0ac364546ca7990957ee7ee369cde62b11406 # 0.8.0+261213
+        uses: pvarki/python-tpp-preflight/.github/actions/tpp-manual@41b485b4229b088fdbbf4ef90a0f082bfe9dbf1c # 0.9.0+261219
         with:
           zips: ${{ steps.zips.outputs.built }}
       # The zips, the newest line's manual as a file of its own, and the SBOM. The release stays a pre-release until
