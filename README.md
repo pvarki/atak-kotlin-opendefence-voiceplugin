@@ -164,6 +164,6 @@ versionCode puts the ATAK baseline first (ATAK 5.6 with 1.2.3 gives `506010203`,
 
 ## Licence
 
-OpenDefence Voice is proprietary software. Copyright 2026 OpenDefence. All rights reserved ([LICENSE](LICENSE)). The
-parts that [NOTICE](NOTICE) lists are open-source software under their own licences, and their texts are the
-`LICENSE-*.txt` files. The APK carries LICENSE, NOTICE and those texts under `assets/licenses/`.
+OpenDefence Voice is licensed under the Mozilla Public License 2.0 ([LICENSE](LICENSE)). The parts that
+[NOTICE](NOTICE) lists are open-source software under their own licences, and their texts are the `LICENSE-*.txt`
+files. The APK carries LICENSE, NOTICE and those texts under `assets/licenses/`.

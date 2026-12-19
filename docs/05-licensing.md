@@ -5,21 +5,21 @@ nav_order: 6
 
 # Licensing
 
-What ODVoice is built from, the licences it honours and the notices it ships. ODVoice is proprietary software: its own
-code is "Copyright 2026 OpenDefence. All rights reserved." The parts that come from open-source projects stay under
-their own licences, and this page lists them.
+What ODVoice is built from, the licences it honours and the notices it ships. ODVoice's own code is licensed under the
+Mozilla Public License 2.0 ([LICENSE](../LICENSE)). The parts that come from open-source projects stay under their own
+licences, and this page lists them.
 
 ## What ODVoice is built from
 
-| Part                                         | Licence                                                      | Use                                                                                                                             |
-| -------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| ODVoice's own code                           | Proprietary. Copyright 2026 OpenDefence. All rights reserved | Written for ODVoice                                                                                                             |
-| Files derived from TAK-XVoice                | Apache-2.0                                                   | Ported and modified by OpenDefence, each with a `Derived from TAK-XVoice` header                                                |
-| `core/src/main/proto/Mumble.proto`           | BSD-3-Clause AND Apache-2.0                                  | A reduced copy of Mumble's protocol schema, also derived from XVoice's copy. The APK carries only the classes generated from it |
-| protobuf-javalite 4.36.2                     | BSD-3-Clause                                                 | Bundled, in `:core`                                                                                                             |
-| kotlin-stdlib 2.2.0                          | Apache-2.0                                                   | Bundled, in `:audio`                                                                                                            |
-| ThreeTenBP, in kotlin-stdlib's `kotlin.time` | BSD-3-Clause                                                 | Comes with the stdlib                                                                                                           |
-| The Gradle wrapper                           | Apache-2.0                                                   | Build only, unchanged. The APK does not carry it                                                                                |
+| Part                                         | Licence                     | Use                                                                                                                             |
+| -------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| ODVoice's own code                           | MPL-2.0                     | Written for ODVoice                                                                                                             |
+| Files derived from TAK-XVoice                | Apache-2.0                  | Ported and modified by OpenDefence, each with a `Derived from TAK-XVoice` header                                                |
+| `core/src/main/proto/Mumble.proto`           | BSD-3-Clause AND Apache-2.0 | A reduced copy of Mumble's protocol schema, also derived from XVoice's copy. The APK carries only the classes generated from it |
+| protobuf-javalite 4.36.2                     | BSD-3-Clause                | Bundled, in `:core`                                                                                                             |
+| kotlin-stdlib 2.2.0                          | Apache-2.0                  | Bundled, in `:audio`                                                                                                            |
+| ThreeTenBP, in kotlin-stdlib's `kotlin.time` | BSD-3-Clause                | Comes with the stdlib                                                                                                           |
+| The Gradle wrapper                           | Apache-2.0                  | Build only, unchanged. The APK does not carry it                                                                                |
 
 The Apache License text ships as its own file, `LICENSE-Apache-2.0.txt`. It is the text for the Apache-licensed parts
 above and does not license ODVoice itself.
