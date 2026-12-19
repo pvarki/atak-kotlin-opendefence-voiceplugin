@@ -195,8 +195,9 @@ ATAK Kotlin plugin template.
   references"), so each POM that declares them, at the top or in an `activeByDefault` profile, gets one exact
   `<trust group name version file="<name>-<version>.pom" reason="TPP mirror strips its repositories"/>`; jars stay
   hash-pinned, and the fence accepts only that shape. Recheck the list after any dependency change.
-- The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
-  `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
+- The server contract (usernames, slots, the channel tree, Guard, listeners) is the platform's Murmur setup in
+  pvarki/opendefence-platform: `identity.py`, `tickets.py` and `channels.py` in `mumble/src/mumblermapi/`. Murmur
+  listens on `mumble.<domain>`, TCP 64738, for the TAK server `tak.<domain>`.
 - ODVoice uses ODMain's in-ATAK API, version 1 (`contract/` in atak-kotlin-opendefence-mainplugin), for the thumb bar
   alone. `contract/IN-ATAK.md` is the authority and `OdMainBar` is ODVoice's copy of the protocol.
 - Device steps are proposed, never run unasked. Only SDK-signed debug builds go on test handsets; a signer change
