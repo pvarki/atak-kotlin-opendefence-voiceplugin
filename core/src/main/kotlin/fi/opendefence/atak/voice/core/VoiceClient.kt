@@ -696,7 +696,7 @@ class VoiceClient(
     }
 
     companion object {
-        /** Murmur's port on the TAK host (PV k8s/app-mumble murmur.service.yaml); Mumble's registered default. */
+        /** Murmur's port on the TAK host (the platform's `k8s/app-mumble` service); Mumble's registered default. */
         const val PORT = 64738
 
         /** The longest [disconnect] waits for the core thread. */

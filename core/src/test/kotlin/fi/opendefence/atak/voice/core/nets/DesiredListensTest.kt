@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `desiredListens` over the tree the voice server keeps (PV channels.py at 841f2da): Guard by
+ * `desiredListens` over the tree the voice server keeps (the platform's channels.py): Guard by
  * default, missions by Enter, and the team and role nets named exactly as the server names them.
  */
 class DesiredListensTest {
@@ -81,7 +81,7 @@ class DesiredListensTest {
     }
 
     private companion object {
-        // PV mumble/src/mumblermapi/channels.py at 841f2da: TEAM_COLOURS and ROLES.
+        // The platform's mumble/src/mumblermapi/channels.py: TEAM_COLOURS and ROLES.
         val TEAM_COLOURS =
             listOf(
                 "White",

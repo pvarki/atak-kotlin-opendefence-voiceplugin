@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 /**
  * Listeners on the wire: the wanted listens survive drops, an add waits for Listen and
  * goes one at a time, a removal waits for no permission, only the UserState gap, a join goes alone, and a refusal
- * or the agent's removal waits for a flush (PV `agent.py` at 841f2da only ever removes a listener). Events reach
+ * or the agent's removal waits for a flush (the platform's `agent.py` only ever removes a listener). Events reach
  * the client through `onEvent` on a ManualScheduler; what it sends crosses a real TLS link to the scripted fake
  * Murmur.
  */

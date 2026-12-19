@@ -21,7 +21,7 @@ internal const val USERNAME = "Alpha---a3f8b2VS1"
 internal const val SELF = 7
 
 /**
- * The standard tree below the root (PV channels.py at 841f2da), as (id, parent, name). Nets 11 `Units/A/Red`, 12
+ * The standard tree below the root (the platform's channels.py), as (id, parent, name). Nets 11 `Units/A/Red`, 12
  * `Teams/Red`, 13 `Missions/Red`, 14 `Missions/Guard`.
  */
 private val TREE =
