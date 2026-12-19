@@ -41,9 +41,10 @@ internal const val UNKNOWN_UID = -1
  * filter stops only callers that name themselves: any installed app, with no permission, can hand its own window a
  * volume key, which the framework code in that app passes on as the system's (AOSP PhoneWindow.onKeyDown, then
  * MediaSessionRecord.adjustVolume), so the session sees uid 1000 and cannot tell it from a press. Any app can so key
- * the microphone for as long as the session exists: the setting on and ATAK not in front. The owner accepted this on
- * 2026-10-25, as a forged press sends only to our own server and the user's net: what remains is that the net hears
- * the room, and that presses repeated past PTT's 30 s cap can fill the net. The microphone indicator shows it.
+ * the microphone for as long as the session exists: the setting on and ATAK not in front. It is an accepted risk
+ * (docs/04-security.md), as a forged press sends only to the user's own voice server and net: what remains is that
+ * the net hears the room, and that presses repeated past PTT's 30 s cap can fill the net. The microphone indicator
+ * shows it.
  *
  * Every call runs on the audio thread; the platform's callbacks post here.
  */

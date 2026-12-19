@@ -709,7 +709,7 @@ abstract class WriteClassSurface : DefaultTask() {
 // Each module scans the classes it compiles, and nothing else: :core its jar, resources included, as :app receives it
 // (the SDK-free job runs that), :audio and :app every variant's own classes. :core and :app run in ATAK's process;
 // :audio runs in the APK's own process but ships in the same APK, and its ipc classes run in ATAK's too. Test classes
-// are never scanned, nor the libraries the APK bundles, which are owner-approved and locked in app/gradle.lockfile:
+// are never scanned, nor the libraries the APK bundles, which are approved and locked in app/gradle.lockfile:
 // protobuf-javalite (B5), which reads its messages through reflection, and :audio's kotlin-stdlib (N13). The surface
 // lock covers :core, :audio's release and :app's civRelease. All of it hangs off check.
 subprojects {

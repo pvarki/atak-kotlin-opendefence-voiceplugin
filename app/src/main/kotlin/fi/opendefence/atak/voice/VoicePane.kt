@@ -29,7 +29,7 @@ import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.identity.Username
 
 /**
- * The plugin's pane (plan §7 S9 commit 6, S10 commit 4, S11 commit 3, §11.6), laid out after TAK-XVoice's main view
+ * The plugin's pane (plan §11.6), laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
  * - Main: beside the title, the connection line and its status dot ([dotOf]); under the header, the problem strip
  *   (the link's hint, and the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION), pinned so it always
@@ -64,7 +64,7 @@ import fi.opendefence.atak.voice.core.identity.Username
  * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
  * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: the PTT sits
- * in Main's scroll (the owner's choice: a swipe that starts on the PTT presses it rather than scrolls), and on the
+ * in Main's scroll (by design: a swipe that starts on the PTT presses it rather than scrolls), and on the
  * press it asks every ancestor, the scroll and ATAK's pane container too, not to take the gesture over, so a hold
  * that drifts never scrolls.
  * A pane that closes or hides during a press releases it ([release]), and so does leaving Main.

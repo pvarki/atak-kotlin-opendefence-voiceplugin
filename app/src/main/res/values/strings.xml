@@ -84,7 +84,7 @@
     <string name="net_lost">No longer in %1$s</string>
     <!-- Members. -->
     <string name="members_none">Nobody in this net</string>
-    <!-- The PTT device picker (plan §7 S11 commit 3). -->
+    <!-- The PTT device picker. -->
     <string name="ptt_devices">PTT device</string>
     <string name="ptt_device_none">No PTT device selected</string>
     <string name="ptt_device_connected">%1$s: connected</string>
@@ -131,7 +131,8 @@
     <string name="vox_paused_user">Voice activation paused</string>
     <string name="vox_waiting_net">Voice activation waits for the net</string>
     <string name="vox_not_armed">Voice activation: open ATAK to re-arm</string>
-    <!-- ATAK's Settings > Tool Preferences > OD Voice: the pane's settings under the pane's texts, and these. -->
+    <!-- ATAK Settings > Tool Preferences > Specific Tool Preferences > OD Voice Preferences: the pane's settings under
+         the pane's texts, and these. -->
     <string name="prefs_parent">Tool Preferences</string>
     <string name="prefs_title">OD Voice Preferences</string>
     <string name="prefs_summary">Push-to-talk voice: connection, PTT device, transmit and VOX</string>

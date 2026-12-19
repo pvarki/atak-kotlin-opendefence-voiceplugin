@@ -4,7 +4,7 @@ import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 
 /**
- * One row of the pane's net tree (plan §5.4, §7 S10 commit 4): a container heading, or a net with what the user
+ * One row of the pane's net tree (plan §5.4): a container heading, or a net with what the user
  * can do there. [name] is the last part of [path]; the heading above and the indent ([depth]) tell `Teams/Red`
  * from a mission called Red.
  */

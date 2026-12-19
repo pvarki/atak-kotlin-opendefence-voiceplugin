@@ -34,7 +34,7 @@ private const val WAIT_ARGUMENT = "n19WaitMs"
  * instead. No workaround in code (N19).
  *
  * The service runs in this test process, so the expected outcome is that process crashing: a pass would lose every
- * test after it. The class therefore runs only on its own, when the owner asks for it with the instrumentation
+ * test after it. The class therefore runs only on its own, when asked for with the instrumentation
  * argument `n19=true` (README). Reaching the end of the test means the process outlived the timeout, which
  * contradicts the source reading, and fails.
  */

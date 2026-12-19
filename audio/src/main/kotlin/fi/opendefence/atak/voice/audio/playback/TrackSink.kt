@@ -391,7 +391,7 @@ internal class TrackSink(
 
     /**
      * A key-up's run ends [TRACK_IDLE_MS] after the train unless audio reached it ([keyUp]). Audio held up longer, as a
-     * stall on LTE may, begins afresh as a cold burst; Timing logs each end (rx.dry), so S2's runs can size the wait.
+     * stall on LTE may, begins afresh as a cold burst; Timing logs each end (rx.dry), so field runs can size the wait.
      */
     private fun endDryLater() {
         cancelIdle?.invoke()

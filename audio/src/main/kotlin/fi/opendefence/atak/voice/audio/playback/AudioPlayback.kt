@@ -58,8 +58,7 @@ internal const val CONCEAL_MAX_SAMPLES = 60 * SAMPLES_PER_MS
 
 /**
  * A 10 ms chunk whose samples all stay within this, -40 dBFS, is quiet: a speaker past its level may drop one inside a
- * pause. ponytail: a fixed level, so noise above it (a vehicle, wind) never drains; one set from the burst's own noise
- * floor if field backlogs need it.
+ * pause. The level is fixed, so noise above it (a vehicle, wind) never drains.
  */
 internal const val QUIET_PEAK = 328
 
@@ -110,7 +109,7 @@ private const val COUNTS = 5
  * cushion and one frame, or once the cushion's time passed since its burst's first audio came, whichever is first.
  * Once a playing speaker holds less than a pull and its burst is not over, the writer asks the playback thread to
  * conceal it: that decodes the TOC byte of the speaker's last packet alone, as a one-frame packet (code 0, RFC 6716
- * §3.2; VOICE-250MS-PLAN S1), at most [CONCEAL_MAX_SAMPLES] in a row, and owes the speaker as much audio. A decoder
+ * §3.2; VOICE-250MS-PLAN), at most [CONCEAL_MAX_SAMPLES] in a row, and owes the speaker as much audio. A decoder
  * that still holds output is left alone: the next packet brings it. Audio that comes while owed is late: the part
  * whose concealment played is dropped once decoded, the decode keeping the decoder's state, and the rest is written
  * over the concealment still queued, cross-faded in over [FADE_SAMPLES] where it does not follow the speaker's last

@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * The platform Opus codec on a real handset or emulator (the owner runs these; plan §8.2). The JVM has no
+ * The platform Opus codec on a real handset or emulator (run by hand; plan §8.2). The JVM has no
  * MediaCodec, so these are the only tests of [MediaCodecOpusEncoder] and [MediaCodecOpusDecoder].
  */
 @RunWith(AndroidJUnit4::class)

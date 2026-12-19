@@ -432,7 +432,8 @@ internal class Vox(
         val bluetooth = want && verdict is HeadsetVerdict.Bluetooth
         scoDeferred = bluetooth && link == Link.NONE && transmitting()
         // A disarm closes the record ahead of the link and the mode: a SCO record stopped after the call mode's drop
-        // waits out the route change, 155 ms against 22 on the A35 with AirPods (RM M6a's 100 ms close).
+        // waits out the route change, 155 ms against 22 on an SM-A356B with AirPods (VOICE-ROADMAP M6a's 100 ms
+        // close).
         if (!want) close()
         if (bluetooth && link == Link.NONE && !scoDeferred) {
             scoLink.release(this) // a release still posted goes first: this hold starts afresh

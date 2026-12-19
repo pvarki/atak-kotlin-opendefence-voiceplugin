@@ -250,8 +250,8 @@ class VoicePlugin(
         }
 
     // ATAK's clear content: the stored net with its TAK server, the PTT device, the chosen and known TAK servers, the
-    // pending question and the synced voice servers go ([VoicePrefs.clear], plan §7 S9 commit 7), the service lets the device go and stops its scan, and the
-    // picker forgets the devices it found, on main. XV's panic wipe left its preferences.
+    // pending question and the synced voice servers go ([VoicePrefs.clear]), the service lets the device go and stops
+    // its scan, and the picker forgets the devices it found, on main. XV's panic wipe left its preferences.
     private val clearContent =
         object : ClearContentRegistry.ClearContentListener {
             override fun onClearContent(clearMaps: Boolean) =
@@ -1177,8 +1177,8 @@ class VoicePlugin(
         const val WAKE_LOCK_TAG = "OpenDefenceVoice:link"
 
         /**
-         * D41's switch: whether our presses send key-ups. On by the owner's word (2026-10-17); a build constant, so
-         * turning it off takes a build too. A key-up has an empty payload and no terminator, which plugins from before
+         * D41's switch: whether this client's presses send key-ups. On, as a build constant, so turning it off
+         * takes a build too. A key-up has an empty payload and no terminator, which plugins from before
          * D41 and the browser client drop unplayed; a browser client from before its key-up fix lights its talker line
          * from the press.
          */

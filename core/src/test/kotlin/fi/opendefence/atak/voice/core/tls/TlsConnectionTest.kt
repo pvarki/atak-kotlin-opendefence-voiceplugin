@@ -19,7 +19,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * Plan §7 S4 "Connection" and the hostname check, on the JVM's SunJSSE. Production runs Conscrypt; S8 repeats
+ * The connection and the hostname check, on the JVM's SunJSSE. Production runs Conscrypt; TlsOnDeviceTest repeats
  * the trust cases on a device.
  */
 class TlsConnectionTest {
@@ -101,7 +101,7 @@ class TlsConnectionTest {
         val e = assertFailsWith<SSLHandshakeException> { dial(factory, server.port) }
         // The client offers TLS 1.3 only, so the server's protocol_version alert ends the handshake before any
         // session exists: no NotTls13 and no certificate failure, only the alert. Whether that is a TLS refusal
-        // (plan §4.3 item 1, §5.3) or a lost link (§11.2 classify) is open with the owner; the alert is pinned
+        // (plan §4.3 item 1, §5.3) or a lost link (§11.2 classify) is an open question; the alert is pinned
         // so either answer can rely on it.
         assertTrue(causes(e).none { it is NotTls13 || it is CertificateException }, "${causes(e)}")
         assertTrue("protocol_version" in e.message.orEmpty(), "not a protocol_version alert: ${e.message}")

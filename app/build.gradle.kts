@@ -151,7 +151,7 @@ extra["takrepoUrl"] = prop("takrepo.url").orEmpty()
 extra["takrepoUser"] = prop("takrepo.user").orEmpty()
 extra["takrepoPassword"] = prop("takrepo.password").orEmpty()
 // Devkit mode: no takrepo.devkit.version, as in the SDK's samples. takdev takes the newest patch release of atakVersion
-// on the TAK repo: that repo has not had the local SDK's exact release (TPP, 2026-10-26).
+// on the TAK repo, which may not hold the local SDK's exact release.
 // Every com.atakmap artifact comes from the TAK repo, never Google or Central (their filters below). Declared before
 // takdev applies, because takdev uses its own repositories while it applies. Filters, not exclusiveContent (buildscript
 // block above).
@@ -255,10 +255,10 @@ android {
             buildConfigField("String[]", serviceSigners, "{\"$sdkKeySha256\"}")
         }
         release {
-            // Unsigned: TAK.gov's TPP signs it, with TAK Product Center's "ATAK Untrusted Plugin Release" key (read with
-            // apksigner from TPP's signed 1.15.4 on 2026-10-27). TPP signs every third-party plugin with it, so it keeps out
-            // other keys and does not prove the APK is ours (docs/04-security.md). RUNBOOK step 5 checks every TPP-signed
-            // APK against this pin. A wrong pin fails closed: the release binds no service.
+            // Unsigned: TAK.gov's TPP signs it, with TAK Product Center's "ATAK Untrusted Plugin Release" key (read
+            // with apksigner from TPP's signed 1.15.4 on 2026-10-27). TPP signs every third-party plugin with it, so it
+            // keeps out other keys and does not prove the APK is ODVoice's (docs/04-security.md). RUNBOOK step 5 checks
+            // every TPP-signed APK against this pin. A wrong pin fails closed: the release binds no service.
             buildConfigField(
                 "String[]",
                 serviceSigners,

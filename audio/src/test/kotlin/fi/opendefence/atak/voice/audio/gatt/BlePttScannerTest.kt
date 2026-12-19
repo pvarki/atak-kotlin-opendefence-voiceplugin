@@ -12,7 +12,7 @@ private val SERVICE: UUID = UUID.fromString("0000aaa0-0000-1000-8000-00805f9b34f
 private val OTHER: UUID = UUID.fromString("0000bbb0-0000-1000-8000-00805f9b34fb")
 private val CONFIG = GattPttConfig("Btn-", SERVICE, UUID.fromString("0000aaa1-0000-1000-8000-00805f9b34fb"), 0x01)
 
-/** The scanner (plan §7 S11): its filter, a device of a known family once per address, and the scan's lifecycle. */
+/** The scanner: its filter, a device of a known family once per address, and the scan's lifecycle. */
 class BlePttScannerTest {
     private val scheduler = ManualScheduler()
     private val found = mutableListOf<Pair<String?, String>>()

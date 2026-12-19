@@ -10,7 +10,7 @@ internal data class PttDevice(
 )
 
 /**
- * The PTT devices the pane's picker shows (plan §7 S11 commit 3), from the service's onPttDevice: the devices the
+ * The PTT devices the pane's picker shows, from the service's onPttDevice: the devices the
  * last scan found and the selected one, at most [PTT_SCAN_MAX_FOUND] + 1, and the link of the selected one. Memory
  * only; only the selected address is stored (VoicePrefs). Main thread.
  */

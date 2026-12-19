@@ -39,8 +39,8 @@ android {
     }
     // A library ships no APK: this signs only its instrumented test APK. With the four takDebugKey settings it is the
     // SDK development key, the debug pin, so the service tests attach as developer ATAK. Without them, or with
-    // -PforeignTestSigner=true, it is the platform debug key, and the service refuses every call. The owner's device
-    // run takes both passes (README); VoiceServiceTest runs the cases that fit the signer.
+    // -PforeignTestSigner=true, it is the platform debug key, and the service refuses every call. The device run
+    // takes both passes (README, Device tests); VoiceServiceTest runs the cases that fit the signer.
     if (prop("foreignTestSigner") != "true") takDebugKey(signingConfigs.getByName("debug"))
     // -PreleaseCandidateTest=true tests the release build type instead (connectedReleaseAndroidTest): its empty
     // ATAK_SIGNERS must refuse the SDK-signed test APK on every call (README, Device tests, run 5). The digest goes
@@ -108,16 +108,15 @@ androidComponents.onVariants { variant ->
         ?.add("META-INF/LICENSE.md")
 }
 
-// Coverage floors in whole percent, fail-closed: plan §8.4 aims at 65%, and N16 measures :audio first. They hold
-// what the JVM tests measure. The Android shells run only on a device and count against them: VoiceService,
-// PermissionRequestActivity, GatedStub, MediaCodecOpus, the AudioRecord and AudioTrack wrappers, the BLE PTT scanner
-// and reader shells (their state machines, PttScan and GattPttLink, are JVM-tested), and each class's platform
-// bindings (create). Open for the owner (N16).
+// Coverage floors in whole percent, fail-closed (plan §8.4, N16). They hold what the JVM tests measure. The Android
+// shells run only on a device and count against them: VoiceService, PermissionRequestActivity, GatedStub,
+// MediaCodecOpus, the AudioRecord and AudioTrack wrappers, the BLE PTT scanner and reader shells (their state machines,
+// PttScan and GattPttLink, are JVM-tested), and each class's platform bindings (create).
 val instructionFloor = 61
 val branchFloor = 67
 
-// The floors measure the Kotlin compiler's output, which is all of our code and nothing else: AGP's generated R
-// and BuildConfig classes live elsewhere. No file is excluded.
+// The floors measure the Kotlin compiler's output, which is all of :audio's own code and nothing else: AGP's generated
+// R and BuildConfig classes live elsewhere. No file is excluded.
 val jacocoUnitTestCoverageVerification by tasks.registering(JacocoCoverageVerification::class) {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = "Fails below the instruction and branch floors of :audio's debug unit tests."

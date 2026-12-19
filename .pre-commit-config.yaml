@@ -112,7 +112,7 @@ repos:
       # One trust-all or PGP-trust line must not hide in a large generated diff, even split across lines. The only
       # trust allowed beyond javadoc and sources: takdev by exact version and the ATAK SDK by its line's patch releases, for
       # TPP's devkit build, which only the TAK repo serves; and single POM files, by exact coordinates, that TPP's mirror
-      # rewrites (it strips their repositories). Owner decisions 2026-10-26.
+      # rewrites (it strips their repositories).
       - id: gradle-verification-strict
         name: Dependency verification stays strict
         language: pygrep
@@ -146,7 +146,7 @@ repos:
         entry: "SDK files and documents, the SDK's manual template, fonts, keystores, jars, class files, APKs, native code and local.properties must not be committed"
         files: '\.(?i:jar|aar|apk|aab|dex|class|so|jks|keystore|p12|pfx|pdf|odt|zip|otf|ttf|ttc|woff2?)$|(^|/)(android_keystore|mapping\.txt|proguard-release-keep\.txt|preferences\.txt|broadcastlist\.txt|dependencies\.txt|local\.properties|android-formatting\.(xml|prefs)|formatting\.typ|titlepage\.svg)$'
         exclude: '^gradle/wrapper/gradle-wrapper\.jar$'
-      # This is a Kotlin template: Java sources would escape kotlin-forbidden-apis.
+      # Java sources would escape kotlin-forbidden-apis.
       - id: no-java-sources
         name: Sources are Kotlin only
         language: fail

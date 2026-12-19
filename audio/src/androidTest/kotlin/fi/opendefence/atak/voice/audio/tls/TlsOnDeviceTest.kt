@@ -38,12 +38,12 @@ private const val SERVER_SYNC = 5
 private val SERVER_SYNC_SESSION_1 = byteArrayOf(0x08, 0x01)
 
 /**
- * The S4 trust cases on a device (plan §7 S8 commit 4, J3): the same :core code on the platform's Conscrypt and
+ * The trust cases on a device (J3): the same :core code on the platform's Conscrypt and
  * PKIX, through the public VoiceClient against the test fixtures' fake Murmur on loopback, under the test APK's
  * default network security config. The test CAs exist only in memory, in no system trust store, so the cases that
  * reach SYNCED (the root, and an intermediate, as the only anchor) show that the platform's factory honours the
  * supplied anchors (plan §4.3 item 4). The wrong-CA case shows only that an unknown root is refused, which the system
- * anchors would refuse too. The owner runs it at S9 and at every release.
+ * anchors would refuse too. It runs by hand before every release.
  */
 @RunWith(AndroidJUnit4::class)
 class TlsOnDeviceTest {

@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /**
- * Plan §7 S4 "Chains", on the JVM's SunJSSE. Production runs Conscrypt; S8 repeats these on a device.
+ * The chains, on the JVM's SunJSSE. Production runs Conscrypt; TlsOnDeviceTest repeats these on a device.
  * Every server here is a loopback fixture with a CA made for the test.
  */
 class TlsTrustTest {

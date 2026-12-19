@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** Plan §7 S4 "Username and slot", against PV identity.py and tickets.py at 841f2da. */
+/** The username and slot, against PV identity.py and tickets.py at 841f2da. */
 class UsernameTest {
     private val slot = "a3f8b2VS1"
 

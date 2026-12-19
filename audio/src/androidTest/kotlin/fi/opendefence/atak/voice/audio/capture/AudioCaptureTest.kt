@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * AudioCapture on a real handset or emulator (the owner runs these). Without the RECORD_AUDIO grant,
+ * AudioCapture on a real handset or emulator (run by hand). Without the RECORD_AUDIO grant,
  * AudioRecord.Builder.build() would throw UnsupportedOperationException, the same as for a refused format, so the
  * grant is checked first. The test APK declares the permission (from :audio's manifest), and the service cases
  * grant it, so this runs only in the run without it: the noMic argument, on a fresh install (README).

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tool Preferences > OD Voice > PTT device. PttDevicePreferences writes every summary and fills the list with the
+<!-- OD Voice Preferences > PTT device. PttDevicePreferences writes every summary and fills the list with the
      devices the scan found. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/prefs_ptt_selected">

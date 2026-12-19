@@ -27,9 +27,9 @@ internal fun audit(
 
 /**
  * One AUDIT stream's rate limit (plan §11.6): any app can repeat what triggers an AUDIT line, and an unlimited line
- * would rotate the evidence out of logcat (logd prunes the noisiest UID first, which would be ours). [hit] answers
- * whether a line is due: 0 for the first hit, then at most once per [REJECT_LOG_EVERY_MS] the count of hits since
- * the last line, and null otherwise. Thread-safe.
+ * would rotate the evidence out of logcat (logd prunes the noisiest UID first, which would be this APK's). [hit]
+ * answers whether a line is due: 0 for the first hit, then at most once per [REJECT_LOG_EVERY_MS] the count of hits
+ * since the last line, and null otherwise. Thread-safe.
  *
  * A limiter must outlive the service instance it serves: the service is bound-only, so any app recreates it by
  * binding and unbinding, and a limiter built with the instance would start clean each time. VoiceService holds
@@ -151,7 +151,7 @@ internal class VoxLiftLog(
 /**
  * The time (elapsedRealtime) of the last AUDIT line that any process of this APK wrote, kept in [file] so that the
  * limits survive process death too (plan §11.6). On API 31 to 33 any app holding KILL_BACKGROUND_PROCESSES, an
- * install-time permission, may kill our cached process; with the limits in memory only, every cold start would
+ * install-time permission, may kill this APK's cached process; with the limits in memory only, every cold start would
  * begin with each stream's first line due, as often as the process starts. A new process whose mark lies within
  * [REJECT_LOG_EVERY_MS] starts every limit from it ([primedAt]): it counts, and writes nothing before the minute is
  * over. [write] marks before each line, so a caller earns at most one write per line the limits allow.

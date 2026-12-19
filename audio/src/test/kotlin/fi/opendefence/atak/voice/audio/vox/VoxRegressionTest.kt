@@ -156,7 +156,7 @@ class VoxRegressionTest {
 
     /**
      * A quiet room at the most sensitive position, with no speech: 20 s of seeded white, pink, brown or band noise at
-     * -55 or -60 dBFS, the peaks the owner's AirPods logged in a quiet room (2026-10-24), opens nothing; after half a
+     * -55 or -60 dBFS, the peaks logged on AirPods in a quiet room, opens nothing; after half a
      * second of speech-level tone over it, the gate closes again within its hold and stays closed.
      */
     @Test

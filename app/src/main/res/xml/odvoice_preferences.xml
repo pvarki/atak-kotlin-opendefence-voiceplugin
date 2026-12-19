@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ATAK's Settings > Tool Preferences > OD Voice: the pane's settings, grouped. No row persists: VoicePreferences
-     shows the plugin's values and sends each change through the plugin's own setters, as the pane does. -->
+<!-- ATAK Settings > Tool Preferences > Specific Tool Preferences > OD Voice Preferences: the pane's settings, grouped.
+     No row persists: VoicePreferences shows the plugin's values and sends each change through the plugin's own
+     setters, as the pane does. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/prefs_connection">
         <!-- Opens the plugin's server question. VoicePreferences writes the summary. -->

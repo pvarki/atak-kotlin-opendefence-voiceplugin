@@ -22,7 +22,7 @@ import java.security.cert.X509Certificate
  * the server anchors and the username.
  *
  * Crown jewel J1. [load] reads ATAK's stores each time it runs, inside the voice client's dial supplier before
- * every dial, so a re-enrolled certificate applies on the next dial. It keeps nothing: the PKCS#12 bytes and our
+ * every dial, so a re-enrolled certificate applies on the next dial. It keeps nothing: the PKCS#12 bytes and its
  * CharArray copies of their passwords are zeroed before it returns or throws, and no field in :app holds a key, a
  * password or a [Dial]. ATAK returns each password as a String, which cannot be zeroed; :app keeps no reference
  * to it.

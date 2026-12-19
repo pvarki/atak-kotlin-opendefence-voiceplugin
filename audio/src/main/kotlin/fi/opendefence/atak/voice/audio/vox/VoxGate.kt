@@ -17,7 +17,7 @@ private const val HPF_HZ = 150.0
 
 /**
  * The default start threshold, -40 dBFS: 14 dB under nominal speech, -26 dBFS. The most sensitive start, 7 dB under it
- * ([startFor]), is bound so its continue threshold stays over the quiet-room noise the owner's AirPods logged.
+ * ([startFor]), is bound so its continue threshold stays over the quiet-room noise logged on AirPods.
  */
 private const val START_DBFS = -40.0
 
@@ -28,10 +28,10 @@ private const val HOLD_FRAMES = 13
  * The start threshold for VOX's sensitivity [position], in dBFS: more is more sensitive. The default position gives the
  * default start. Each position under it raises the start by 0.5 dB, so 0 gives -15 dBFS, the least sensitive: only
  * close, loud speech. Each one over it lowers the start by 0.14 dB, so 100 gives -47, the most: its continue threshold,
- * -51.9 ([keepFor]), stays over the quiet-room noise the owner's AirPods logged, peaks up to about -60 to -55 dBFS, so
- * no position opens or holds the gate on that noise alone. The old least sensitive start, -36, still opened on other
- * people speaking in the same room (owner's AirPods, 2026-10-24): their speech opened it at about -35 to -27 dBFS and
- * the wearer's own at about -25 to -16, as the call path's AGC lifts distant voices.
+ * -51.9 ([keepFor]), stays over the quiet-room noise logged on AirPods, peaks up to about -60 to -55 dBFS, so no
+ * position opens or holds the gate on that noise alone. A least sensitive start of -36 would still open on other
+ * people speaking in the same room (logged on AirPods): their speech reached about -35 to -27 dBFS and the wearer's
+ * own about -25 to -16, as the call path's AGC lifts distant voices.
  */
 internal fun startFor(position: Int): Double {
     val over = position - VOX_SENSITIVITY_DEFAULT
