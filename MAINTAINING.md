@@ -41,12 +41,13 @@ Add a line, with its SDK zip unpacked:
    `docs/dependencies.txt`).
 6. `sdk.path.<line>` in `local.properties`, then `./gradlew -PatakVersion=<line>.0 writeClassSurface` and review the
    diff, and the full gate on every line.
-7. A row in the table above and in the README support table, and the line in the manual where it names lines.
+7. A row in the table above and in the README support table, the ATAK badge at the top of the README, and the line in
+   the manual where it names lines.
 
 Retire the oldest line:
 
-1. Its row in `gradle/atak-lines.txt`, its trust lines (`checkAtakLines` names them), its sweep record, and its rows
-   in the tables.
+1. Its row in `gradle/atak-lines.txt`, its trust lines (`checkAtakLines` names them), its sweep record, its rows in
+   the tables, and the ATAK badge at the top of the README.
 2. `atakVersion` in `gradle.properties` to the new oldest line. `app/src/atak<line>/kotlin`, if any, goes too.
 3. The deny rules and `kotlinStdlib` may follow the new oldest line; the surface locks may shrink
    (`writeClassSurface`).
