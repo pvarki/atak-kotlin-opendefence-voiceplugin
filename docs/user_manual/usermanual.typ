@@ -36,10 +36,6 @@
       server with ATAK's own certificate, so there is nothing to sign in to: once ATAK is connected to the TAK server,
       voice connects by itself.
 
-      OD Voice uses a Deploy App TAK server ATAK is connected to. When you import a new TAK server connection, OD Voice
-      asks which server's voice to use once that server and another Deploy App TAK server are connected, offering the
-      connected ones. Change it later in the pane's *Settings → Server* (*TAK server for voice*, *Change*), or in
-      *Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences*.
 
       - Talk in one net at a time, the net you joined, and listen to other nets at the same time.
       - Talk with the on-screen PTT, a Bluetooth PTT button, the volume-up key, the Samsung Active Key, a headset's
@@ -57,11 +53,24 @@
 #tak-slide[
   == The Status Line
 
-  Beside the OD Voice title, the status says how voice is connected. A green dot and *Connected to \<server\>* mean
-  voice is connected. Amber shows *Connecting…* (voice has not connected to this server before), *Reconnecting…* (it
-  has) or a refusal that is retried. Red shows a refusal that needs you. Grey shows *Not connected* or *Voice off*. *Connect ATAK to the TAK
-  server first* means ATAK is not connected to a TAK server yet. *No service in connected TAK server* means the TAK
-  server has no Deploy App Voice service, which OD Voice requires.
+  #with-shots(
+    [
+      Beside the OD Voice title, the status says how voice is connected. A green dot and *Connected to \<server\>*
+      mean voice is connected. Amber shows *Connecting…* (voice has not connected to this server before),
+      *Reconnecting…* (it has) or a refusal that is retried. Red shows a refusal that needs you. Grey shows *Not
+      connected* or *Voice off*. *Connect ATAK to the TAK server first* means ATAK is not connected to a TAK server
+      yet. *No service in connected TAK server* means the TAK server has no Deploy App Voice service, which OD Voice
+      requires.
+
+      OD Voice uses a Deploy App TAK server ATAK is connected to. When you import a new TAK server connection, OD Voice
+      asks which server's voice to use once that server and another Deploy App TAK server are connected, offering the
+      connected ones. Change it later in the pane's *Settings → Server* (*TAK server for voice*, *Change*), or in
+      _Settings → Tool Preferences → Specific Tool Preferences → OD Voice Preferences_.
+    ],
+    width: 40%,
+    height: 30%,
+    "images/v1-status.png",
+  )
 ]
 
 #tak-slide[
