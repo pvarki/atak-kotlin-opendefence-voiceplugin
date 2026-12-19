@@ -5,7 +5,7 @@
     <string name="status_no_tak_server">Yhdistä ATAK ensin TAK-palvelimeen</string>
     <string name="status_no_voice_server">Ei palvelua yhdistetyllä TAK-palvelimella</string>
     <string name="status_choose_server">Valitse TAK-palvelin puheelle</string>
-    <string name="status_voice_hint">ODVoice vaatii Deploy Appin Voice-palvelun.</string>
+    <string name="status_voice_hint">OD Voice vaatii Deploy Appin Voice-palvelun.</string>
     <string name="status_closed">Ei yhteyttä</string>
     <string name="status_connecting">Yhdistetään…</string>
     <string name="status_synced">Yhdistetty palvelimeen %1$s</string>
@@ -73,7 +73,7 @@
     <string name="net_joining">Liitytään kanavaan %1$s…</string>
     <string name="net_listen">Kuuntele</string>
     <string name="net_listen_desc">Kuuntele kanavaa %1$s</string>
-    <string name="net_listening">%1$s · kuunnellaan</string>
+    <string name="net_listening">%1$s, kuunnellaan</string>
     <string name="net_no_access">Ei pääsyä kanavalle %1$s</string>
     <string name="net_lost">Et ole enää kanavalla %1$s</string>
     <!-- Members. -->
