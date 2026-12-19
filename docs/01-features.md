@@ -89,8 +89,9 @@ writes the AUDIT line of each refusal that has one, apart from `no_anchor`, whic
 - **Refused:** a join or a listener that the server refuses is blocked until the server's next flush, and shows as
   `No access to <net>`. ODVoice does not fight the server's agent by asking again.
 
-The team comes from ATAK's `locationTeam` preference. The role key, `atakRoleType`, and the defaults used when a user
-set neither (`Cyan` and `Team Member`) are not confirmed against ATAK yet.
+The team comes from ATAK's `locationTeam` preference and the role from `atakRoleType`. A user who set neither gets
+`Cyan` and `Team Member`, so a fresh install follows `Teams/Cyan` and `Roles/Team Member`. A blank or non-text value
+means no team or role.
 
 Rules: `Nets` holds the tree, the permissions and the blocks, and decides in one place where ODVoice may talk.
 `desiredListens` is a pure function of the tree, the team and the role, and never joins anything.

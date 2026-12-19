@@ -99,7 +99,7 @@ Each Reject, removal and TLS failure writes one AUDIT line. A lost link and a fa
   connection, and the question which server to use shows once it and another Deploy App server are connected.
 - **The device UID:** `MapView.getDeviceUid()`, for the slot.
 - **Team and role:** `locationTeam` and `atakRoleType` in ATAK's default preferences, to follow `Teams/` and `Roles/`.
-  The role key is not confirmed against ATAK yet, and a user who set neither gets `Cyan` and `Team Member`.
+  A user who set neither gets `Cyan` and `Team Member`, and a blank or non-text value means none.
 - **The window:** ATAK's window focus, to arm the service, and the key events of ATAK's `MapView`, for the hold keys.
 - **The volume keys:** while Volume-up PTT and voice are both on, ODVoice disables ATAK's `VolumeSwitchManager`, which
   would cycle the map layers. It enables it again when either goes off and when the plugin stops.
