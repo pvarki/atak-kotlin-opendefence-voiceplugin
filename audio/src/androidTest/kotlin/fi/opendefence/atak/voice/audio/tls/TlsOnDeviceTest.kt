@@ -43,7 +43,7 @@ private val SERVER_SYNC_SESSION_1 = byteArrayOf(0x08, 0x01)
  * default network security config. The test CAs exist only in memory, in no system trust store, so the cases that
  * reach SYNCED (the root, and an intermediate, as the only anchor) show that the platform's factory honours the
  * supplied anchors. The wrong-CA case shows only that an unknown root is refused, which the system
- * anchors would refuse too. It runs by hand before every release.
+ * anchors would refuse too. It runs by hand, on a device.
  */
 @RunWith(AndroidJUnit4::class)
 class TlsOnDeviceTest {
