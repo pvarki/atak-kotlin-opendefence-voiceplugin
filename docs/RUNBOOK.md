@@ -11,11 +11,11 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 
 ## Before the merge
 
-- A maintainer runs `:audio`'s instrumented tests on a test handset, runs 1 to 5 in
+- Run `:audio`'s instrumented tests on a test handset, runs 1 to 5 in
   [README, Device tests](../README.md#device-tests). Run 2 keeps the platform debug key and must be refused on every
   call. Run 4 (N19) is expected to kill the test process; record its result. Run 5 tests the release build type: it
   fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse it.
-- A maintainer runs the device checks for what changed, and records the result in the support table.
+- Run the device checks for what changed.
 - Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
   in the preflight checkout:
 
@@ -126,8 +126,8 @@ joins voice with no other step.
 ## Support
 
 The [support table](../README.md#support) in the README is the one list of supported ATAK baselines, minSdk,
-handsets, PTT devices and the codec. Each row records when it was last verified, and by whom. Drop a row when its
-hardware, tester or vendor support is gone.
+Active Key models, PTT devices and the codec, with the SDK each line is built and checked against. Drop a row when its
+hardware or vendor support is gone.
 
 ## Never
 

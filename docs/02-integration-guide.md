@@ -168,7 +168,7 @@ is the model.
    to its pattern in the same change.
 4. Test the config and the scan filter, as `PrymeTest` does. The edge logic is the same for every family, and
    `BitmaskGattPttReaderTest` covers it.
-5. Check a real device, and record it in the README's support table.
+5. Check a real device, and add the family to the README's support table.
 
 What the reader does: the scan keeps a device that advertises the family's service or a name that starts with its
 prefix, either of which can be spoofed, so it only keeps unrelated devices out of the list. The user picks one, and

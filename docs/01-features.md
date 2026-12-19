@@ -10,7 +10,7 @@ What ODVoice does, feature by feature, as built on `main`. Each section names th
 [roadmap](07-roadmap.md) lists what is not built yet.
 
 ODVoice runs on ATAK-CIV 5.6, 5.7, 5.8 and 5.9, one APK per line, and Android 12 (API 31) or later. The support table in
-the README is the one list of supported baselines, handsets, PTT devices and the codec.
+the README is the one list of supported baselines, Active Key models, PTT devices and the codec.
 
 ## Connection and identity
 
