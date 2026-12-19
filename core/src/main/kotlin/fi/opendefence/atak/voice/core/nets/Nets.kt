@@ -8,8 +8,8 @@ import fi.opendefence.atak.voice.core.wire.Mumble
 
 /**
  * Murmur's channel tree, its users and our permissions, as one session sees them. Coded
- * against the voice server's tree at the OpenDefence platform's `mumble/src/mumblermapi/channels.py` on
- * `feat/voice-murmur`: `Units/`, `Missions/` (with `Guard`), `Teams/` and `Roles/` under the root.
+ * against the voice server's tree at the OpenDefence platform's `mumble/src/mumblermapi/channels.py`: `Units/`,
+ * `Missions/` (with `Guard`), `Teams/` and `Roles/` under the root.
  *
  * - A net is addressed by its full path, such as `Teams/Red`, so the same name in two branches is two nets.
  * - The root and its direct children, the containers, are never nets: the root means "no net".

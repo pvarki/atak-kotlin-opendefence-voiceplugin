@@ -47,8 +47,7 @@ class MumbleInstallIdTest {
 
     @Test
     fun `the slot passes the server's slot rules`() {
-        // The OpenDefence platform's mumble/src/mumblermapi/identity.py _SLOT_RE and tickets.py is_web_slot, on
-        // feat/voice-murmur.
+        // The OpenDefence platform's mumble/src/mumblermapi/identity.py _SLOT_RE and tickets.py is_web_slot.
         val slot = MumbleInstallId.slot(uid)
         assertTrue(slot.matches(Regex("[A-Za-z0-9_-]{1,64}")))
         assertTrue(!slot.lowercase().startsWith("web-"))

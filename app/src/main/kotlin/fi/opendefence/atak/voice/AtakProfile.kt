@@ -9,8 +9,8 @@ import android.content.SharedPreferences
  * The team key is `locationTeam` ("My Team"). The role key is `atakRoleType`, which ATAK 5.8's My Role writes; the
  * SDK's docs/preferences.txt names only `atakRoleTypeAction`, the preference screen's entry, which is not read. An
  * absent value reads as the default, [DEFAULT_TEAM] or [DEFAULT_ROLE], names from the voice server's lists (the
- * OpenDefence platform's `mumble/src/mumblermapi/channels.py` on `feat/voice-murmur`), so a fresh install follows
- * `Teams/Cyan` and `Roles/Team Member`.
+ * OpenDefence platform's `mumble/src/mumblermapi/channels.py`), so a fresh install follows `Teams/Cyan` and
+ * `Roles/Team Member`.
  * A blank or non-text value means none.
  */
 internal data class AtakProfile(
