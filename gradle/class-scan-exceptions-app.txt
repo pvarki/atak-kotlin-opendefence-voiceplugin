@@ -1,5 +1,5 @@
 # :app's reviewed exceptions to gradle/class-scan-rules.txt: "allow <a/b/Class> <rule as written there>", one class
-# and one rule each, under a "## " heading that says why and where it was reviewed. A security relaxation each.
+# and one rule each, under a "## " heading that says why and when it was reviewed. A security relaxation each.
 
 ## Voice's identity (AGENTS.md J1): AtakIdentity reads the TAK client p12 and its password from ATAK's certificate and
 ## credential stores, per server first, inside the dial supplier before every dial, and loads them into an in-memory

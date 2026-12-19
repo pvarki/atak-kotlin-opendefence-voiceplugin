@@ -1,5 +1,5 @@
 # :core's reviewed exceptions to gradle/class-scan-rules.txt: "allow <a/b/Class> <rule as written there>", one class
-# and one rule each, under a "## " heading that says why and where it was reviewed. A security relaxation each.
+# and one rule each, under a "## " heading that says why and when it was reviewed. A security relaxation each.
 
 ## Voice's TLS (AGENTS.md J1 and J3): the TAK client key is loaded inside the dial supplier into an in-memory PKCS12
 ## store, the p12 bytes and password are zeroed after loading, and the server is checked with PKIX over an explicit

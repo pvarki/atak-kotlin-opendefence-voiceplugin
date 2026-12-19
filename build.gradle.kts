@@ -481,7 +481,7 @@ class ClassScanRules(
 
 // A plugin's reviewed exceptions to the deny rules, gradle/class-scan-exceptions-<module>.txt: each lets one class, by
 // its exact name, reach what one rule denies, nothing else. Nested classes and lambdas are other classes. The file
-// fails closed: an exception outside a "## " section (which says why, and where it was reviewed), for a rule the
+// fails closed: an exception outside a "## " section (which says why, and when it was reviewed), for a rule the
 // deny file does not have, for a pinned rule, or that no scanned class uses, stops the build. invokedynamic and the
 // other handle constants have no rule, so nothing lifts them.
 class ClassScanExceptions(

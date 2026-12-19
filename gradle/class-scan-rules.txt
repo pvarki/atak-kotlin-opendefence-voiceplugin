@@ -17,9 +17,9 @@
 # handle, method type or dynamic constant.
 #
 # A plugin that needs one rule lifted for one class lists it in gradle/class-scan-exceptions-<module>.txt, under a
-# "## " heading that says why: "allow <a/b/Class> <the rule as written here>". Only that class, by its exact name, and
-# only that rule; never a pinned rule or a handle constant; an exception nothing uses fails the build. Each one is a
-# security relaxation and needs security review.
+# "## " heading that says why and when it was reviewed: "allow <a/b/Class> <the rule as written here>". Only that
+# class, by its exact name, and only that rule; never a pinned rule or a handle constant; an exception nothing uses
+# fails the build. Each one is a security relaxation and needs security review.
 #
 # Each line in gradle/atak-lines.txt has one sweep record: its main.jar swept into these rules, and when it was
 # reviewed. checkAtakLines refuses a line without one, and a record for a line no longer shipped.
