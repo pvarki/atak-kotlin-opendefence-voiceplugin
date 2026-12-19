@@ -32,7 +32,7 @@ Add a line, with its SDK zip unpacked:
 2. Its trust lines in `gradle/verification-metadata.xml`, copied from the newest line's block with the line's
    numbers: `atak-connected-test` at the SDK release, the SDK's artifacts at the line's patch releases, and takdev
    when the version is new. `checkAtakLines` names what is missing.
-3. Sweep its `main.jar` into `gradle/class-scan-rules.txt` (AGENTS.md, Interim Kotlin rules), and record it in that
+3. Sweep its `main.jar` into `gradle/class-scan-rules.txt` (AGENTS.md, Kotlin rules), and record it in that
    file's header: `# Swept: ATAK <line>, main.jar <SDK release>, security review pending.` Replace "security review
    pending" with who reviewed it and when once someone has; until then the release is blocked.
 4. Release signer pins that admit the ATAK its users run: check the line's released ATAK against `:audio`'s
@@ -51,19 +51,14 @@ Retire the oldest line:
 3. The deny rules and `kotlinStdlib` may follow the new oldest line; the surface locks may shrink
    (`writeClassSurface`).
 
-5.8.0 joined on 2026-10-26. The sweep of main.jar 5.8.0.7 against the plugin template's deny list found no use of
-what 5.8 added: Voice's one hit on a rule added for 5.8, `java.security.KeyStore`, is in-memory PKCS12 only, never
-`AndroidKeyStore`. TAK.gov's ATAK-CIV 5.8.0.8 carries the release pins' signer. The sweep's other findings hold for
-5.6 as well and are tracked on their own. On 2026-11-18 the lines moved to SDKs 5.6.0.26 and 5.8.0.10, whose
-main.jars OD Navigation swept into the template's deny rules, and 5.7.0 joined on SDK 5.7.0.17. Street3r reviewed
-the 5.7 and 5.8 sweeps that day. TAK.gov's ATAK-CIV 5.6.0.24, 5.7.0.17 and 5.8.0.10 carry the release pins' signer,
-with no rotation lineage (read 2026-11-19). 5.9.0 joined on 2026-12-13 on SDK 5.9.0.3, whose main.jar the plugin
-template swept into its deny rules. TAK.gov's ATAK-CIV 5.7.0.18, 5.8.0.12 and 5.9.0.4 carry the release pins' signer
-too, with no rotation lineage (read 2026-12-13).
+Each line's sweep record, with its review, is in the header of `gradle/class-scan-rules.txt`. Voice's one hit on a
+rule added for 5.8, `java.security.KeyStore`, is in-memory PKCS12 only, never `AndroidKeyStore`. TAK.gov's ATAK-CIV
+5.6.0.24, 5.7.0.17, 5.7.0.18, 5.8.0.10, 5.8.0.12 and 5.9.0.4 carry the release pins' signer, with no rotation
+lineage (read 2026-11-19 and 2026-12-13).
 
 ## User manual
 
-`docs/user_manual/usermanual.typ` is the manual's content, with portrait screenshots in `docs/user_manual/images/`.
+`docs/user_manual/usermanual.typ` is the manual's content, with its screenshots in `docs/user_manual/images/`.
 Its layout, title page and fonts are OpenDefence's manual template, which python-atak-tpp-preflight ships, and the PDF
 never enters git. When CI releases a version (`push_to_main.yml`), the `tpp-manual` action from
 [python-atak-tpp-preflight](https://github.com/pvarki/python-atak-tpp-preflight) builds one PDF per zip from that

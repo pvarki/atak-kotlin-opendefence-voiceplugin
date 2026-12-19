@@ -10,7 +10,7 @@ Update the manual in the same pull request as any change a user sees.
 
 ## Writing
 
-- Follow [STYLE.md](STYLE.md): the sections, headings and words the family's manuals share.
+- Follow [STYLE.md](STYLE.md): the sections, headings and words that OpenDefence plugin manuals share.
 - One `#tak-slide[...]` per task, with its heading first.
 - Put screenshots beside the text they belong to with `with-shots` (in `usermanual.typ`).
 - Leave `plugin-version` and `platform-version` as `"0.0.0"`: `tpp-manual` fills them in per zip.
@@ -28,8 +28,8 @@ Update the manual in the same pull request as any change a user sees.
 ## Screenshots
 
 Screenshots go in `images/`, named by slide and topic (`v1-main.png`, `v3b-nets-undo.png`), and are referenced only
-from `usermanual.typ`. They are captures from a real phone, in landscape (as ATAK is used beside the map) since 1.22.0; older ones are
-portrait.
+from `usermanual.typ`. They are captures from a real phone, in landscape as ATAK is used beside the map, apart from the
+portrait `v3-nets.png` and `v8-tool-preferences.png`.
 
 - PNG for the plugin's own UI, JPG for map views. Crop to what the text is about.
 - At most 400 kB each; the commit hook refuses a larger one.

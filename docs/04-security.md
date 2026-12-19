@@ -82,7 +82,7 @@ by explicit component, and writes AUDIT `service_signer_rejected` when it did no
 | P12 | Someone in radio range spoofs the BLE PTT                                                | Only the address the user picked is opened. The scan filter can be spoofed, so it only keeps unrelated devices out of the list. The microphone indicator, the PTT face and the 30 s cap remain                                                 |
 | P15 | VOX sends sound that was not meant for the net: a bystander, a TV, a headset not worn    | VOX is off until the user turns it on. It needs a headset's own microphone, has a sensitivity slider, and the notification says it is on and offers Pause. PTT remains for noisy places                                                        |
 | P17 | Someone with a locked phone connects a headset and talks as its user                     | A headset arms VOX only if it was listed while the phone was unlocked, and a USB headset's open is refused while the phone is locked                                                                                                           |
-| P26 | A server move puts the session in a net the user never chose                             | Talk needs the session in the net the user joined. A move that is not ours ends the standing join, and nothing is sent until the user joins a net again                                                                                        |
+| P26 | A server move puts the session in a net the user never chose                             | Talk needs the session in the net the user joined. A move the client did not ask for ends the standing join, and nothing is sent until the user joins a net again                                                                              |
 
 ## What ODVoice adds to the handset
 
@@ -132,7 +132,7 @@ Security events are written at a level above the usual ones, so that no filter d
 | `vox_stray_corrected`                          | The service reported VOX on while the stored setting is off, and the plugin switched it off                                                                                                                       | Plugin     | Yes     |
 | `tls_rejected reason=<reason>`                 | TLS failed. The reason is anchor (the chain reaches no anchor, or is expired), host (it names another host or use, or the host cannot be a server name), protocol (not TLS 1.3) or no_anchor (no anchor was left) | Core       | No      |
 | `server_refused type=<Reject type>`            | The server rejected the login                                                                                                                                                                                     | Core       | No      |
-| `kicked`                                       | The server removed our session. Its reason, free text, is never in an AUDIT line                                                                                                                                  | Core       | No      |
+| `kicked`                                       | The server removed ODVoice's session. Its reason, free text, is never in an AUDIT line                                                                                                                            | Core       | No      |
 
 Any app can repeat what triggers some of these lines, and an unlimited line would rotate the evidence out of logcat.
 So the lines marked Limited write their first line at once, then at most one a minute with the count of hits since.
@@ -143,7 +143,7 @@ file, so its limits hold across a process restart too: on Android 12 to 13 (API 
 
 ## Accepted risks
 
-The owner has signed these off so far. Each leaves something real, which is written down here.
+The maintainers have accepted these risks. The table says what each one leaves, and when it was decided.
 
 | Risk                                                         | What remains                                                                                                                                                                                                                                                                                 | Decided                                   |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -153,7 +153,7 @@ The owner has signed these off so far. Each leaves something real, which is writ
 | VOX talks over incoming voice on wired and USB headsets      | They are half-duplex, so they miss incoming voice while VOX sends. The Settings hint says so                                                                                                                                                                                                 | 2026-10-24                                |
 | Bluetooth VOX holds a call while armed                       | Alarms and notification sounds go to the headset, notifications lose their vibration and other apps' recordings get silence. The Settings hint names the first only                                                                                                                          | 2026-10-23, and 2026-10-24 for the hint   |
 | Everyone who may listen to a net hears every VOX burst (P25) | Murmur grants Listen on every net that is not invite-only, and the pane counts members only, so a VOX burst, asides and room sound included, reaches listeners the wearer cannot see. The short Settings hint does not name the audience                                                     | 2026-10-24                                |
-| What the wire shows about VOX (P16)                          | An on-path observer sees TLS record timing: that the user runs VOX, roughly when each burst began, and since 2026-10-24 when it ended. Packets have a constant size, and only cover traffic would close the rest                                                                             | D1, 2026-10-14. The wider text is pending |
+| What the wire shows about VOX (P16)                          | An on-path observer sees TLS record timing: that the user runs VOX, roughly when each burst began, and when it ended. Packets have a constant size, and only cover traffic would close the rest                                                                                              | D1, 2026-10-14. The wider text is pending |
 
 On the forged press: it sends only to ODVoice's own server and the user's net. What remains is that anyone in or
 listening to that net hears the room, and that repeated presses can fill the net. Android's microphone indicator shows
@@ -163,8 +163,8 @@ possible fix is not built: an accessibility service with key-event filtering, wh
 
 ## Not signed off yet
 
-The plan's risk rows P16 (its wider text), P18, P19, P22 and P28 wait for the owner's sign-off, because the
-Mumble-style VOX change touched all five.
+The plan's risk rows P16 (its wider text), P18, P19, P22 and P28 await sign-off, because the Mumble-style VOX change
+touched all five.
 
 - **P22, pocket VOX:** anyone in earshot of an armed headset, or holding the locked phone with its trusted headset
   still connected, can speak or play the wearer's recorded voice. The gate opens on it, and it goes out as plain talk

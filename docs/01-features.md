@@ -44,7 +44,7 @@ the README is the one list of supported baselines, handsets, PTT devices and the
   refused with no retry timer or the audio service is untrusted or refused, grey when off. The line reads Connecting…
   until the device has been synced with that voice server once, and Reconnecting… after. When nothing answers at
   `mumble.<domain>` on a server never synced (the name does not resolve or the connect fails), it reads "No service in
-  connected TAK server", with "ODVoice requires Deploy App Voice service." below the PTT card. Offline it reads
+  connected TAK server", with "OD Voice requires the Deploy App Voice service." below the PTT card. Offline it reads
   Connecting….
 - **Staying connected:** a Ping every 8 s, or every 20 s in power-saving mode, which adds delay but costs less battery.
   A change of ATAK's network redials at once, apart from a long backoff, which keeps its timer. A partial wake lock in
@@ -262,4 +262,4 @@ button carries no badge. The [integration guide](02-integration-guide.md#odmains
   listeners.
 - It talks in one net at a time, the net you joined. A second net is not built.
 - Its bitrate is fixed at 32 kbit/s. The server's `max_bandwidth` is only logged when it is under 40 kbit/s.
-- It has no voice commands. The rules for them, written for a later phase, are in AGENTS.md.
+- It has no voice commands. AGENTS.md sets the rules for them.

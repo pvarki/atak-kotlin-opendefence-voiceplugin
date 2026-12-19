@@ -58,7 +58,7 @@ at commit 841f2da, and the contract is to be checked again when that branch reac
 - Opus at 48 kHz, mono, 20 ms frames and a constant 32 kbit/s. Any frame duration is accepted when receiving. A voice
   packet over 1,024 bytes is dropped.
 - A key-up is an empty voice packet with no terminator. ODVoice sends them while a press waits for its first frame.
-  Murmur 1.5 relays them. Receivers that predate them, ODVoice's own earlier parser and the browser client's player
+  Murmur 1.5 relays them. Receivers that predate them, older ODVoice releases and the browser client's player
   among them, drop them unplayed, and other clients are untested.
 - The fixed encoder needs about 40,000 bit/s of the server's `max_bandwidth` with Mumble's overhead. ODVoice logs a
   warning below that and does not adapt.
@@ -76,7 +76,7 @@ resets at sync and when the schedule changes, and a retry request during a LONG 
 | No client certificate in ATAK or none valid now, a refused CN, a blank device UID, no anchor  | Voice setup error: certificate                                                       | STOP   |
 | Reject NoCertificate                                                                          | Voice setup error: certificate                                                       | STOP   |
 | Reject WrongUserPW: revoked, voice disabled or a CN mismatch                                  | Refused: revoked, voice disabled or certificate mismatch                             | LONG   |
-| The server removed our session                                                                | The server's reason, cleaned, else "Removed by the voice server"                     | LONG   |
+| The server removed ODVoice's session                                                          | The server's reason, cleaned, else "Removed by the voice server"                     | LONG   |
 | Reject AuthenticatorFail: the server cannot check the certificate now                         | Server cannot check the certificate now                                              | SHORT  |
 | Reject WrongServerPW: the server's agent is down                                              | Voice server not ready                                                               | NORMAL |
 | Reject ServerFull                                                                             | Voice server full                                                                    | NORMAL |
@@ -119,8 +119,8 @@ ODVoice is to be checked against it again when ODMain releases version 1.
 
 The button: provider `fi.opendefence.atak.voice` (the APK's package), topic `voice`, label `Voice` (`Puhe` in Finnish),
 app `ODVoice`, and as its icon the identifier of ODVoice's own toolbar item, which is also the package name. ODMain
-draws that picture. ODMain holds at most two family buttons, ordered by provider id, so the bar reads Chat (ODMatrix),
-then Voice. A tap opens ODVoice's pane, as its toolbar button does, and sends nothing back.
+draws that picture. ODMain holds at most five family buttons, ordered by provider id, so ODMatrix's Chat comes before
+Voice. A tap opens ODVoice's pane, as its toolbar button does, and sends nothing back.
 
 ```mermaid
 sequenceDiagram

@@ -1,11 +1,8 @@
 # OpenDefence Voice (ATAK plugin)
 
 Push-to-talk voice for ATAK on the OpenDefence voice server, one APK per ATAK line, all from `main`.
-The design and its slices are VOICE-PLUGIN-PLAN.md in the planning repo; the build conventions come from
-OpenDefence's ATAK Kotlin template.
-
-TODO(owner): the pvarki agent standard block arrives with harness 1.0.0 (template plan, D8). Nothing is copied
-from the unreleased harness branch.
+The design is VOICE-PLUGIN-PLAN.md in pvarki/markdown-opendefence-pm. The build conventions come from OpenDefence's
+ATAK Kotlin plugin template.
 
 ## Commands
 
@@ -22,11 +19,11 @@ from the unreleased harness branch.
   `atakVersion` in `gradle.properties` names. Another line from the same checkout: add
   `-PatakVersion=<major.minor>.0`, and `-Psdk.path=<that SDK>` unless `local.properties` names it as
   `sdk.path.<major.minor>`. Run every line's gate before a PR.
-- Instrumented tests, run by the owner on a handset or emulator in five runs (README, Device tests): with the
+- Instrumented tests, run by hand on a handset or emulator in five runs (README, Device tests): with the
   `takDebugKey*` settings, again with `-PforeignTestSigner=true`, the cases without `RECORD_AUDIO` with `noMic=true`
   on a fresh install, N19 on its own, and before a release once more against the release build type:
   `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. Each run skips the
-  other runs' cases and still passes; the capture cases grant `RECORD_AUDIO` themselves. Agents only compile them,
+  other runs' cases and still passes; the capture cases grant `RECORD_AUDIO` themselves. Without a device, compile
   both test APKs: `./gradlew -PsdkFree=true :audio:assembleDebugAndroidTest` and
   `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:assembleReleaseAndroidTest`.
 - Deny scan, also part of `check`: `./gradlew scanClasses` (`:core` and `:audio` alone with `-PsdkFree=true`).
@@ -69,7 +66,7 @@ from the unreleased harness branch.
   pinned by full sha. Change what they do there (that repository's `docs/ci.md`).
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
   prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
-- Code lines (budget about 9,500, raised by the owner on 2026-10-14): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
+- Code lines (budget about 9,500): `git ls-files -z -- ':(glob)**/src/main/**/*.kt' | xargs -0 cat | grep -c -v -E '^[[:space:]]*($|//|/?\*)'`.
 - Agent sandbox: add `--gradle-user-home .gradle-home --no-daemon` to Gradle runs.
 
 ## Architecture & boundaries
@@ -95,7 +92,7 @@ from the unreleased harness branch.
   `internalIntent`. Voice's one receiver there is `OdMainLink`'s, and its messages reach only `OdMainBar`, whose
   only effects are its own bus messages and the pane (`::showPane`): never the binder (so no press or capture),
   the voice client, settings or map data. Widening that is a crown-jewel change (J2, J4).
-- Voice-command guard-rails (Phase 3, not v1): an action needs the assistant on, local microphone audio while
+- Voice commands are not built. A voice command may act only with the assistant on, local microphone audio while
   nothing plays, the `<wake word>` first, a closed grammar with every value checked, a read-back confirmed within
   10 s, and dispatch as the user through ATAK. Nothing that wipes, changes settings, imports or deletes is
   reachable by voice.
@@ -104,8 +101,6 @@ from the unreleased harness branch.
 - Tripwire: `git grep -nE '^import (androidx?|dalvik|com\.atak|com\.atakmap|gov\.tak)\.' -- core/` prints nothing.
 
 ## Crown jewels
-
-TODO(owner): confirm with `pvarki-crown-jewels`.
 
 - J1, the TAK client key and p12 password, in ATAK's store: read inside the `dial` supplier before every dial into
   an in-memory KeyStore, zeroed after loading, never held in an `:app` field, logged or sent over the binder. Any
@@ -116,8 +111,8 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   except VOX's 40 ms onset ring (the two frames that open its gate), which only the burst they open may send.
 - J3, voice confidentiality and attribution: PKIX over the explicit anchor set (never the system anchors), the
   hostname before any Mumble message, TLS 1.3 only. Speaker names come only from Murmur. Talk goes only into the net
-  the user joined: can-talk needs the session there, and a move not ours out of it, or the loss of its channel, ends
-  the standing join until the user joins again (P26).
+  the user joined: can-talk needs the session there, and a move out of it that the client did not ask for, or the
+  loss of its channel, ends the standing join until the user joins again (P26).
 - J4, data others act on: v1 sends no CoT, chat or channel changes.
 - J5, the release path: the TPP zips from `git archive` of a tag on reviewed `main`, one per ATAK line; `v*` tags
   cannot move; a release stays a pre-release until `signed_build.yml` has checked every line's APK against TPP's
@@ -147,14 +142,14 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   takdev from it. It refuses `takdev.plugin`, and a `local.properties` `sdk.path` or a checkout layout that would give
   takdev another SDK. Every line's SDK ships the same development key.
 - Code in ATAK's process never bundles a library ATAK ships. `:audio` runs in the plugin's own process: its
-  bundled stdlib is the one owner-approved exception (plan N13). It reaches `:app`'s runtime classpaths through
+  bundled stdlib is the one approved exception (plan N13). It reaches `:app`'s runtime classpaths through
   the dependency on `:audio`, by exact coordinates only; `:app` excludes the JetBrains annotations it pulls in.
   `-keep class kotlin.**` keeps the stdlib at `kotlin`; only R8's own `$$ExternalSynthetic*` helpers land in
   `atakplugin`.
 - takdev blocks Gradle 9 and AGP 9, and the configuration cache. Gradle stays on 8.14.x
   patches, which run on JDK 17 to 24 only.
-- takdev 3.6.0, which every line's SDK ships, adds `installRequiredNdk`, which starts the Android SDK's sdkmanager on CI; the build
-  turns it off. Voice has no native code.
+- takdev 3.6.0 and 3.7.0 add `installRequiredNdk`, which starts the Android SDK's sdkmanager on CI; the build turns
+  it off. Voice has no native code.
 - No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,
   capture, playback and output threads (plan §11.3). `odvoice-audio`, `odvoice-capture`, `odvoice-play` and
   `odvoice-out` run at `THREAD_PRIORITY_URGENT_AUDIO`: each blocks between turns, a turn waits only with a bound, and
@@ -187,9 +182,9 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise, and
   `com.atakmap.app.civ.release:keystore`, which takdev's `civReleaseKeystore` configuration names and only TPP's SBOM
   step resolves) come from artifacts.tak.gov, and from that repo only: takdev at the version `gradle/atak-lines.txt`
-  names, the SDK at the newest patch release of `atakVersion` there, as in the SDK's samples (that repo has not had the
-  local SDK's exact release). Nobody here can hash them, so `verification-metadata.xml` trusts takdev's version and the
-  line's SDK patch releases (owner decisions 2026-10-26); the fence accepts no other trust. A new line adds its own
+  names, the SDK at the newest patch release of `atakVersion` there, as in the SDK's samples (that repo may not hold
+  the local SDK's exact release). Their hashes cannot be recorded in advance, so `verification-metadata.xml` trusts
+  takdev's version and the line's SDK patch releases; the fence accepts no other trust. A new line adds its own
   trust lines. The build in RUNBOOK step 3 runs in local mode.
 - TPP's init script routes every repository through TAK's mirror first, which serves the Gradle Plugin Portal's
   copies: `also-trust` holds their exact sha256 where the bytes differ from Central's or Google's. After a Kotlin or
@@ -228,13 +223,13 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   `docker/login-action` by tag. Those two are fixed upstream, not here.
 - Commit subjects of 50 characters or fewer are checked in review; the commit-msg hook checks the type only.
 
-## Interim Kotlin rules (until the best-practices Kotlin guide lands)
+## Kotlin rules
 
 - ktlint's official style through `.editorconfig`. Android Lint and `allWarningsAsErrors` are gates, with no
   baselines.
 - JUnit 4, kotlin-test and hand-written fakes; no mocking framework or Robolectric.
-- The owner approves every dependency.
-- Our own files carry no licence header. A file derived from an open-source project keeps that project's SPDX
+- Every dependency needs the maintainers' approval.
+- ODVoice's own files carry no licence header. A file derived from an open-source project keeps that project's SPDX
   identifier and a `Derived from <project> <path> at <commit>` header with the copyright and "modified by
   OpenDefence", and NOTICE lists the project. A third-party file taken unchanged keeps its own header.
 - Sources are Kotlin and build scripts `.kts` only. TLS uses the platform's PKIX with explicit anchors (plan §4.3),
@@ -245,7 +240,7 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
   stores it names. It reads the compiled classes of `:core` and of every `:audio` and `:app` variant, each module
   its own, and also refuses invokedynamic, which the root compiler flags keep Kotlin from emitting. The libraries the
   APK bundles are not scanned: protobuf-javalite (B5), which reads its messages through reflection, and `:audio`'s
-  kotlin-stdlib (N13), both owner-approved and locked in `app/gradle.lockfile`. A class rule also matches subtypes,
+  kotlin-stdlib (N13), both approved and locked in `app/gradle.lockfile`. A class rule also matches subtypes,
   and a method or field rule also matches a reference through a subtype, resolved from the scanned classes, the
   compile classpath and the build's JDK (the SDK-free `:core` scan has no android.jar). ATAK's `main.jar` itself is
   not scanned, so an ATAK API the rules do not name passes: review covers the rest. A rule change needs security
@@ -266,6 +261,6 @@ TODO(owner): confirm with `pvarki-crown-jewels`.
 
 ## Related repos
 
-- pvarki/markdown-opendefence-pm: VOICE-PLUGIN-PLAN.md, the design and slices.
+- pvarki/markdown-opendefence-pm: VOICE-PLUGIN-PLAN.md, the design.
 - pvarki/opendefence-platform: the voice server (Murmur, murmur-agent, mumblermapi).
 - pvarki/config-ci-library and pvarki/markdown-pvarki-best_practises: CI and the standards.

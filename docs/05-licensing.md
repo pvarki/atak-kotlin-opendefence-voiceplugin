@@ -73,5 +73,5 @@ they need no entry.
 - **The ATAK SDK may not be redistributed.** Never put it in git, a CI cache, an artifact or a zip.
 - **Do not copy** the ATAK SDK samples (the SDK licence, section 6), the GPL-3.0 atak-civ examples, or XVoice code
   beyond the files already ported. A ported file gets its `Derived from` header, and NOTICE covers it.
-- **Dependencies:** the owner approves every dependency. NOTICE names each bundled library's version and where its
-  licence text comes from, so a change of a library changes NOTICE and the text with it.
+- **Dependencies:** every dependency needs the maintainers' approval. NOTICE names each bundled library's version and
+  where its licence text comes from, so a change of a library changes NOTICE and the text with it.
