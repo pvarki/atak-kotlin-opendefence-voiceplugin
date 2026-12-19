@@ -1,8 +1,8 @@
 # User manual
 
 `usermanual.typ` is OD Voice's user manual, in [Typst](https://typst.app) 0.13. It holds only the content; the
-layout, title page and fonts are OpenDefence's manual template, which python-atak-tpp-preflight ships. The PDF never
-enters git: when CI releases a version, the `tpp-manual` action from python-atak-tpp-preflight builds it from each TPP
+layout, title page and fonts are OpenDefence's manual template, which python-tpp-preflight ships. The PDF never
+enters git: when CI releases a version, the `tpp-manual` action from python-tpp-preflight builds it from each TPP
 zip and adds it to the zip as `app/src/main/assets/usermanual.pdf`, and the release gets the newest line's PDF as a
 file of its own ([MAINTAINING.md](../../MAINTAINING.md#user-manual)).
 
@@ -17,11 +17,11 @@ Update the manual in the same pull request as any change a user sees.
 - Import only `formatting.typ`: the template brings what the manual needs, and a manual that imports a Typst package
   is refused.
 - CI's `manual-preview` job builds the PDF as the release does and gives its page count and sha256 in the job summary.
-  To read it, build it the same way from a checkout, with python-atak-tpp-preflight 0.8.0 or later and Typst 0.13:
+  To read it, build it the same way from a checkout, with python-tpp-preflight 0.8.0 or later and Typst 0.13:
 
   ```sh
   git archive --format=zip --prefix=preview/ -o "${TMPDIR:-/tmp}/preview.zip" HEAD
-  uv run --directory <python-atak-tpp-preflight> tpp-manual "${TMPDIR:-/tmp}/preview.zip"
+  uv run --directory <python-tpp-preflight> tpp-manual "${TMPDIR:-/tmp}/preview.zip"
   unzip -p "${TMPDIR:-/tmp}/preview.zip" preview/app/src/main/assets/usermanual.pdf > usermanual-preview.pdf
   ```
 

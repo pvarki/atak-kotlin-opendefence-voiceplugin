@@ -17,7 +17,7 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
   tests the release build type: it fails, rather than skips, unless the test APK is SDK-signed and the release pins
   refuse it.
 - Run the device checks for what changed.
-- Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
+- Run `tpp-sbom-trust` and then `tpp-check` (python-tpp-preflight 0.6.0 or later) on the release PR's checkout,
   in the preflight checkout:
 
   ```sh
@@ -81,7 +81,7 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
    It prints `Only in <scratch>/submit/OpenDefenceVoice: POINT_OF_CONTACT.txt`,
    `Only in <scratch>/submit/OpenDefenceVoice/app/src/main/assets: usermanual.pdf` and, for a line other than the one
    `main` names, the `atakVersion` line of `gradle.properties`; any other line stops the release. Then `tpp-check`
-   (python-atak-tpp-preflight 0.5.0 or later) on the checkout must list no POM trust line TPP would miss, and its
+   (python-tpp-preflight 0.5.0 or later) on the checkout must list no POM trust line TPP would miss, and its
    Fortify hints are read. The named TAK.gov account holder then submits each zip to the Third-Party Pipeline as it is,
    which builds and signs it.
 
@@ -102,7 +102,7 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
    - `unzip -l <apk>` lists `requiredLicences` under `assets/licenses/`, and no `.proto` entry.
 
 6. Attach each line's APK to the same release as `OpenDefenceVoice-<version>-atak<line>.apk`, then run the Signed
-   build workflow for the tag. `tpp-upload` (python-atak-tpp-preflight) does both from TPP's downloads, naming each
+   build workflow for the tag. `tpp-upload` (python-tpp-preflight) does both from TPP's downloads, naming each
    APK from its manifest. By hand:
 
    ```sh
@@ -112,7 +112,7 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
    ```
 
    It checks each APK against the tag and removes one that fails. Once every line's APK has passed, it
-   publishes the release (python-atak-tpp-preflight's `docs/ci.md`, Signed build). Testers take the APKs from
+   publishes the release (python-tpp-preflight's `docs/ci.md`, Signed build). Testers take the APKs from
    the latest release.
 
 ## Publish (platform side)

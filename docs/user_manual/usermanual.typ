@@ -1,5 +1,5 @@
 // OpenDefence Voice user manual. Only its content is in this repo: formatting.typ, the logo and the fonts are
-// OpenDefence's template in python-atak-tpp-preflight, which its tpp-manual action adds when the release builds the PDF
+// OpenDefence's template in python-tpp-preflight, which its tpp-manual action adds when the release builds the PDF
 // into each TPP zip (MAINTAINING.md, User manual; docs/user_manual/README.md says how to write it).
 #import "formatting.typ": *
 

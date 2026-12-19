@@ -59,9 +59,9 @@ rotation lineage (read 2026-11-19 and 2026-12-13).
 ## User manual
 
 `docs/user_manual/usermanual.typ` is the manual's content, with its screenshots in `docs/user_manual/images/`.
-Its layout, title page and fonts are OpenDefence's manual template, which python-atak-tpp-preflight ships, and the PDF
+Its layout, title page and fonts are OpenDefence's manual template, which python-tpp-preflight ships, and the PDF
 never enters git. When CI releases a version (`push_to_main.yml`), the `tpp-manual` action from
-[python-atak-tpp-preflight](https://github.com/pvarki/python-atak-tpp-preflight) builds one PDF per zip from that
+[python-tpp-preflight](https://github.com/pvarki/python-tpp-preflight) builds one PDF per zip from that
 zip's own `docs/user_manual/`, with its plugin version and ATAK line on the title page, and adds it as
 `app/src/main/assets/usermanual.pdf` before the zips are uploaded. The release also gets the newest line's PDF as
 `OpenDefenceVoice-<version>-usermanual.pdf`, so its manual opens without a zip; the lines share their features. The
