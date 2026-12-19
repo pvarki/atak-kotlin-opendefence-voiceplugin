@@ -113,9 +113,8 @@ It writes none of ATAK's preferences, imports nothing and sends no CoT.
 ## ODMain's thumb bar
 
 ODVoice is a provider of ODMain's in-ATAK API, version 1, for the thumb bar alone. The contract is
-`contract/IN-ATAK.md` in the ODMain repository, and ODVoice's `OdMainBar` is a copy of the protocol written from it,
-with no ODMain dependency. If this page and the contract differ, the contract wins. The contract is unreleased, so
-ODVoice is to be checked against it again when ODMain releases version 1.
+`contract/IN-ATAK.md` in atak-kotlin-opendefence-mainplugin, and ODVoice's `OdMainBar` is a copy of the protocol
+written from it, with no ODMain dependency. If this page and the contract differ, the contract wins.
 
 The button: provider `fi.opendefence.atak.voice` (the APK's package), topic `voice`, label `Voice` (`Puhe` in Finnish),
 app `ODVoice`, and as its icon the identifier of ODVoice's own toolbar item, which is also the package name. ODMain

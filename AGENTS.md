@@ -197,8 +197,8 @@ ATAK Kotlin plugin template.
   hash-pinned, and the fence accepts only that shape. Recheck the list after any dependency change.
 - The server contract (usernames, slots, the channel tree, Guard, listeners) lives on the platform's
   `feat/voice-murmur` at 841f2da (`identity.py`, `tickets.py`, `channels.py`). Re-check it when that reaches main.
-- ODMain's in-ATAK contract (`contract/IN-ATAK.md`, version 1, unreleased) and its bar fixtures (`BarApiTest.kt`,
-  `BarRegistryTest.kt`) live on ODMain's main at 49b67ce5. Re-check them when ODMain releases version 1.
+- ODVoice uses ODMain's in-ATAK API, version 1 (`contract/` in atak-kotlin-opendefence-mainplugin), for the thumb bar
+  alone. `contract/IN-ATAK.md` is the authority and `OdMainBar` is ODVoice's copy of the protocol.
 - Device steps are proposed, never run unasked. Only SDK-signed debug builds go on test handsets; a signer change
   needs an uninstall.
 - Logging is settled: logcat through JUL (logger `ODVoice` in `:core`), with the AUDIT level for security events;
