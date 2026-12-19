@@ -14,7 +14,7 @@ internal val log: Logger = Logger.getLogger("ODVoice")
 internal object Audit : Level("AUDIT", 1100)
 
 /**
- * One M2 measurement line (VOICE-ROADMAP M2): `TIMING <line> t=<System.nanoTime()>` at FINE, which logcat shows as
+ * One M2 measurement line: `TIMING <line> t=<System.nanoTime()>` at FINE, which logcat shows as
  * DEBUG once `log.tag.ODVoice` is DEBUG. Only a client built with timing on calls it, and root A builds one in debug
  * builds only. [line] is an event name and numbers: indices, sequence numbers, nanoTime values and durations.
  */

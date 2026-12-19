@@ -175,7 +175,7 @@ class PttDispatcherTest {
         assertEquals(listOf("start", "stop", "start"), calls, "the next press tries again")
     }
 
-    // ---- VOX's id (VOICE-ROADMAP M6c) ----
+    // ---- VOX's id ----
 
     @Test
     fun `transmit is told VOX's number, and 0 for a press`() {

@@ -157,7 +157,7 @@ val atakShips =
     )
 
 // The one exception: :audio runs in the plugin APK's own process, which has no ATAK copies, and bundles exactly
-// ATAK's stdlib (plan N13) plus the dependencies its own POM declares. :app ships :audio in the APK, so the stdlib
+// ATAK's stdlib plus the dependencies its own POM declares. :app ships :audio in the APK, so the stdlib
 // reaches its runtime classpaths through the dependency on :audio, which excludes the annotations (no runtime
 // use). :app's own code still compiles against the stdlib compileOnly, and the release keep rules leave kotlin.*
 // where ATAK's copy wins. :core never passes.
@@ -210,7 +210,7 @@ subprojects {
         }
     plugins.withType<LifecycleBasePlugin> { tasks.named("check") { dependsOn(checkAtakShips) } }
 
-    // Each APK module's whole surface (plan §4.5), one check for all, against the module's own expected sets. A
+    // Each APK module's whole surface, one check for all, against the module's own expected sets. A
     // module that sets none fails to configure.
     listOf("com.android.application", "com.android.library").forEach { id ->
         plugins.withId(id) {
@@ -710,7 +710,7 @@ abstract class WriteClassSurface : DefaultTask() {
 // (the SDK-free job runs that), :audio and :app every variant's own classes. :core and :app run in ATAK's process;
 // :audio runs in the APK's own process but ships in the same APK, and its ipc classes run in ATAK's too. Test classes
 // are never scanned, nor the libraries the APK bundles, which are approved and locked in app/gradle.lockfile:
-// protobuf-javalite (B5), which reads its messages through reflection, and :audio's kotlin-stdlib (N13). The surface
+// protobuf-javalite, which reads its messages through reflection, and :audio's kotlin-stdlib. The surface
 // lock covers :core, :audio's release and :app's civRelease. All of it hangs off check.
 subprojects {
     val lock = rootProject.layout.projectDirectory.file("gradle/class-surface-${project.name}.txt")

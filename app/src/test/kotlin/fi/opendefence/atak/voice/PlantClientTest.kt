@@ -23,7 +23,7 @@ private const val TPP_PLUGIN = "f24a38057275fcecf67be975ab803d12f75dc23581bef69c
 
 private const val PKG = "fi.opendefence.atak.voice"
 
-/** PlantClient's rules (plan §11.3, §11.6) over a fake service; main is a queue the test runs. */
+/** PlantClient's rules over a fake service; main is a queue the test runs. */
 class PlantClientTest {
     private val main = ArrayDeque<Runnable>()
     private var connection: ServiceConnection? = null

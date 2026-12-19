@@ -26,7 +26,7 @@ private const val SHELL_COMMAND_TRANSACTION = ('_'.code shl 24) or ('C'.code shl
 private const val ATAK = "com.atakmap.app.civ"
 
 /**
- * The generated stub behind GatedStub, on a device (plan §11.8): table-driven over every transaction code, plus
+ * The generated stub behind GatedStub, on a device: table-driven over every transaction code, plus
  * the binder's own codes and malformed attaches. The caller here is this process's UID; "another UID" is the UID
  * the gate attached, which is not ours.
  */

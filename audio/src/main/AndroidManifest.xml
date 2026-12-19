@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Exactly these eight (plan §4.5), checked by checkDebugManifestSurface. No INTERNET: this UID has no network. -->
+    <!-- Exactly these eight, checked by checkDebugManifestSurface. No INTERNET: this UID has no network. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -20,7 +20,7 @@
     <application android:allowAudioPlaybackCapture="false">
         <!--
             Exported so that ATAK's UID can bind it. ATAK and the plugin have different signers, so no signature
-            permission fits: CallerGate checks ATAK's signer at attach and the UID on every call (plan §2.4, J2).
+            permission fits: CallerGate checks ATAK's signer at attach and the UID on every call (crown jewel J2).
             ATAK binds it, and arms it with a start that carries the attach's token (Plant): the microphone type,
             plus connected-device for the BLE PTT link.
         -->

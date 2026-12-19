@@ -5,7 +5,7 @@ package fi.opendefence.atak.voice.audio.ipc
 private val MAC = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 
 /**
- * A Bluetooth address as the APK's logs and the plugin's pane show it (plan §11.6: never a full MAC address): the
+ * A Bluetooth address as the APK's logs and the plugin's pane show it (never a full MAC address): the
  * first and last octets, enough to tell two devices apart, with the four in between as XX. A string that is no MAC
  * address, an already redacted one among them, passes unchanged; null or empty gives "??". It lives in this package
  * because the pane reaches :audio only through it (single-audio-owner).

@@ -10,7 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-/** The M2 lines of the receive path (VOICE-ROADMAP M2): one per voice packet read, and only with timing on. */
+/** The M2 lines of the receive path: one per voice packet read, and only with timing on. */
 class MumbleSessionTimingTest {
     @Test
     fun `with timing, each packet read logs its index in its speaker's burst and its sequence, never the speaker`() {

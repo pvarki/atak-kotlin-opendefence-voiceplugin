@@ -24,7 +24,7 @@ internal const val SCAN_MS = IVoicePlant.PTT_SCAN_MS.toLong()
 internal const val MAX_NAME_CHARS = 32
 
 /**
- * An advertised name as plain text for the picker, or null when nothing is left. Anyone in range sets it (N9), so
+ * An advertised name as plain text for the picker, or null when nothing is left. Anyone in range sets it, so
  * control, format (the bidirectional controls among them), line and paragraph separator and lone surrogate
  * characters are dropped, and it is cut to [MAX_NAME_CHARS]: it cannot fake or reorder the picker's label.
  */
@@ -55,7 +55,7 @@ private fun unsafe(cp: Int): Boolean =
     }
 
 /**
- * The scanner filter (plan §11.2): a device that advertises the family's service, or whose advertised name starts
+ * The scanner filter: a device that advertises the family's service, or whose advertised name starts
  * with its name prefix, ignoring case. An empty prefix matches no name. Either can be spoofed: the filter only keeps
  * unrelated devices out of the list, and the user picks the one to open.
  */

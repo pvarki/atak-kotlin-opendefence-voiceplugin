@@ -42,7 +42,7 @@ private val SERVER_SYNC_SESSION_1 = byteArrayOf(0x08, 0x01)
  * PKIX, through the public VoiceClient against the test fixtures' fake Murmur on loopback, under the test APK's
  * default network security config. The test CAs exist only in memory, in no system trust store, so the cases that
  * reach SYNCED (the root, and an intermediate, as the only anchor) show that the platform's factory honours the
- * supplied anchors (plan §4.3 item 4). The wrong-CA case shows only that an unknown root is refused, which the system
+ * supplied anchors. The wrong-CA case shows only that an unknown root is refused, which the system
  * anchors would refuse too. It runs by hand before every release.
  */
 @RunWith(AndroidJUnit4::class)

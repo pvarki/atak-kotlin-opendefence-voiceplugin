@@ -21,7 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * How a session ends (plan §5.3, §11.4, §11.6), over the TLS test fixtures on SunJSSE: the refusal it posts and
+ * How a session ends, over the TLS test fixtures on SunJSSE: the refusal it posts and
  * the AUDIT lines it writes. TlsOnDeviceTest repeats the TLS cases on a device.
  */
 class MumbleSessionRefusalTest {

@@ -5,7 +5,7 @@ package fi.opendefence.atak.voice.audio.ipc
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Neither the logs nor the pane show a full MAC address (plan §11.6): the first and last octets only. */
+/** Neither the logs nor the pane show a full MAC address: the first and last octets only. */
 class MacRedactionTest {
     @Test
     fun `keeps the first and last octets, with XX between`() = assertEquals("AA:XX:XX:XX:XX:FF", redactMac("AA:BB:CC:DD:EE:FF"))

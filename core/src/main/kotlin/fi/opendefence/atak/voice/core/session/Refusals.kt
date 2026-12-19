@@ -14,12 +14,12 @@ import java.util.Locale
 import javax.net.ssl.SSLHandshakeException
 
 /**
- * The one place a failure becomes a [Refusal] (plan §5.3, §11.2, §11.6), and the one place that writes its
+ * The one place a failure becomes a [Refusal], and the one place that writes its
  * AUDIT line. The exception is `tls_rejected reason=no_anchor`, which `Tls.socketFactory` writes before it
  * throws. AUDIT lines name the kind of failure only: never a username, a callsign or key material.
  */
 internal object Refusals {
-    /** The longest server text kept, after escaping (plan §11.7). */
+    /** The longest server text kept, after escaping. */
     const val SERVER_TEXT_MAX = 200
 
     // SunJSSE: "Received fatal alert: protocol_version"; BoringSSL (Conscrypt): "TLSV1_ALERT_PROTOCOL_VERSION".

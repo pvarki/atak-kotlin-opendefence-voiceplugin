@@ -2,7 +2,7 @@
     <string name="app_name" translatable="false">OpenDefence Voice</string>
     <!-- ATAK requires a single line. -->
     <string name="app_desc">Push-to-talk voice on the OpenDefence voice server.</string>
-    <!-- Voice status in the pane (plan §11.6). -->
+    <!-- Voice status in the pane. -->
     <string name="status_no_tak_server">Connect ATAK to the TAK server first</string>
     <string name="status_no_voice_server">No service in connected TAK server</string>
     <string name="status_choose_server">Choose the TAK server for voice</string>
@@ -20,7 +20,7 @@
     <string name="refused_not_ready">Voice server not ready</string>
     <string name="refused_full">Voice server full</string>
     <string name="refused_other">Voice server refused</string>
-    <!-- The voice service, in the plugin APK's own process (plan §11.6). -->
+    <!-- The voice service, in the plugin APK's own process. -->
     <string name="audio_unbound">Audio service not running, PTT does nothing</string>
     <string name="audio_untrusted">Audio service not trusted</string>
     <string name="audio_refused">Audio service refused</string>

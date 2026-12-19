@@ -5,20 +5,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The team and role from ATAK's preferences (plan §5.4): the provisional keys and defaults (N17, open). */
+/** The team and role from ATAK's preferences: the provisional keys and defaults. */
 class AtakProfileTest {
     private val sp = MemoryPrefs()
 
     @Test
-    fun `team and role are read from locationTeam and atakRoleType (N17, provisional)`() {
+    fun `team and role are read from locationTeam and atakRoleType, provisionally`() {
         sp.values["locationTeam"] = "Dark Blue"
         sp.values["atakRoleType"] = "Forward Observer"
-        sp.values["atakRoleTypeAction"] = "HQ" // not read: N17 picks atakRoleType until the device step
+        sp.values["atakRoleTypeAction"] = "HQ" // not read: atakRoleType is read until a device confirms the key
         assertEquals(AtakProfile("Dark Blue", "Forward Observer"), AtakProfile.read(sp))
     }
 
     @Test
-    fun `an absent value falls back to the provisional default (N17)`() {
+    fun `an absent value falls back to the provisional default`() {
         assertEquals(AtakProfile("Cyan", "Team Member"), AtakProfile.read(sp))
         sp.values["locationTeam"] = "Red"
         assertEquals(AtakProfile("Red", "Team Member"), AtakProfile.read(sp))

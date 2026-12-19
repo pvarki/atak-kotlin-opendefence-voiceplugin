@@ -100,7 +100,7 @@ internal enum class PttFace(
 }
 
 /**
- * The PTT's face at rest, which says whether a press can go out, and if not why (plan §11.6). The first cause wins:
+ * The PTT's face at rest, which says whether a press can go out, and if not why. The first cause wins:
  * voice off ([voiceOn] false: the user turned it off, which unbinds the service too, so it explains everything else),
  * no attached [plant], a missing microphone grant (the service's last [fault]), no link, no net the user joined (none,
  * or one the server put the session in, where nothing is sent until the user joins a net), then listen only.
@@ -227,7 +227,7 @@ private val VOX_LINES =
     )
 
 /**
- * A join the user asked for and is not in yet, the user's net the server took away (plan §11.6), or a net the session
+ * A join the user asked for and is not in yet, the user's net the server took away, or a net the session
  * is in that the user has not joined.
  */
 internal enum class Join { JOINING, NO_ACCESS, LOST, NOT_JOINED }

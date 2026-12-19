@@ -17,7 +17,7 @@ internal const val HOST = "voice.test"
 internal const val TIMEOUT_MS = 2_000
 
 /**
- * Dials [port] on the loopback address as [host], the way the session does (plan §11.4): a plain socket
+ * Dials [port] on the loopback address as [host], the way the session does: a plain socket
  * connected with a timeout, then [Tls.secure] under the read timeout. Reads the server's greeting, because
  * TLS 1.3 reports a refused client certificate only on the first read.
  */

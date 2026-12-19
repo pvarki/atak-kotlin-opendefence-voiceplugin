@@ -14,7 +14,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * Dead-link detection. XVoice ran a watchdog thread beside an SO_TIMEOUT; v1 keeps one read timeout (plan §3.1),
+ * Dead-link detection. XVoice ran a watchdog thread beside an SO_TIMEOUT; v1 keeps one read timeout,
  * so this suite is rewritten against a real link with a short timeout instead of a fake clock and test seams.
  */
 class MumbleSessionStaleLinkTest {

@@ -169,7 +169,7 @@ repos:
         stages: [pre-commit]
         entry: 'actions/(upload-artifact|cache)(/[\w-]+)?@|gradle/actions/setup-gradle@|^\s*cache:|pull_request_target|workflow_run|secrets:\s*inherit|write-all|--scan\b|^\s*image:(?!\s*\S+@sha256:[0-9a-f]{64})'
         files: '^\.github/(workflows|actions)/'
-      # Only :audio touches the microphone, speaker, SCO, audio focus or Bluetooth (plan §2.6 rule 1): :app uses no
+      # Only :audio touches the microphone, speaker, SCO, audio focus or Bluetooth: :app uses no
       # class of android.media, .speech, .telecom or .bluetooth, and reaches :audio through <pkg>.audio.ipc only.
       # No ^import anchor, so qualified names, wildcard imports and strings match too.
       - id: single-audio-owner

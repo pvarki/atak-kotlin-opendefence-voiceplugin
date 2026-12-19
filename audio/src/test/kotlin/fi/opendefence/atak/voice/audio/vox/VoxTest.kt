@@ -34,7 +34,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** VOX's arming, pauses and reports (VOICE-ROADMAP §1.3, M6a), and its own bursts (M6c), on VoxRig. */
+/** VOX's arming, pauses and reports, and its own bursts, on VoxRig. */
 class VoxTest {
     @get:Rule
     val reset: TestRule = TimingReset()
@@ -684,7 +684,7 @@ class VoxTest {
         assertEquals(ARMED, rig.reports.last())
     }
 
-    // ---- VOX's own bursts (VOICE-ROADMAP M6c) ----
+    // ---- VOX's own bursts ----
 
     /** A rig of its own for one case of a loop. */
     private fun caseRig() = VoxRig().also { rigs += it }
@@ -750,7 +750,7 @@ class VoxTest {
         refused(6) {
             plugUsb()
             routed(USB_IN)
-            locked = true // a USB headset, trusted while unlocked (D2, plan P17)
+            locked = true // a USB headset, trusted while unlocked
         }
     }
 

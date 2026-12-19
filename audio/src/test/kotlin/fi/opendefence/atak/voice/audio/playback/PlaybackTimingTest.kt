@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Playback's timing lines (VOICE-ROADMAP M2, VOICE-LATENCY-PLAN M4): each packet's arrival and decode, a speaker's
+ * Playback's timing lines: each packet's arrival and decode, a speaker's
  * start with whether the track was open already and the link's cushion, each burst that played out with what was
  * concealed, late, dropped and cut, and a track over SCO's silent pad, which tells where its voice starts. They change
  * nothing that is played.

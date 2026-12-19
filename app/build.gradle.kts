@@ -222,7 +222,7 @@ android {
     namespace = "fi.opendefence.atak.voice"
     compileSdk = 36
     defaultConfig {
-        minSdk = 31 // B9: :audio ships in this APK and needs API 31
+        minSdk = 31 // :audio ships in this APK and needs API 31
         targetSdk =
             libs.versions.targetSdk
                 .get()
@@ -246,7 +246,7 @@ android {
     }
     buildFeatures { buildConfig = true }
     // The certificates that may sign this APK's voice service, as SHA-256 digests of the signing certificate:
-    // the plugin binds the service only after checking its signer against these (plan §2.4, §11.7).
+    // the plugin binds the service only after checking its signer against these.
     val serviceSigners = "SERVICE_SIGNERS_SHA256"
     buildTypes {
         debug {
@@ -291,7 +291,7 @@ android {
     }
 }
 
-// The shipped APK's whole surface (plan §4.5), checked by the root build script's check<Variant>ManifestSurface:
+// The shipped APK's whole surface, checked by the root build script's check<Variant>ManifestSurface:
 // the discovery stub plus exactly what :audio merges in, the voice service and the permission activity, its eight
 // permissions (never INTERNET) and the microphone and connectedDevice foreground-service types. Any other addition fails the check.
 extra["surfaceExported"] =
@@ -314,12 +314,11 @@ extra["surfacePermissions"] =
         .toSet()
 extra["surfaceServiceTypes"] = setOf("microphone", "connectedDevice")
 
-// The discovery stub runs in its own process (P5): a launch of the missing class crashes there, never where the
+// The discovery stub runs in its own process: a launch of the missing class crashes there, never where the
 // service and the permission activity run. Every other component stays in the default process.
 extra["surfaceProcesses"] = mapOf("com.atakmap.app.component" to ":atakstub")
 
-// LICENSE, NOTICE and the licence texts that the bundled code requires, shipped in the APK as assets/licenses/
-// (plan §3.4).
+// LICENSE, NOTICE and the licence texts that the bundled code requires, shipped in the APK as assets/licenses/.
 abstract class LicenceAssets : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -405,7 +404,7 @@ dependencies {
     implementation(project(":audio")) { exclude(group = "org.jetbrains", module = "annotations") }
     compileOnly(libs.kotlin.stdlib) // ATAK provides it; takdev adds ATAK's main.jar compileOnly
     testImplementation(libs.kotlin.test.junit)
-    testImplementation(testFixtures(project(":core"))) // the in-memory test CA; bcpkix stays test-only (B5)
+    testImplementation(testFixtures(project(":core"))) // the in-memory test CA; bcpkix stays test-only
 }
 
 // What the APK ships is locked: a new or changed library fails the build until app/gradle.lockfile is rewritten, so

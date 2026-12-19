@@ -53,8 +53,8 @@ internal object MumbleVoicePacket {
     }
 
     /**
-     * A key-up (D41): a speaker pressed and their audio is on its way. A voice packet with an empty payload that is not
-     * a terminator, which no Opus encoder sends: Murmur 1.5 relays it, and receivers that predate D41 drop it unplayed
+     * A key-up: a speaker pressed and their audio is on its way. A voice packet with an empty payload that is not
+     * a terminator, which no Opus encoder sends: Murmur 1.5 relays it, and receivers without key-up support drop it unplayed
      * (this plugin's [parse] before it, the browser client's player).
      */
     fun buildKeyUp(sequence: Long): ByteArray {

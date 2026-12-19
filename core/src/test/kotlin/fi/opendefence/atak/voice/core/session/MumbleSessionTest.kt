@@ -22,7 +22,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** One connection's life (plan §11.2, §11.3): dial, handshake, framing, the cap, and close from any thread. */
+/** One connection's life: dial, handshake, framing, the cap, and close from any thread. */
 class MumbleSessionTest {
     private val rig = SessionRig()
 

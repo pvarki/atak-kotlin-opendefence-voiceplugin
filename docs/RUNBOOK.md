@@ -17,7 +17,7 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
   fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse it.
 - A maintainer runs the device checks for what changed, and records the result in the support table.
 - VOX arms on Bluetooth in every build (D4), so no release ships before the car-kit and speakerphone check
-  (VOICE-ROADMAP M6a) has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes
+  (roadmap M6a) has run: each device's logged class (`VOX headset check`) is OTHER, or the allow-list changes
   first.
 - Run `tpp-sbom-trust` and then `tpp-check` (python-atak-tpp-preflight 0.6.0 or later) on the release PR's checkout,
   in the preflight checkout:
@@ -121,7 +121,7 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
 ## Publish (platform side)
 
 The plugin repo puts nothing on the update server. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
-`product.infz` under `update/<baseline>/`, behind CODEOWNERS on `update/`, and bumps its version (plan §5.6).
+`product.infz` under `update/<baseline>/`, behind CODEOWNERS on `update/`, and bumps its version.
 The platform then bumps the image in `k8s/app-tak`. Two checks are open: how ATAK picks the `update/<baseline>/`
 folder, and the exit test, in which a clean Play ATAK imports the data package, installs from the update server and
 joins voice with no other step.
@@ -130,7 +130,7 @@ joins voice with no other step.
 
 The [support table](../README.md#support) in the README is the one list of supported ATAK baselines, minSdk,
 handsets, PTT devices and the codec. Each row records when it was last verified, and by whom. Drop a row when its
-hardware, tester or vendor support is gone (plan §6).
+hardware, tester or vendor support is gone.
 
 ## Never
 

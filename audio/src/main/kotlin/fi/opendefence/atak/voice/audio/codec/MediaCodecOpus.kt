@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
-// Opus on the platform's MediaCodec, so no codec library ships (spike Q7). The encoder needs API 29; minSdk is 31.
+// Opus on the platform's MediaCodec, so no codec library ships. The encoder needs API 29; minSdk is 31.
 // Both classes are used from one thread each and never log audio.
 
 private const val MIME = MediaFormat.MIMETYPE_AUDIO_OPUS

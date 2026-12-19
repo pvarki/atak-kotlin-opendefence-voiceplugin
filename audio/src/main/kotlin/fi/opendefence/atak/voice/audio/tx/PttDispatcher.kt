@@ -8,19 +8,19 @@ import fi.opendefence.atak.voice.audio.after
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 
-/** The hard transmit cap, a constant with no setting (plan §2.4): a held press ends here. */
+/** The hard transmit cap, a constant with no setting: a held press ends here. */
 internal const val TX_CAP_MS = 30_000L
 
 /** The warning tone plays this long before the cap. */
 internal const val WARN_LEAD_MS = 5_000L
 
-/** The BLE PTT's input id (plan §11.2): the APK's own, so the binder, which takes only screen and key, never sends it. */
+/** The BLE PTT's input id: the APK's own, so the binder, which takes only screen and key, never sends it. */
 internal const val INPUT_GATT = "gatt"
 
-/** VOX's opens (Vox, VOICE-ROADMAP M6c): the APK's own id, so the binder, which takes only screen and key, never sends it. */
+/** VOX's opens (Vox): the APK's own id, so the binder, which takes only screen and key, never sends it. */
 internal const val INPUT_VOX = "vox"
 
-/** Volume up outside ATAK's window (VolumeKeySession, VOICE-ROADMAP M11): the APK's own id, which the binder never sends. */
+/** Volume up outside ATAK's window (VolumeKeySession): the APK's own id, which the binder never sends. */
 internal const val INPUT_VOLUME = "volume"
 
 /** A Bluetooth headset's talk button (HeadsetTalk): the APK's own id, which the binder never sends. */
@@ -38,10 +38,10 @@ internal const val INPUT_HEADSET = "headset"
  * - **Cap lock-out.** At the cap every held id moves to a locked-out set and transmit aborts with the deny tone. A
  *   locked-out id is ignored until its own up, so a key still held, or a GATT notification that repeats the down,
  *   cannot start transmit again.
- * - **VOX** (VOICE-ROADMAP M6c). VOX's id begins a burst only while no id is held or locked out, never joins one, and
+ * - **VOX**. VOX's id begins a burst only while no id is held or locked out, never joins one, and
  *   stays held only for a burst it began, so VOX never carries on talking for a key that was capped and is still
  *   held. Any other id going down while VOX holds the burst ends it first ([stop], VOX's terminator) and then goes down
- *   as above: a press begins a burst of its own and never runs on VOX's record (P18).
+ *   as above: a press begins a burst of its own and never runs on VOX's record.
  *
  * Transmit is reached through functions so that the dispatcher holds no reference to the controller's other calls:
  * [start] begins a burst for the id that went down first, told VOX's number for VOX's id and 0 for a press, and says
@@ -94,7 +94,7 @@ internal class PttDispatcher(
      * Transmit ended VOX's burst itself (Vox hears it at its capture's end): VOX's id leaves the held set with no
      * [stop], which from inside transmit's own stop or abort would run a second one and send a second terminator.
      * VOX's id only: dropped this way, a press's id would leave its burst on air until the cap, as its up would stop
-     * nothing (plan §2.4).
+     * nothing.
      */
     fun forgetVox() {
         held -= INPUT_VOX

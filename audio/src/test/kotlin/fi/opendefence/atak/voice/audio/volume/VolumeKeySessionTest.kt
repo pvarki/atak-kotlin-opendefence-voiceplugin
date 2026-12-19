@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 private const val APP_UID = 10_456
 
-/** Volume up outside ATAK's window (VOICE-ROADMAP M11) on a fake session and mode listener. */
+/** Volume up outside ATAK's window on a fake session and mode listener. */
 class VolumeKeySessionTest {
     private var inCall = false
     private var armed = true

@@ -21,7 +21,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The transmit state machine of plan §11.4, row by row, rewritten without MockK or Robolectric: XV drove a mocked
+ * The transmit state machine, row by row, rewritten without MockK or Robolectric: XV drove a mocked
  * controller through a test-only state setter, and these tests drive the real one through its inputs on fakes and a
  * manual clock (TxRig).
  */

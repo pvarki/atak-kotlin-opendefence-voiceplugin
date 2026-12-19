@@ -12,7 +12,7 @@ import kotlin.test.assertNull
 
 private const val SQUATTER_UID = 10_456
 
-/** The AUDIT rate limits of plan §11.6 on a manual clock. */
+/** The AUDIT rate limits on a manual clock. */
 class AuditTest {
     private var now = 5_000L
 

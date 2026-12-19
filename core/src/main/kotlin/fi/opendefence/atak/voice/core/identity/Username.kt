@@ -1,7 +1,7 @@
 package fi.opendefence.atak.voice.core.identity
 
 /**
- * The Mumble username, `<callsign>---<slot>` (plan §5.1), built the way the voice server parses it: PV
+ * The Mumble username, `<callsign>---<slot>`, built the way the voice server parses it: PV
  * `mumble/src/mumblermapi/identity.py` (`parse_username`, `normalize_callsign`, `bind`) and `tickets.py`
  * (`is_web_slot`) at 841f2da. The server re-checks the callsign against the certificate CN, so a mismatch here
  * can only cause a refusal, never a bypass.

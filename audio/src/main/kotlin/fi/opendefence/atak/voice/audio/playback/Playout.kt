@@ -70,7 +70,7 @@ internal interface OutTrack {
  * The playback thread attaches each track once it plays, numbered, and [detach]es it before releasing it: the detach
  * waits up to [WRITE_WAIT_MS] for the write in progress, and past that the track may be released under the writer
  * ([OutTrack]). A track over SCO first gets the silence [attach] is given, in whole writes, and keeps
- * [PREROLL_SAMPLES] of effective buffer, untuned, so all of it fits (SCO gets its own step, VOICE-LATENCY-PLAN R4).
+ * [PREROLL_SAMPLES] of effective buffer, untuned, so all of it fits (SCO has no step of its own).
  * A track's first writes, as many as its effective buffer takes at once, the silence included, fill it ahead of its
  * clock: the mix is told so ([pull]'s filling), so a speaker's jitter cushion does not go into the track.
  *
@@ -85,7 +85,7 @@ internal interface OutTrack {
  * and rises [OUT_STEP_FRAMES], up to [TRACK_CAPACITY_FRAMES], at the first silent write after the underrun count
  * rose; like WebRTC's, it never lowers again to a size that underran. Underruns in a track's first [GRACE_WRITES]
  * writes, and in as many after a rise, do not count: an SM-A356B's fast track underran 10-20 ms after its start at 30
- * to 50 ms of buffer, and a stall's catch-up underran again, each a lasting 10 ms more (VOICE-250MS-PLAN). While
+ * to 50 ms of buffer, and a stall's catch-up underran again, each a lasting 10 ms more. While
  * anything is audible it never changes, so the echo canceller sees a steady delay.
  */
 internal class Playout(

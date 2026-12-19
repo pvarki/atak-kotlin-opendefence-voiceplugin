@@ -26,12 +26,12 @@ private const val RUN_ARGUMENT = "n19"
 private const val WAIT_ARGUMENT = "n19WaitMs"
 
 /**
- * N19 (plan §9, §4.4 P6), on a device: a foreign startForegroundService while the service is bound but not in the
+ * N19, on a device: a foreign startForegroundService while the service is bound but not in the
  * foreground. The service ignores the start (stopSelf, no startForeground), and the AOSP source says the platform
  * then ANR-kills the APK process when its foreground timeout passes: stopSelf does not bring a bound service down,
  * so the platform keeps waiting for startForeground. That is about 10 s after the start on Android 12 and 12L, and
  * about 40 s on Android 13 and later ([FOREGROUND_TIMEOUT_MS]). With no client bound the crash comes at once
- * instead. No workaround in code (N19).
+ * instead. No workaround in code.
  *
  * The service runs in this test process, so the expected outcome is that process crashing: a pass would lose every
  * test after it. The class therefore runs only on its own, when asked for with the instrumentation

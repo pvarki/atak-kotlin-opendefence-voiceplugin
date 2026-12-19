@@ -4,7 +4,7 @@ package fi.opendefence.atak.voice.audio.tx
 
 /**
  * The tones transmit plays locally, synthesized in code by [TptToneGenerator] (no sampled audio), while the user's
- * setting [TxController.tones] is on; it is off by default (plan B10).
+ * setting [TxController.tones] is on; it is off by default.
  */
 internal enum class TptTone {
     /** Talk permit: the operator may speak now. */

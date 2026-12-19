@@ -760,7 +760,7 @@ class TrackSinkTest {
 
     @Test
     fun `a flip between speaker and earpiece rebuilds the track for the audio still held, other changes retarget it`() {
-        fastTrack = true // the speaker's track (D51)
+        fastTrack = true // the speaker's track
         audio()
         clock.runUntilIdle()
         sink.onRoute(AudioDeviceInfo.TYPE_WIRED_HEADSET)

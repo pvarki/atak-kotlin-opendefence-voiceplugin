@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * The slot is half of the Murmur username, so a drift in it splits an operator's identity on the server. The
- * pinned values are XVoice's, so a device moving from the fork keeps its Murmur user (N3).
+ * pinned values are XVoice's, so a device moving from the fork keeps its Murmur user.
  */
 class MumbleInstallIdTest {
     private val uid = "ANDROID-cc22d724c0152f37"

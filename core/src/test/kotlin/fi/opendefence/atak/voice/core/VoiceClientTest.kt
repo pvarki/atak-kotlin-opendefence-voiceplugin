@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The link state machine of plan §11.4 and the hand-off rules of §11.3, on a ManualScheduler. */
+/** The link state machine and its hand-off rules, on a ManualScheduler. */
 class VoiceClientTest {
     private val rig = ClientRig()
 

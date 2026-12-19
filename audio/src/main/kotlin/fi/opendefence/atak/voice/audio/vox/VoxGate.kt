@@ -9,7 +9,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The high-pass's corner (VOICE-ROADMAP §1.3): hum, handling rumble and DC stay out of the level, and speech's formants
+ * The high-pass's corner: hum, handling rumble and DC stay out of the level, and speech's formants
  * lose nothing. The response is -47 dB at 10 Hz, -19.1 at 50 (mains), -7.8 at 100, -3.0 at 150, -0.26 at 300, and 0
  * from 1 kHz.
  */
@@ -63,7 +63,7 @@ private fun dbfs(
 ): Double = 10 * log10(energy / samples) - FULL_SCALE_DB
 
 /**
- * VOX's level gate (VOICE-ROADMAP §1.3, M6b), fed the armed record's frames one at a time ([frame]). A frame's level is
+ * VOX's level gate, fed the armed record's frames one at a time ([frame]). A frame's level is
  * taken after a [HPF_HZ] high-pass, and the gate detects speech as Mumble's clients do, by that level against two
  * thresholds the detector sets ([startAt]), with no noise floor. A frame is loud at or over [threshold]: the start
  * threshold ([start]) while the gate is closed, the lower continue threshold ([keep]) while it is open. Two loud frames

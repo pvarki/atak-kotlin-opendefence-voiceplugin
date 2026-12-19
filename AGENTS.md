@@ -81,11 +81,11 @@ ATAK Kotlin plugin template.
     list.
   - composition: `VoicePlugin` (root A, ATAK's process) and `VoiceService` (root B, the APK process).
 - Allowed directions: `:app` → `:core`, and `:audio` only through `<pkg>.audio.ipc`; `:audio` → nothing of ours.
-- Contracts: the binder `IVoicePlant`/`IVoiceListener` (plan §2.4; one APK, so no AIDL versioning);
-  `VoiceClient` (plan §2.5); the plugin entry `IPlugin` with a pane and a toolbar item; ODMain's in-ATAK API
+- Contracts: the binder `IVoicePlant`/`IVoiceListener` (one APK, so no AIDL versioning);
+  `VoiceClient`; the plugin entry `IPlugin` with a pane and a toolbar item; ODMain's in-ATAK API
   version 1, the thumb bar only (ODMain's `contract/IN-ATAK.md`; `OdMainBar`, carried by `OdMainLink`). Never
   `AbstractPlugin`, `DropDownMapComponent` or `DropDownReceiver`.
-- Seam rules (plan §2.6): only `:audio` touches the microphone, speaker, SCO, audio focus or Bluetooth; exactly
+- Seam rules: only `:audio` touches the microphone, speaker, SCO, audio focus or Bluetooth; exactly
   one routing decision, `TxController.deliver()`; the binder is signer-pinned both ways; the APK UID has no
   `INTERNET`.
 - ATAK's bus (AtakBroadcast) is untrusted input: any app can put a message on it through `ATAKActivity`'s
@@ -97,7 +97,7 @@ ATAK Kotlin plugin template.
   10 s, and dispatch as the user through ATAK. Nothing that wipes, changes settings, imports or deletes is
   reachable by voice.
 - Do not copy: the ATAK SDK samples (SDK licence section 6), the GPL-3.0 atak-civ examples, or XVoice code other
-  than the files plan §3.1 ports, each with its `Derived from` header and the NOTICE entry.
+  than the files already ported, each with its `Derived from` header and the NOTICE entry.
 - Tripwire: `git grep -nE '^import (androidx?|dalvik|com\.atak|com\.atakmap|gov\.tak)\.' -- core/` prints nothing.
 
 ## Crown jewels
@@ -151,11 +151,11 @@ ATAK Kotlin plugin template.
 - takdev 3.6.0 and 3.7.0 add `installRequiredNdk`, which starts the Android SDK's sdkmanager on CI; the build turns
   it off. Voice has no native code.
 - No coroutines: one single-thread executor per role (`odvoice-core`, `odvoice-audio`), plus the session,
-  capture, playback and output threads (plan §11.3). `odvoice-audio`, `odvoice-capture`, `odvoice-play` and
-  `odvoice-out` run at `THREAD_PRIORITY_URGENT_AUDIO`: each blocks between turns, a turn waits only with a bound, and
+  capture, playback and output threads, each state with one owner. `odvoice-audio`, `odvoice-capture`, `odvoice-play`
+  and `odvoice-out` run at `THREAD_PRIORITY_URGENT_AUDIO`: each blocks between turns, a turn waits only with a bound, and
   nothing re-posts itself without a delay. `odvoice-out` lives from the first track open to the attach's teardown;
   it writes 10 ms at a time with a blocking write, so the device paces it, and parks while no track plays and after
-  a write that did not block. One exception to §11.3's one owner per state: the speakers' queues, the tone and the
+  a write that did not block. One exception to one owner per state: the speakers' queues, the tone and the
   link's jitter cushion, which `odvoice-play` and `odvoice-out` both write under one short lock (no allocation,
   logging, IPC or blocking inside).
 - Gradle never verifies `files()`, `fileTree()` or `apply(from)`; the fences refuse them, apart from takdev's
@@ -232,7 +232,7 @@ ATAK Kotlin plugin template.
 - ODVoice's own files carry no licence header. A file derived from an open-source project keeps that project's SPDX
   identifier and a `Derived from <project> <path> at <commit>` header with the copyright and "modified by
   OpenDefence", and NOTICE lists the project. A third-party file taken unchanged keeps its own header.
-- Sources are Kotlin and build scripts `.kts` only. TLS uses the platform's PKIX with explicit anchors (plan §4.3),
+- Sources are Kotlin and build scripts `.kts` only. TLS uses the platform's PKIX with explicit anchors,
   so it needs no custom trust; its in-memory key stores are the deny scan's reviewed exceptions in `:core`.
 - The deny scan is the hard stop over the entry points `gradle/class-scan-rules.txt` (the template's, shared by
   every OpenDefence plugin) enumerates in the JDK, Android, Kotlin and ATAK: reflection, class loading, process

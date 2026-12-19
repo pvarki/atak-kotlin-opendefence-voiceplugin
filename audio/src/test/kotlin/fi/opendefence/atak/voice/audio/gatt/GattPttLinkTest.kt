@@ -59,7 +59,7 @@ private class FakePort(
 }
 
 /**
- * The reader's link (plan §11.2, §11.4) on the manual clock: up only once the device confirmed the subscription,
+ * The reader's link on the manual clock: up only once the device confirmed the subscription,
  * reported down once per loss, the reconnect backoff, Bluetooth off and on, and nothing from an older connection or
  * after the close.
  */

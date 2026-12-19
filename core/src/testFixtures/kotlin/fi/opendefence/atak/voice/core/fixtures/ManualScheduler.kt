@@ -13,7 +13,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * A single-thread scheduler driven by the test (plan §11.8). Every task, delayed or not, waits in the queue
+ * A single-thread scheduler driven by the test. Every task, delayed or not, waits in the queue
  * until the test calls [runUntilIdle] or [advance], and runs on the test's thread. Time is virtual and starts
  * at 0 ms. Other threads may submit while the test pumps; after shutdown, submissions are rejected, as from a
  * real executor.

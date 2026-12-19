@@ -43,7 +43,7 @@ private const val PTT_ADDRESS = "00:11:22:33:44:55"
 private const val REFRACTORY_MARGIN_MS = 100L
 
 /**
- * The voice service on a device (plan §11.8; run by hand). Which cases run depends on the test APK's
+ * The voice service on a device (run by hand). Which cases run depends on the test APK's
  * signer: with the takDebugKey settings it is the SDK development key, the debug pin, and the attached-caller cases
  * run; with the platform debug key (no settings, or -PforeignTestSigner=true) the service refuses this caller, and
  * the foreign-signer case runs. Against the release build type (-PreleaseCandidateTest=true) the SDK-signed test APK
@@ -237,7 +237,7 @@ class VoiceServiceTest {
         val squatter = checkNotNull(rig.bind().await()) // a second app; another UID would fail the gate as well
         plugin.attach(listener)
         plugin.setCanTalk(true)
-        plugin.setCanTalk(false) // ATAK's teardown (plan §11.5 f, step 3), then its unbind
+        plugin.setCanTalk(false) // ATAK's teardown, then its unbind
         atak.unbind()
         squatter.pttDown(INPUT_SCREEN) // onUnbind never ran: the squatter keeps the service alive
         assertEquals(PTT_DENIED, listener.ptt.poll(WAIT_MS, TimeUnit.MILLISECONDS))
@@ -343,7 +343,7 @@ class VoiceServiceTest {
         plugin.attach(listener)
         plugin.setCanTalk(true)
         val reader = selectReader(plugin)
-        plugin.setCanTalk(false) // ATAK's teardown (plan §11.5 f, step 3), with the device still selected
+        plugin.setCanTalk(false) // ATAK's teardown, with the device still selected
         atak.unbind()
         local(squatter).gatt(reader, true)
         assertEquals(PTT_DENIED, listener.ptt.poll(WAIT_MS, TimeUnit.MILLISECONDS))

@@ -11,7 +11,7 @@ import android.os.Looper
 import android.util.Log
 
 /**
- * Watches Android's default network and calls [onChange] on the main thread once per change (plan §3.1), so
+ * Watches Android's default network and calls [onChange] on the main thread once per change, so
  * the voice client redials at once instead of waiting for its read timeout:
  * - a swap from one network to another, such as Wi-Fi to LTE;
  * - a network that comes back after a loss, such as leaving airplane mode;
@@ -109,7 +109,7 @@ class NetworkAvailabilityWatcher(
     }
 
     private companion object {
-        // A cellular bounce or a Wi-Fi reassociation fires 3-5 callbacks within about 200 ms (plan §11.7).
+        // A cellular bounce or a Wi-Fi reassociation fires 3-5 callbacks within about 200 ms.
         const val DEBOUNCE_MS = 250L
 
         // About the time Android needs to bring up the cellular default route after Wi-Fi goes.

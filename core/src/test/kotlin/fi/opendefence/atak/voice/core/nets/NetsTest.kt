@@ -20,7 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Plan §5.4 and §11.2, against the tree the voice server keeps (PV channels.py at 841f2da). */
+/** Nets against the tree the voice server keeps (the platform's channels.py at 841f2da). */
 class NetsTest {
     private val nets = Nets()
 

@@ -4,7 +4,7 @@ import fi.opendefence.atak.voice.core.Link
 import fi.opendefence.atak.voice.core.VoiceState
 
 /**
- * One row of the pane's net tree (plan §5.4): a container heading, or a net with what the user
+ * One row of the pane's net tree: a container heading, or a net with what the user
  * can do there. [name] is the last part of [path]; the heading above and the indent ([depth]) tell `Teams/Red`
  * from a mission called Red.
  */
@@ -28,7 +28,7 @@ internal data class NetRow(
     /** The server reports our listener here. */
     val heard: Boolean = false,
     /**
-     * Asked for, and the core reports listening here blocked until the next flush (plan §11.6): "No access". A net
+     * Asked for, and the core reports listening here blocked until the next flush: "No access". A net
      * whose permission answer has not arrived yet is not blocked.
      */
     val blocked: Boolean = false,

@@ -15,7 +15,7 @@ import fi.opendefence.atak.voice.audio.ipc.armIntent
 import fi.opendefence.atak.voice.audio.ipc.plantIntent
 
 /**
- * How long after its bind the client still arms the service (plan §11.4): Android's 10 s from the bind (see
+ * How long after its bind the client still arms the service: Android's 10 s from the bind (see
  * [PlantClient]), less the arm's own way to the service's startForeground.
  */
 internal const val ARM_FRESH_MS = 8_000L
@@ -23,7 +23,7 @@ internal const val ARM_FRESH_MS = 8_000L
 /** After the first AUDIT `vox_stray_corrected`, at most one more this often, with the count: the service's limit. */
 internal const val STRAY_LOG_EVERY_MS = 60_000L
 
-/** Where the binder to the voice service stands, as the pane shows it (plan §11.6). */
+/** Where the binder to the voice service stands, as the pane shows it. */
 internal enum class PlantLink {
     /** Not bound, or the service's process died; BIND_AUTO_CREATE brings it back. */
     UNBOUND,
@@ -39,7 +39,7 @@ internal enum class PlantLink {
 }
 
 /**
- * The plugin's side of the voice binder (plan §2.4, §11.2, §11.3), in ATAK's process. It binds the service in
+ * The plugin's side of the voice binder, in ATAK's process. It binds the service in
  * [pkg], the plugin's own APK, by explicit component, and only after the package's signer matched one of [pins]
  * ([signedBy]; production: `PackageManager.hasSigningCertificate` with `CERT_INPUT_SHA256`). No pin, or no
  * match, logs AUDIT `service_signer_rejected` and binds nothing: it fails closed.
@@ -72,7 +72,7 @@ internal enum class PlantLink {
  * never rebound in a loop.
  *
  * Callbacks: [onTx] and [keying] run on the binder thread that delivered the frame or the PTT state, so the voice
- * client, which posts both to its own thread, gets a press's start and end in order with its frames (D41's key-up
+ * client, which posts both to its own thread, gets a press's start and end in order with its frames (the key-up
  * beacons); [onLink], [onPtt], [onDevice], [onFault] and [onVox] run on main, through [post]. [onPtt] never gets
  * PTT_PRIMING, which is no PTT face, and [onVox] gets only the states the binder defines. [bindService] and
  * [unbindService] are the platform's calls for the plugin's one bind intent; [wrap] turns the client's listener
@@ -140,7 +140,7 @@ internal class PlantClient(
 
     /**
      * Main: the stop and voice off let the service go. It may stay up for another client, and its onUnbind runs only
-     * once every client has gone (plan §11.5 f): can-talk false, no PTT device, no scan and no locked volume key first,
+     * once every client has gone: can-talk false, no PTT device, no scan and no locked volume key first,
      * then the unbind. Each step runs guarded, so one that throws skips none of the others.
      */
     fun letGo() {
@@ -170,7 +170,7 @@ internal class PlantClient(
         }
     }
 
-    /** From odvoice-core only, except in teardown once the voice client has gone quiet (plan §11.3). */
+    /** From odvoice-core only, except in teardown once the voice client has gone quiet. */
     fun setCanTalk(on: Boolean) = call { it.setCanTalk(on) }
 
     fun setTones(on: Boolean) = call { it.setTones(on) }
@@ -185,8 +185,8 @@ internal class PlantClient(
 
     /**
      * Main: VOX runs against the user's stored wish (VoicePlugin), so its switch goes off again, with AUDIT
-     * `vox_stray_corrected`: any code under ATAK's UID can turn VOX on (plan P19), and a switch-off can be lost.
-     * Limited as the service limits its lines (plan §11.6): the first at once, then at most one per
+     * `vox_stray_corrected`: any code under ATAK's UID can turn VOX on, and a switch-off can be lost.
+     * Limited as the service limits its lines: the first at once, then at most one per
      * [STRAY_LOG_EVERY_MS] with the count since the last, so a caller that turns VOX on in a loop cannot rotate it out
      * of logcat. A report already on its way when the user turned VOX off is corrected, and counted, too.
      */
@@ -338,7 +338,7 @@ internal class PlantClient(
         post(guardedTask("voice service event") { if (gen == bindGen) block() })
     }
 
-    /** The callbacks of one generation; every one is dropped once a newer bind exists (plan §11.3). */
+    /** The callbacks of one generation; every one is dropped once a newer bind exists. */
     private inner class Listener(
         private val gen: Int,
     ) : IVoiceListener {

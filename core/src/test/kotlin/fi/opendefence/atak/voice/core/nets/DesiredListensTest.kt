@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `desiredListens` (plan §5.4, §11.2) over the tree the voice server keeps (PV channels.py at 841f2da): Guard by
+ * `desiredListens` over the tree the voice server keeps (PV channels.py at 841f2da): Guard by
  * default, missions by Enter, and the team and role nets named exactly as the server names them.
  */
 class DesiredListensTest {

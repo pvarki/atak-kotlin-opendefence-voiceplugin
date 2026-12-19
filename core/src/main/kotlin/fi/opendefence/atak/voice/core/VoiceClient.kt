@@ -17,14 +17,14 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * The single API to the voice link (plan §2.5, §11.2): one session at a time to one host.
+ * The single API to the voice link: one session at a time to one host.
  *
- * Every mutable field belongs to [scheduler], a single-thread executor (`odvoice-core`, plan §11.3): public
+ * Every mutable field belongs to [scheduler], a single-thread executor (`odvoice-core`): public
  * calls and session events are posted to it, and [onState] and [onVoice] run on it. Each dial gets a new
  * generation, and an event from an older one is dropped. [dial] runs on that thread before every dial, so a
  * re-enrolled key or a changed truststore applies on the next dial, and no field keeps the key.
  *
- * The link follows plan §11.4. Every transition out of SYNCED publishes `canSpeak = false` before anything
+ * Every transition out of SYNCED publishes `canSpeak = false` before anything
  * else. The wanted net and the wanted listens survive drops: after every sync, permission answer and flush, the
  * client joins the net and adds each listener once it may, one at a time, and removes every listener nobody wants.
  * We talk only in the wanted net, the one the user last joined ([join]). Once the client reads that the server placed
@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit
  *
  * [timing] turns on the M2 measurement lines ([logTiming]): each voice packet written and read. Debug builds only.
  *
- * The link keeps the CPU awake through [awake] (D28, VOICE-FIELD-PLAN), so the Ping and the timeouts run on time on
+ * The link keeps the CPU awake through [awake], so the Ping and the timeouts run on time on
  * a locked phone and Murmur, which drops a client silent for 30 s, keeps the session: for [DIAL_AWAKE_MS] from each
  * dial, the key's load, the connect and the handshake's read bound; from the handshake for that bound, and from the
  * sync for a Ping period, each with [AWAKE_SLACK_MS], renewed at each Ping; through the first [AWAKE_ATTEMPTS]
@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit
  * [MumbleSession.PING_MS]: a mobile radio then idles between Pings, at the cost of waking up for a pause's first
  * words.
  *
- * Key-up beacons (D41, VOICE-250MS-PLAN): a voice packet with an empty payload that is not a terminator
+ * Key-up beacons: a voice packet with an empty payload that is not a terminator
  * ([MumbleVoicePacket.buildKeyUp]) says a speaker pressed and their audio is on its way, so a listener can get its
  * output ready. From [keyUp] until the burst's first frame, [unkey] or [BEACON_MAX_MS], one goes out every [BEACON_MS]
  * while canSpeak holds, the sequence moved on by that time; a train no audio followed just ends: a key-up is no
@@ -73,7 +73,7 @@ class VoiceClient(
     private val network: () -> Boolean = { true },
     /** Keeps the CPU awake for this many ms from now, or lets it sleep at 0; on the core thread. */
     private val awake: (ms: Long) -> Unit = {},
-    /** Whether [keyUp] sends beacons: D41's fleet switch. */
+    /** Whether [keyUp] sends beacons: the fleet's key-up switch. */
     private val beacons: Boolean = false,
     /** The plugin's version, sent with [RELEASE] so the server sees who runs what. */
     private val version: String = "",
@@ -138,7 +138,7 @@ class VoiceClient(
 
     /**
      * "(Re)connect now", from any thread; returns at once. Redials from every state except a LONG backoff,
-     * whose timer it keeps, so the client never fights the server's agent (plan §5.3). Does nothing after
+     * whose timer it keeps, so the client never fights the server's agent. Does nothing after
      * [disconnect].
      */
     fun connect() {
@@ -432,7 +432,7 @@ class VoiceClient(
         }
     }
 
-    // The standing join ends with the user's net (P26): whatever later holds that path is not the net the user chose,
+    // The standing join ends with the user's net: whatever later holds that path is not the net the user chose,
     // so nothing joins it again, and talk waits for the user's next join. Root A forgets the stored net.
     private fun lose() {
         lost = wanted
@@ -449,7 +449,7 @@ class VoiceClient(
         if (link != Link.SYNCED) return
         val who = packet.session.toInt()
         // A key-up, from the joined net or a listened one. Murmur also relays shouts and whispers, which Whisper gates,
-        // not Speak (VOICE-250MS-PLAN V22): those that reach this phone's own channel or this phone come as SHOUT or
+        // not Speak: those that reach this phone's own channel or this phone come as SHOUT or
         // WHISPER, no key-up, but a shout at a net it listens to comes as LISTEN and keys up. The platform grants
         // Whisper only with Speak, so only those who may speak in that net can.
         if (packet.opusPayload.isEmpty() && !packet.terminator) {
@@ -720,7 +720,7 @@ class VoiceClient(
         /** The least time between two of our UserStates: Murmur's default messagelimit is 1 per second. */
         const val SELF_STATE_GAP_MS = 1_000L
 
-        // Mumble 1.4.0: listeners work, and Murmur keeps the legacy voice framing (plan §5.3).
+        // Mumble 1.4.0: listeners work, and Murmur keeps the legacy voice framing.
         private const val PROTOCOL_1_4_0 = 0x0001_0400
         private const val RELEASE = "OpenDefence Voice"
 

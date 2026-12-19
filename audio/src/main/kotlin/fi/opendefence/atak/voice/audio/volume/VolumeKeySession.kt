@@ -19,7 +19,7 @@ import java.util.concurrent.Executor
 internal const val UNKNOWN_UID = -1
 
 /**
- * Volume up as a PTT key outside ATAK's window (VOICE-ROADMAP M11, D10): with the phone locked, or another app in front.
+ * Volume up as a PTT key outside ATAK's window: with the phone locked, or another app in front.
  * A media session that fakes a remote playback takes the volume keys there: a framework MediaSession with
  * setPlaybackToRemote over a relative VolumeProvider, in STATE_PLAYING. While it exists, the volume keys change no
  * volume in any app, and media buttons that reach it do nothing. Whether a phone sends +1 at the press and 0 at the
@@ -37,7 +37,7 @@ internal const val UNKNOWN_UID = -1
  * and removes with the state that decided them, and each adjustment with its direction, caller and whether it was
  * taken.
  *
- * Security (D10): a new input that can key the microphone while ATAK is not in front, the screen off included. The uid
+ * Security: a new input that can key the microphone while ATAK is not in front, the screen off included. The uid
  * filter stops only callers that name themselves: any installed app, with no permission, can hand its own window a
  * volume key, which the framework code in that app passes on as the system's (AOSP PhoneWindow.onKeyDown, then
  * MediaSessionRecord.adjustVolume), so the session sees uid 1000 and cannot tell it from a press. Any app can so key

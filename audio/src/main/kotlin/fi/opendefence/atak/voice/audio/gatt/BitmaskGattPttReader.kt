@@ -20,7 +20,7 @@ import java.util.UUID
 import java.util.concurrent.ScheduledExecutorService
 
 /**
- * One BLE PTT device family (plan §11.2): the scanner shows a device that advertises [service] or whose name starts
+ * One BLE PTT device family: the scanner shows a device that advertises [service] or whose name starts
  * with [namePrefix]; the reader subscribes to [characteristic] in [service], and the PTT is down while the bit
  * [pttMask] of a notification's first byte is set. One mask per family: other buttons are not read.
  */
@@ -46,7 +46,7 @@ internal fun retryDelayMs(attempt: Int): Long =
     if (attempt >= DIRECT_RETRIES) AUTO_CONNECT_RETRY_MS else (FIRST_RETRY_MS shl attempt).coerceAtMost(MAX_DIRECT_RETRY_MS)
 
 /**
- * The masked bit of one characteristic's notifications as PTT edges (plan §11.2): [onPtt] fires only when the bit
+ * The masked bit of one characteristic's notifications as PTT edges: [onPtt] fires only when the bit
  * changes, so a device that repeats its state, or changes another bit, sends no edge. Starts released; a new link
  * starts a new one.
  */
@@ -75,12 +75,12 @@ internal interface PttReader {
 }
 
 /**
- * The BLE PTT reader of one device (plan §11.2, P12): only [address], the one the user selected, is ever opened.
+ * The BLE PTT reader of one device: only [address], the one the user selected, is ever opened.
  * [GattPttLink] holds its rules; this class gives it the platform's GATT calls over LE and posts the platform's
  * callbacks to it. Notifications and CCCD answers count only for the one characteristic subscribed to, by its handle
  * (instanceId) and UUID. The default connection parameters stay: no high-priority request.
  *
- * The device is never bonded: its GATT link is unauthenticated (the residual risk is N9). Without BLUETOOTH_CONNECT
+ * The device is never bonded: its GATT link is unauthenticated, an accepted residual risk. Without BLUETOOTH_CONNECT
  * it logs one WARNING and keeps retrying, so the device connects once the grant is there.
  *
  * Threads: [open], [close], [bluetooth] and the link's work run on [scheduler], odvoice-audio; the platform's GATT

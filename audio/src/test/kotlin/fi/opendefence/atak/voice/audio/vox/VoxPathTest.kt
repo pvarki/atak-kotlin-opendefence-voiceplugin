@@ -31,7 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.fail
 
 /**
- * VOX's whole path (VOICE-ROADMAP M6c), from the armed record's reads to the packets: a real CaptureLoop with VOX's
+ * VOX's whole path, from the armed record's reads to the packets: a real CaptureLoop with VOX's
  * detector and gate, a real Vox, a PttDispatcher with the service's cap and TxRig's TxController, wired as VoiceService
  * wires them, the capture thread's posts to the audio thread and VOX's reports to the detector's summary included. The
  * test is the wired headset's microphone, which hears a quiet room and two utterances ([sound]), and the clock: the

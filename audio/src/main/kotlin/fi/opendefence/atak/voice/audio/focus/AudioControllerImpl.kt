@@ -21,7 +21,7 @@ private const val VOICE_VOLUME_FLOOR_SHARE = 0.2
  * It restarts with every burst, so it need only cover one reply gap: nearly every one on busy professional channels
  * (fire and ambulance radio: median 0.7 s, p90 2.1 s) and an estimated 95% on slow ones (en-route ATC: p95 9-11 s).
  * 10 s is also the top of OMA PoC's conversation timer and Zebra PTT Express's default reply window
- * (VOICE-LATENCY-PLAN). The warm track's silence keeps Android, which drops an idle communication mode 6 s after the
+ *. The warm track's silence keeps Android, which drops an idle communication mode 6 s after the
  * app's last audio, from taking the mode back meanwhile.
  */
 internal const val WARM_WINDOW_MS = 10_000L
@@ -68,7 +68,7 @@ internal class SystemAudio(
  * Every other route engages on entering: SCO needs the mode, and only the speaker was measured without it.
  *
  * On the fast routes ([fastRoute]: the speaker, wired and USB without SCO, where playback is the fast track) the
- * controller never sets the call mode, for playback or for transmit, and selects no speaker (D51, VOICE-250MS-PLAN):
+ * controller never sets the call mode, for playback or for transmit, and selects no speaker:
  * each entry into the mode mutes the media strategy, the fast track's, for 2 s (AudioPolicyManager::setPhoneState),
  * and the fast track needs nothing of the call path. Focus, the cool-down and the volume floor apply there as
  * everywhere.
@@ -79,7 +79,7 @@ internal class SystemAudio(
  * restore puts the volume back only while it is still the raised one: a volume the user changed is left alone.
  * Android keeps a volume per output and sets only the current one's, so the floor is raised per stream and output,
  * and each raise is put back while its output is current: at the give-back, or later, once its output is current again
- * outside a conversation ([onOutput]); never onto another output (D53, VOICE-250MS-PLAN). An output voice moves to in a
+ * outside a conversation ([onOutput]); never onto another output. An output voice moves to in a
  * conversation gets its floor at the next engage, once the track plays there: until then the playing track holds the
  * stream's volume on the output it was on. A raise still waiting when this service ends stays: no app can reach an output that
  * is not current. Bluetooth SCO gets no floor: the call stream's volume is the headset's only once SCO audio runs,
@@ -99,7 +99,7 @@ internal class SystemAudio(
  * track, which plays silence through the cool-down, goes with them. [coolDownMs] is [WARM_WINDOW_MS], or SCO's
  * shorter hold where the route needs SCO, as no track plays during that one to keep the mode.
  *
- * VOX's armed record on SCO keeps the mode between bursts ([holdMode]; never on the fast routes, D51): apart from focus
+ * VOX's armed record on SCO keeps the mode between bursts ([holdMode]; never on the fast routes): apart from focus
  * and not [warm], so no give-back withdraws it, nor does a fast route's engage. Only its release, once no direction
  * runs or cools down, and [returnToIdle] do.
  */
@@ -150,7 +150,7 @@ internal class AudioControllerImpl(
 
     override fun enterTx(): Boolean {
         if (tx) return true
-        // Not logged here: a refused press logs its own denial, and a refused VOX open stays quiet (VOICE-ROADMAP M6c).
+        // Not logged here: a refused press logs its own denial, and a refused VOX open stays quiet.
         if (!rx && !cooling && !system.requestFocus()) return false
         // Playback holds focus already, but a cold burst may be playing without the mode.
         if (rx) engageForPlayback() else engage()
@@ -174,7 +174,7 @@ internal class AudioControllerImpl(
     }
 
     /**
-     * Playback that played nothing ended: a key-up's run that no audio reached (D41). Nobody spoke, so nothing waits
+     * Playback that played nothing ended: a key-up's run that no audio reached. Nobody spoke, so nothing waits
      * for a reply: focus, the mode and the volume go back at once, unless transmit runs, or a cool-down is owed (the run
      * began in one, or a transmit ended under it), which then comes as after exitRx. True when that cool-down came with
      * no transmit running: its warm track is the caller's to open, as a transmit's end opens one.

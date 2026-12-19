@@ -29,7 +29,7 @@ import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.identity.Username
 
 /**
- * The plugin's pane (plan §11.6), laid out after TAK-XVoice's main view
+ * The plugin's pane, laid out after TAK-XVoice's main view
  * and its pages (pane.xml), one page at a time:
  * - Main: beside the title, the connection line and its status dot ([dotOf]); under the header, the problem strip
  *   (the link's hint, and the service's faults, with "Allow microphone" on FAULT_MIC_PERMISSION), pinned so it always
@@ -50,7 +50,7 @@ import fi.opendefence.atak.voice.core.identity.Username
  *   ([volumeKeyPtt]), off by default, with a hint that volume up then talks in ATAK, other apps and locked, the
  *   "Headset PTT" switch ([headsetPtt]), off by default, with a hint that a Bluetooth headset's talk button then
  *   talks, and VOX's switch
- *   ([vox]), off until the user turns it on there (D2), with a hint that says what VOX does and costs (D4, P21), and
+ *   ([vox]), off until the user turns it on there, with a hint that says what VOX does and costs, and
  *   VOX's sensitivity, a slider from Less to More with a Default that restores the default position
  *   ([voxSensitivity], when the thumb is released or a key or TalkBack moves it); Server holds the TAK server for
  *   voice in use with its Change ([chooseServer]), enabled while two or more Deploy App servers are connected, then
@@ -61,7 +61,7 @@ import fi.opendefence.atak.voice.core.identity.Username
  * net the server took the session out of, or that went away, as "No longer in <path>" until the user joins a net.
  * The pane opens on Main every time ([home]).
  *
- * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML (P7). Server text
+ * Main thread only. Every text goes through TextView.setText(String): plain text, never HTML. Server text
  * arrives cleaned by the core; device names come from the devices' own advertising and addresses show redacted.
  * [ptt] gets true on the press and false on the release, once each. Only lifting the finger releases it: the PTT sits
  * in Main's scroll (by design: a swipe that starts on the PTT presses it rather than scrolls), and on the

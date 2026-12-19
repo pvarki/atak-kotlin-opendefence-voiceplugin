@@ -17,7 +17,7 @@ import fi.opendefence.atak.voice.audio.TAG
 import java.util.concurrent.Executor
 
 /**
- * Picks the output for playback in one fixed order (plan §1): Bluetooth, wired, speaker, earpiece. There is no
+ * Picks the output for playback in one fixed order: Bluetooth, wired, speaker, earpiece. There is no
  * route preference in v1. Of a headset's two Bluetooth outputs SCO wins over A2DP: BtAudioPolicy then says it
  * needs SCO, playback runs over SCO, and audio policy suspends A2DP meanwhile. A device that only the communication
  * device can select (LE Audio, a hearing aid) gets no explicit route rather than the speaker, so the net never plays

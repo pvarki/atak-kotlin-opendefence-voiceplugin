@@ -102,7 +102,7 @@ private class Clip(
 }
 
 /**
- * VOX's gate on recorded speech (VOICE-ROADMAP M6b, the acceptance as tested): the regression set in resources/vox,
+ * VOX's gate on recorded speech (the acceptance as tested): the regression set in resources/vox,
  * whose SOURCES.md gives each clip's source, reader, text and cut. Each clip is upsampled to 48 kHz, its active level
  * after the reference high-pass set to -26 or -32 dBFS (14 or 8 dB over the default start threshold), and laid over
  * seeded white, pink or brown noise at -70, -60 or -55 dBFS, under the continue threshold as any noise over the start

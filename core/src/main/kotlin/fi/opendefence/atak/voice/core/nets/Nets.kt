@@ -7,14 +7,14 @@ import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.core.wire.Mumble
 
 /**
- * Murmur's channel tree, its users and our permissions, as one session sees them (plan §5.4, §11.2). Coded
+ * Murmur's channel tree, its users and our permissions, as one session sees them. Coded
  * against the voice server's tree at PV `mumble/src/mumblermapi/channels.py` (841f2da): `Units/`, `Missions/`
  * (with `Guard`), `Teams/` and `Roles/` under the root.
  *
  * - A net is addressed by its full path, such as `Teams/Red`, so the same name in two branches is two nets.
  * - The root and its direct children, the containers, are never nets: the root means "no net".
  * - A temporary channel, and any below it, has no path, so it is never a net: Murmur's root ACL lets any enrolled user
- *   make one and the platform makes none, so one could take the path of a net that went away (P26). The session in
+ *   make one and the platform makes none, so one could take the path of a net that went away. The session in
  *   one is in no net.
  * - Membership comes only from PermissionQuery replies. A join the server refused, or a net it moved us out of,
  *   blocks joining that path until the next flush; a listener it refused or stopped blocks listening there. So
@@ -260,9 +260,9 @@ internal class Nets {
 }
 
 /**
- * The nets to follow by listening (plan §5.4, §11.2): root A recomputes this on every state and calls
+ * The nets to follow by listening: root A recomputes this on every state and calls
  * `VoiceClient.listen` for the difference. It never joins anything, so transmitting anywhere takes a deliberate
- * join (N6, safe default).
+ * join (a safe default).
  *
  * - `Missions/Guard` whenever the tree has it, so root A needs no Guard special case;
  * - every other `Missions/<name>` with Enter or Listen: the server admits a TAK mission's subscribers, and grants

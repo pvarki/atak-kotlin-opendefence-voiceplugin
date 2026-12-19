@@ -30,8 +30,8 @@ internal fun permissionsToAsk(
 /**
  * Asks for the APK's runtime permissions: the microphone to transmit, Bluetooth for a headset and a BLE PTT, the scan
  * to find the PTT, notifications for the foreground service's notification. These permissions belong to the APK's
- * UID, not ATAK's, so only an activity of this APK can ask. Exported, because ATAK starts it ("Allow microphone", plan
- * §11.6). It reads no intent extras and takes no input: a caller can only make the platform show its own dialog for
+ * UID, not ATAK's, so only an activity of this APK can ask. Exported, because ATAK starts it ("Allow
+ * microphone"). It reads no intent extras and takes no input: a caller can only make the platform show its own dialog for
  * that fixed set.
  */
 class PermissionRequestActivity : Activity() {

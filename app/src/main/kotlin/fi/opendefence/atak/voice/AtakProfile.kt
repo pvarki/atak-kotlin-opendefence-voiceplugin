@@ -3,10 +3,10 @@ package fi.opendefence.atak.voice
 import android.content.SharedPreferences
 
 /**
- * The user's team colour and role as ATAK reports them in its own position reports (plan §5.4), the inputs of
+ * The user's team colour and role as ATAK reports them in its own position reports, the inputs of
  * `desiredListens`. Read from ATAK's default preferences on start and on every change of [TEAM] or [ROLE].
  *
- * N17: the SDK's docs/preferences.txt names the team key, `locationTeam` ("My Team"), but for the role only
+ * The SDK's docs/preferences.txt names the team key, `locationTeam` ("My Team"), but for the role only
  * `atakRoleTypeAction` ("My Role"), the preference screen's entry. The role is read from `atakRoleType`, the name
  * the SDK's helloworld sample reads a marker's role from. The keys are confirmed on a device: ATAK 5.8's My Team and
  * My Role write `locationTeam` and `atakRoleType`, and the `Teams/` and `Roles/` nets follow at once. Still open:

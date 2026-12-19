@@ -1,6 +1,6 @@
 package fi.opendefence.atak.voice.audio.ipc;
 
-// The service's callbacks to the plugin (plan §2.4). One-way: the service never waits on the plugin.
+// The service's callbacks to the plugin. One-way: the service never waits on the plugin.
 oneway interface IVoiceListener {
     // PTT states, reported only by the transmit state machine.
     const int PTT_IDLE = 0;
@@ -18,7 +18,7 @@ oneway interface IVoiceListener {
     const int FAULT_NOT_FOREGROUND = 4;
     // Android refused the arm's microphone foreground service; the plugin binds anew for a service it can arm.
     const int FAULT_ARM_REFUSED = 5;
-    // VOX's states (D5), at each change and at each attach.
+    // VOX's states, at each change and at each attach.
     const int VOX_OFF = 0;
     const int VOX_NO_HEADSET = 1;
     const int VOX_ARMED = 2;

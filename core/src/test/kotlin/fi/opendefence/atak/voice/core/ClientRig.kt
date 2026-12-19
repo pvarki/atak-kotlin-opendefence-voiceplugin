@@ -66,7 +66,7 @@ internal fun FakeMurmur.Peer.assertNothingSent() {
 }
 
 /**
- * A [VoiceClient] on a [ManualScheduler] (plan §11.8). Events reach it through [event], the `onEvent` seam, so
+ * A [VoiceClient] on a [ManualScheduler]. Events reach it through [event], the `onEvent` seam, so
  * each test decides exactly what the server says. The client still dials for real: to a [FakeMurmur] when a
  * test reads what the client sends, otherwise to a server that accepts TCP and never answers, so the session
  * thread posts nothing on its own while the test runs.

@@ -1,6 +1,6 @@
 # VOX regression set
 
-Twelve phrases of read speech for `VoxRegressionTest` (VOICE-ROADMAP M6b), six in Finnish and six in English, from six readers: 1.6 to 2.7 s each, cut with 100 ms either side, 28.1 s and 0.9 MB in all.
+Twelve phrases of read speech for `VoxRegressionTest`, six in Finnish and six in English, from six readers: 1.6 to 2.7 s each, cut with 100 ms either side, 28.1 s and 0.9 MB in all.
 
 ## Rules
 

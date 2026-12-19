@@ -1,7 +1,7 @@
 <resources>
     <!-- ATAK requires a single line. -->
     <string name="app_desc">PTT-puhe OpenDefencen puhepalvelimen kautta.</string>
-    <!-- Voice status in the pane (plan §11.6). -->
+    <!-- Voice status in the pane. -->
     <string name="status_no_tak_server">Yhdistä ATAK ensin TAK-palvelimeen</string>
     <string name="status_no_voice_server">Ei palvelua yhdistetyllä TAK-palvelimella</string>
     <string name="status_choose_server">Valitse TAK-palvelin puheelle</string>
@@ -19,7 +19,7 @@
     <string name="refused_not_ready">Puhepalvelin ei ole valmis</string>
     <string name="refused_full">Puhepalvelin on täynnä</string>
     <string name="refused_other">Puhepalvelin hylkäsi yhteyden</string>
-    <!-- The voice service, in the plugin APK's own process (plan §11.6). -->
+    <!-- The voice service, in the plugin APK's own process. -->
     <string name="audio_unbound">Äänipalvelu ei käynnissä: PTT ei toimi</string>
     <string name="audio_untrusted">Äänipalveluun ei luoteta</string>
     <string name="audio_refused">Äänipalvelu hylkäsi yhteyden</string>

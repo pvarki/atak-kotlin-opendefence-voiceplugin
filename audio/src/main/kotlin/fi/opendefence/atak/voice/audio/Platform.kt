@@ -16,7 +16,7 @@ internal fun ScheduledExecutorService.after(
 ): ScheduledFuture<*> = schedule(Runnable(task), ms, TimeUnit.MILLISECONDS)
 
 /**
- * At most one WARNING of a kind this often: refused binder input and failed listener calls (plan §11.6), a full
+ * At most one WARNING of a kind this often: refused binder input and failed listener calls, a full
  * playback queue, failing decoders.
  */
 internal const val WARN_EVERY_MS = 10_000L

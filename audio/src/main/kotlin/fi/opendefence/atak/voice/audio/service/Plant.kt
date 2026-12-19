@@ -35,7 +35,7 @@ private const val ARM_TOKEN_BYTES = 16
 private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 
 /**
- * The binder's side of root B (plan §2.4, §11.3, §11.5 a and f), apart from the platform: VoiceService gives it
+ * The binder's side of root B, apart from the platform: VoiceService gives it
  * the platform calls as functions, so the JVM tests reach every rule here.
  *
  * Binder threads: [attach], [setCanTalk], [setTones], [pttDown], [pttUp], [play], [prepare], [scanPtt], [selectPtt],
@@ -49,7 +49,7 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * attach the gate admitted it under is still in force when its turn comes: a call that passed the gate just before a
  * death or unbind does nothing after the teardown.
  *
- * PTT devices (plan §11.2, P12): [scan] turns the scanner on or off, and found devices go to the plugin
+ * PTT devices: [scan] turns the scanner on or off, and found devices go to the plugin
  * ([pttFound]). [openPtt] opens a reader for exactly the selected address, under a new reader id; a new selection
  * closes the old reader first, and null selects none. The reader's edges and link changes ([gatt], [gattLink]) act
  * only while their reader id is still the open reader's, so an edge already queued by a closed reader does nothing,
@@ -61,7 +61,7 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * Bluetooth goes fully off and keeps it in LE-only mode (BLE_ON), so BlePttScanner stops it itself.
  *
  * Audio thread: everything else. Each attach comes with the gate's generation; its death link and its unbind carry
- * it, so a death or unbind of an older attach does nothing (plan §11.3), and an attach whose generation is no longer
+ * it, so a death or unbind of an older attach does nothing, and an attach whose generation is no longer
  * in force when its turn comes starts nothing. A death of the current attach, its unbind, or an attach without a
  * listener stops transmit at once (abort without the tone, every input released, a lock-out too), sets can-talk
  * false, gives the audio back ([releaseAudio]) and leaves the foreground. Every attach also starts from no transmit
@@ -70,7 +70,7 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * in a live ATAK throws it too, and drops only that call. Listener calls run inside TxController's methods, so such
  * a death is posted and torn down after the method returns, never in the middle of it.
  *
- * Foreground (plan §11.4): only an arm start puts the service there. [attach] returns a new random token for each
+ * Foreground: only an arm start puts the service there. [attach] returns a new random token for each
  * attach, over the gated binder, and the plugin starts the service with it while ATAK is in front ([start]), which
  * gives that start the while-in-use grant the microphone type needs. A start whose token is the attach in force's
  * arms: without RECORD_AUDIO it reports FAULT_MIC_PERMISSION, otherwise [startForeground] starts the microphone type
@@ -88,7 +88,7 @@ private val BT_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
  * a VOX pause once the dispatcher has the press, whatever comes of it; nothing else here lifts one. VOX's sensitivity
  * goes to its detector ([voxSensitivity]).
  *
- * The volume key session ([volumeKey], VOICE-ROADMAP M11) takes the plugin's setting from [setVolumeKey], hears each arm,
+ * The volume key session ([volumeKey]) takes the plugin's setting from [setVolumeKey], hears each arm,
  * and is turned off at every attach's end, which releases its press. Its press and release ([volume]) are the APK's
  * own input, [INPUT_VOLUME], which the binder can never send, and its press lifts a VOX pause as any manual press.
  * The headset's talk button ([headsetTalk]) works the same way from [setHeadsetTalk], with its own input [INPUT_HEADSET].
@@ -359,7 +359,7 @@ internal class Plant(
         vox.attached()
     }
 
-    // The plugin arms only with the grant: without it the platform ends this start (N19), as for a foreign one. A
+    // The plugin arms only with the grant: without it the platform ends this start, as for a foreign one. A
     // refused startForeground still ended the platform's wait for it, so undoing the start is safe (no N19); it goes
     // before the fault, so the plugin never acts on the refusal while this start is still in force.
     private fun arm(startId: Int) {
