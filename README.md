@@ -109,7 +109,7 @@ device. TPP's signed APKs load only in Play or TAK.gov ATAK, so test a release t
 
 ## Vulnerabilities
 
-`vulnerabilities.yml` runs python-atak-tpp-preflight's shared scan daily, on pull requests that change dependencies, and
+`vulnerabilities.yml` runs python-tpp-preflight's shared scan daily, on pull requests that change dependencies, and
 by hand (that repository's `docs/ci.md`). A known vulnerability in what the APK ships, `app/gradle.lockfile`, fails the
 run. Update the library, or accept the advisory in `osv-scanner.toml` with an end date and a reason; either way it is a
 pull request, so a release.
@@ -117,7 +117,7 @@ pull request, so a release.
 ## TPP preflight
 
 Each pull request from a branch of this repository replays TPP's build of every ATAK line (`tpp_preflight.yml`), with
-python-atak-tpp-preflight's action (that repository's `docs/ci.md`). The job reads the ATAK SDKs from the organisation's
+python-tpp-preflight's action (that repository's `docs/ci.md`). The job reads the ATAK SDKs from the organisation's
 internal packages, `ghcr.io/pvarki/atak-civ-sdk-<line>`, which every member of the organisation can pull, and everyone
 who can push a branch here can read them through the job: membership and write access are only for people who may hold
 the SDK. Dependabot's pull requests are skipped: run the workflow by hand on that branch, after reading the change. A

@@ -33,7 +33,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
 - Lint and format: `prek run --all-files`; `./gradlew ktlintFormat`.
 - User manual: `docs/user_manual/usermanual.typ` and its `images/`, content only (`docs/user_manual/README.md`); update
   it in the same PR as any change a user sees. CI's `manual-preview` job builds the PDF as the release does, with
-  python-atak-tpp-preflight's `tpp-manual` action and OpenDefence's template; the release adds it to the TPP zips
+  python-tpp-preflight's `tpp-manual` action and OpenDefence's template; the release adds it to the TPP zips
   (MAINTAINING.md, User manual).
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
@@ -61,7 +61,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
 - TPP preflight: pull requests from this repository's own branches (not forks, not Dependabot) replay TPP's build
   (`tpp_preflight.yml`; README, TPP preflight). Anyone who can push a branch here can read the ATAK SDK through
   it: write access is only for people who may hold it.
-- Shared CI: `signed_build.yml` and `vulnerabilities.yml` only call python-atak-tpp-preflight's reusable workflows,
+- Shared CI: `signed_build.yml` and `vulnerabilities.yml` only call python-tpp-preflight's reusable workflows,
   pinned by full sha. Change what they do there (that repository's `docs/ci.md`).
 - Product names stay in `devices/`: `git grep -n -i -E -e 'aina|pryme|samsung' --and --not -e '^// Derived from TAK-XVoice ' -- audio/src/main ':(exclude)audio/src/main/**/devices/**'`
   prints nothing. The provenance headers keep XVoice's paths, its `aina` package among them.
@@ -175,7 +175,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   (`CREDENTIAL`), and keep detect-secrets' exceptions for Kotlin sources in `.secrets.baseline`. `tpp-check` points
   at both, and finds missing POM trust lines, without a build.
 - The SDK's manual template (`formatting.typ`, `titlepage.svg`, its fonts) may not be redistributed either:
-  `no-binaries` refuses it. The manual uses OpenDefence's template, which python-atak-tpp-preflight ships.
+  `no-binaries` refuses it. The manual uses OpenDefence's template, which python-tpp-preflight ships.
 - TPP builds in devkit mode (`takrepo.force`, `.url`, `.user`, `.password` and `.snapshot`, written into
   gradle.properties): takdev and the SDK (`com.atakmap.app.civ.common:api` and `:javadoc`, and `:coreRules`, `:mapping`
   and `:apk` from `com.atakmap.app.civ.release` in TPP's production builds, `.sdk` for debug, `.odk` otherwise, and

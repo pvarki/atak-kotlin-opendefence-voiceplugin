@@ -15,7 +15,7 @@ item says what happens and what to do. Observed on ATAK-CIV 5.6, 5.7 and 5.8.
     A POM runs no code, and any dependency it adds or changes still needs its own verified entry. A trusted POM is not
     verified locally either.
   - Before each submission, after a build that resolves every configuration, run `tpp-check`
-    (python-atak-tpp-preflight) on the checkout. It prints the trust lines still missing. Without it, each missing
+    (python-tpp-preflight) on the checkout. It prints the trust lines still missing. Without it, each missing
     line costs a TPP round.
   - If a pre-commit hook keeps verification strict, let it accept exactly that form and nothing wider.
   - Once TAK's sha256 for such a POM is known, add it as an `also-trust` under the POM's own entry and remove the trust

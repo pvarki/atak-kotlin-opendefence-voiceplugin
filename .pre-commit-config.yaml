@@ -138,7 +138,7 @@ repos:
         args: [--negate]
         files: '^gradle/wrapper/gradle-wrapper\.properties$'
       # SDK files, keys and build outputs never enter git (SDK licence section 6), nor the SDK's user manual template
-      # and its fonts. The manual's own template comes from python-atak-tpp-preflight (docs/user_manual/README.md).
+      # and its fonts. The manual's own template comes from python-tpp-preflight (docs/user_manual/README.md).
       - id: no-binaries
         name: No SDK files, keys or build outputs
         language: fail

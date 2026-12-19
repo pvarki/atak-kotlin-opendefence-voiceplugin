@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - name: Zip the pull request as the release does
         run: git archive --format=zip --prefix=preview/ -o "$RUNNER_TEMP/preview.zip" HEAD
-      - uses: pvarki/python-atak-tpp-preflight/.github/actions/tpp-manual@26a0ac364546ca7990957ee7ee369cde62b11406 # 0.8.0+261213
+      - uses: pvarki/python-tpp-preflight/.github/actions/tpp-manual@41b485b4229b088fdbbf4ef90a0f082bfe9dbf1c # 0.9.0+261219
         with:
           zips: ${{ runner.temp }}/preview.zip
       - name: Summarise the manual
