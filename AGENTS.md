@@ -198,7 +198,8 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   `feat/voice-murmur` branch of pvarki/opendefence-platform: `identity.py`, `tickets.py` and `channels.py` in
   `mumble/src/mumblermapi/`. Murmur listens on `mumble.<domain>`, TCP 64738, for the TAK server `tak.<domain>`.
 - ODVoice uses ODMain's in-ATAK API, version 1 (`contract/` in atak-kotlin-opendefence-mainplugin), for the thumb bar
-  alone. `contract/IN-ATAK.md` is the authority and `OdMainBar` is ODVoice's copy of the protocol.
+  alone. `contract/IN-ATAK.md` is the authority, its fixtures are `BarApiTest.kt` and `BarRegistryTest.kt` in ODMain's
+  `:core` tests, and `OdMainBar` is ODVoice's copy of the protocol.
 - Device steps are proposed, never run unasked. Only SDK-signed debug builds go on test handsets; a signer change
   needs an uninstall.
 - Logging is settled: logcat through JUL (logger `ODVoice` in `:core`), with the AUDIT level for security events;
