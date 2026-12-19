@@ -190,14 +190,15 @@
     columns: (auto, 1fr),
     stroke: none,
     [*Bluetooth PTT button*], [Works with ATAK in the background and the device locked. Pick it in the pane's
-      *Settings → Devices*.],
+      *Settings → Devices*. Tested with the Pryme PTT-Z mini.],
     [*Volume up*], [Turn on *Volume-up PTT* in the pane's *Settings → TX/RX*. Volume up then talks in ATAK, in other apps and with
       the device locked, and no longer changes the volume.],
     [*Samsung Active Key*], [On Samsung XCover and Tab Active devices, with ATAK in front.],
     [*Headset PTT*], [Turn on *Headset PTT* in the pane's *Settings → TX/RX*. The talk button of a Bluetooth headset
       or Bluetooth PTT then
       talks in ATAK, in other apps and with the device locked. It works with devices whose talk button sends a talk
-      event, such as the FalconClaw FC-PTT. Android asks for the Bluetooth permission when you turn it on.],
+      event, such as the FalconClaw FC-PTT, the Killets B01 and the Killets IOS. Android asks for the Bluetooth
+      permission when you turn it on.],
   )
   Several inputs can be held at once: the transmission lasts until the last one is released.
 
@@ -216,6 +217,9 @@
   Pair a headset PTT such as the FC-PTT with one device only: in testing, an FC-PTT paired with two devices once sent a
   press to the other one. A press during a phone call is ignored, and a press held when the headset disconnects ends
   at once.
+
+  The Killets B01 and Killets IOS work through *Headset PTT*. Pair the B01 in Android's Bluetooth settings as *B01*,
+  not as *B01\_BLE*. Only their PTT button works: the other buttons send nothing, and the SOS button raises no alarm.
 
   == Bluetooth Headsets
 
