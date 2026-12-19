@@ -11,7 +11,7 @@ tag with only `atakVersion` in `gradle.properties` set to its line, and each is 
 
 ## Before the merge
 
-- Run `:audio`'s instrumented tests on a test handset, runs 1 to 5 in
+- Run `:audio`'s instrumented tests on a test handset: runs 1 to 5 in
   [README, Device tests](../README.md#device-tests). Run 2 keeps the platform debug key and must be refused on every
   call. Run 4 (N19) is expected to kill the test process; record its result. Run 5 tests the release build type: it
   fails, rather than skips, unless the test APK is SDK-signed and the release pins refuse it.
@@ -59,7 +59,7 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
    cd <scratch>/OpenDefenceVoice && PATH=<scratch>/bin:$PATH ./gradlew --no-daemon check :app:assembleCivRelease
    ```
 
-   `<scratch>/git-trap.log` must stay absent: if takdev calls `git`, stop and raise it with the maintainers. `check`
+   `<scratch>/git-trap.log` must stay absent: if takdev calls `git`, stop. `check`
    fails on the release APK's manifest surface, licence texts and protobuf schemas. Check by hand what it does not
    cover:
    - kotlin at its own package: `apkanalyzer dex packages --defined-only app/build/outputs/apk/civ/release/*.apk`

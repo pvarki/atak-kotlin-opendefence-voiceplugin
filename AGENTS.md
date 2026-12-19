@@ -20,7 +20,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   `sdk.path.<major.minor>`. Run every line's gate before a PR.
 - Instrumented tests, run by hand on a handset or emulator in five runs (README, Device tests): with the
   `takDebugKey*` settings, again with `-PforeignTestSigner=true`, the cases without `RECORD_AUDIO` with `noMic=true`
-  on a fresh install, N19 on its own, and before a release once more against the release build type:
+  on a fresh install, N19 on its own, and once more against the release build type:
   `./gradlew -PsdkFree=true -PreleaseCandidateTest=true :audio:connectedReleaseAndroidTest`. Each run skips the
   other runs' cases and still passes; the capture cases grant `RECORD_AUDIO` themselves. Without a device, compile
   both test APKs: `./gradlew -PsdkFree=true :audio:assembleDebugAndroidTest` and
@@ -228,7 +228,7 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
 - ktlint's official style through `.editorconfig`. Android Lint and `allWarningsAsErrors` are gates, with no
   baselines.
 - JUnit 4, kotlin-test and hand-written fakes; no mocking framework or Robolectric.
-- Every dependency needs the maintainers' approval.
+- Every dependency needs approval.
 - ODVoice's own files carry no licence header. A file derived from an open-source project keeps that project's SPDX
   identifier and a `Derived from <project> <path> at <commit>` header with the copyright and "modified by
   OpenDefence", and NOTICE lists the project. A third-party file taken unchanged keeps its own header.

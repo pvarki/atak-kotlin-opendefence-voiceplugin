@@ -240,7 +240,7 @@ by the Signed build workflow (step 6).
   copy wins.
 - **Build and test only:** ktlint, BouncyCastle for the test certificate authority, androidx.test for the instrumented
   tests, and JaCoCo. None reaches a runtime classpath.
-- Each runtime dependency is exact, hash-verified and approved by the maintainers. A new one in `:core` or `:app` is a
+- Each runtime dependency is exact, hash-verified and approved. A new one in `:core` or `:app` is a
   crown-jewel change.
 
 ## Logging
