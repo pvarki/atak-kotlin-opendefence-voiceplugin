@@ -136,6 +136,8 @@ fork's pull request would run its own copy of the workflow, so "Run workflows fr
 The last column is the SDK release that local and preflight builds use and that the deny rules are swept against. TPP
 builds each line against the newest patch release of it on artifacts.tak.gov.
 
+Origin: template v1.4.0+261118 (37bff02)
+
 ## Versioning
 
 `X.Y.Z+YYMMDD` in `.bumpversion.toml`, written into `gradle.properties` by `bump-my-version`. The Android
