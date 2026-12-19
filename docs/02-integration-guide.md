@@ -21,8 +21,9 @@ hardware: adding a BLE PTT device family.
 ## The voice server contract
 
 ODVoice is coded against the platform's voice server: Murmur, its agent and `mumblermapi`. The server side lives in
-pvarki/opendefence-platform. ODVoice follows `identity.py`, `tickets.py` and `channels.py` in
-`mumble/src/mumblermapi/`. Murmur listens on `mumble.<domain>`, TCP 64738, for the TAK server `tak.<domain>`.
+the `feat/voice-murmur` branch of pvarki/opendefence-platform. ODVoice follows `identity.py`, `tickets.py` and
+`channels.py` in `mumble/src/mumblermapi/`. Murmur listens on `mumble.<domain>`, TCP 64738, for the TAK server
+`tak.<domain>`.
 
 ### Identity
 

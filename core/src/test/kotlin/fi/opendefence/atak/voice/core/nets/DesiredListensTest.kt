@@ -81,7 +81,7 @@ class DesiredListensTest {
     }
 
     private companion object {
-        // The platform's mumble/src/mumblermapi/channels.py: TEAM_COLOURS and ROLES.
+        // The OpenDefence platform's mumble/src/mumblermapi/channels.py on feat/voice-murmur: TEAM_COLOURS and ROLES.
         val TEAM_COLOURS =
             listOf(
                 "White",
