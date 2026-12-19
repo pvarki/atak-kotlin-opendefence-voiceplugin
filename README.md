@@ -7,9 +7,49 @@
 [![TAK.gov TPP signed releases](https://img.shields.io/badge/TAK.gov%20TPP-signed%20releases-2da44e?labelColor=24292e)](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/releases/latest)
 [![Licence MPL 2.0](https://img.shields.io/badge/licence-MPL%202.0-6e7781?labelColor=24292e)](LICENSE)
 
-Push-to-talk voice for ATAK on the OpenDefence voice server (Murmur with the Deploy App integration). The developer
-docs are the site in [docs/](docs/00-overview.md), published with GitHub Pages from that folder as in the other
-OpenDefence plugins.
+An ATAK plugin that puts push-to-talk voice beside the map, on the OpenDefence platform's voice server.
+
+<!-- screenshot -->
+
+### Features
+
+- push-to-talk from the on-screen button, a Bluetooth PTT button, the volume-up key, the Samsung Active Key or a
+  headset's talk button
+- voice activation (VOX) on a wired, USB-C or Bluetooth headset, off until you turn it on
+- one net to talk in, and other nets to listen to at the same time
+- automatic listening to `Missions/Guard`, the mission nets open to you, and your ATAK team and role nets
+- who is in your net and who is talking
+- voice with ATAK in the background and the device locked
+- playback on a Bluetooth headset, a wired headset or the speaker
+- settings in the pane and in ATAK's Tool Preferences
+- texts in English and Finnish
+- a Voice button on ODMain's thumb bar, with ODMain in the same ATAK
+
+### Availability
+
+OD Voice is built for the OpenDefence platform. The platform runs a TAK server and a voice server side by side: Murmur,
+the Mumble server, with the Deploy App integration. OD Voice connects to the voice server with the client certificate
+ATAK already holds for the TAK server, so there is no password and no separate sign-in.
+
+It needs the platform's Deploy App voice service. With a TAK server that has none, the pane says "No service in
+connected TAK server".
+
+There is no connection to configure. The voice server's address comes from the TAK server ATAK is connected to, and the
+certificate comes from ATAK. When more than one Deploy App TAK server is connected, OD Voice asks which server's voice
+to use.
+
+### Built upon
+
+- ATAK: OD Voice uses the ATAK SDK's current plugin pattern (`IPlugin`, `IHostUIService`, `Pane`, `ToolbarItem`).
+- Mumble: a client of its own in plain Kotlin, over TLS 1.3, with its messages from
+  [protobuf-javalite](https://github.com/protocolbuffers/protobuf). Android's MediaCodec encodes the Opus voice.
+- TAK-XVoice: parts of the audio and PTT code derive from it (Apache License 2.0, see [NOTICE](NOTICE)).
+
+## Documentation
+
+The developer docs are the site in [docs/](docs/00-overview.md), published with GitHub Pages from that folder.
+
+## Modules
 
 - `:core` is plain Kotlin with no SDK: the Mumble protocol, TLS, identity and nets. Public CI builds and tests it.
 - `:audio` is the Android edge: audio, Bluetooth and PTT in the plugin APK's own process. It needs the Android SDK
@@ -18,11 +58,7 @@ OpenDefence plugins.
 - Every module compiles at ATAK's Kotlin level (2.2) and bundles nothing ATAK ships. The one exception is
   `:audio`'s kotlin-stdlib 2.2.0, for the APK's own process, where ATAK's copy does not exist. It ships in the
   APK at its own package, `kotlin`, where ATAK's copy wins inside ATAK's process.
-
-With ODMain in the same ATAK, Voice also has a button on ODMain's thumb bar that opens its pane; without ODMain
-nothing visible changes.
-
-[ATAK-NOTES.md](ATAK-NOTES.md) lists what ATAK and TAK.gov's Third-Party Pipeline do that a plugin has to work around.
+- [ATAK-NOTES.md](ATAK-NOTES.md) lists what ATAK and TAK.gov's Third-Party Pipeline do that a plugin has to work around.
 
 ## Prerequisites
 
