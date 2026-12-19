@@ -253,8 +253,8 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   reference, without descriptors. `check` fails on an added or a stale line and prints both. Known ceiling: a field
   or method a plugin class inherits, used through a plugin-typed receiver (`this` included), has the plugin class as
   its owner and is left out of the lock; review sees only the supertype's class line.
-- Every ATAK line checks against one rules file, and a line needs a reviewed sweep of its main.jar into the rules
-  before its first tag: 5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`,
+- Every ATAK line checks against one rules file, and a line needs its main.jar swept into the rules (`checkAtakLines`
+  refuses a line with no sweep record): 5.8 adds key-carrying equivalents of 5.6 APIs, such as `TakHttpClient2`,
   `CertificateManager.getSockFactory2`, `TLSUtils.createSSLSocketFactory2` and `com/atakmap/comms/authflow/`, and
   code that compiles on 5.6 reaches some 5.8 stores through APIs every line shares. A name that only 5.8 has fails the
   5.6 local gate and the 5.6 release build.

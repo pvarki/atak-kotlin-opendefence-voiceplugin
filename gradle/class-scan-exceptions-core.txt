@@ -3,7 +3,7 @@
 
 ## Voice's TLS (AGENTS.md J1 and J3): the TAK client key is loaded inside the dial supplier into an in-memory PKCS12
 ## store, the p12 bytes and password are zeroed after loading, and the server is checked with PKIX over an explicit
-## anchor set in an in-memory store. No class here opens ATAK's own stores. Security review: Street3r, 2026-11-18.
+## anchor set in an in-memory store. No class here opens ATAK's own stores. Reviewed 2026-11-18.
 allow fi/opendefence/atak/voice/core/tls/ClientKey class java/security/KeyStore
 allow fi/opendefence/atak/voice/core/tls/Dial class java/security/KeyStore
 allow fi/opendefence/atak/voice/core/tls/Tls class java/security/KeyStore

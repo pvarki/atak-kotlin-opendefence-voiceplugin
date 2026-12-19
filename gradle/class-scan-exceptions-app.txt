@@ -4,7 +4,7 @@
 ## Voice's identity (AGENTS.md J1): AtakIdentity reads the TAK client p12 and its password from ATAK's certificate and
 ## credential stores, per server first, inside the dial supplier before every dial, and loads them into an in-memory
 ## PKCS12 store; the bytes and password copies are zeroed after loading, and no :app field holds them. No other class
-## reads these stores. Security review: Street3r, 2026-11-19.
+## reads these stores. Reviewed 2026-11-19.
 allow fi/opendefence/atak/voice/AtakIdentity class com/atakmap/net/AtakCertificateDatabase
 allow fi/opendefence/atak/voice/AtakIdentity$read$1 class com/atakmap/net/AtakAuthenticationDatabase
 allow fi/opendefence/atak/voice/AtakIdentity$read$1 class com/atakmap/net/AtakAuthenticationCredentials
