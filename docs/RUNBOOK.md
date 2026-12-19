@@ -117,10 +117,8 @@ the line's patch releases, as takdev takes the newest patch there. TPP needs no 
 ## Publish (platform side)
 
 The plugin repo puts nothing on the update server. `pvarki/docker-atak-server` adds the TPP-signed APK and a regenerated
-`product.infz` under `update/<baseline>/`, behind CODEOWNERS on `update/`, and bumps its version.
-The platform then bumps the image in `k8s/app-tak`. Two checks are open: how ATAK picks the `update/<baseline>/`
-folder, and the exit test, in which a clean Play ATAK imports the data package, installs from the update server and
-joins voice with no other step.
+`product.infz` under `update/<baseline>/`, and bumps its version. The platform then bumps the image in
+`k8s/app-tak`.
 
 ## Support
 
