@@ -38,8 +38,9 @@ There is no connection to configure. The voice server's address comes from the T
 certificate comes from ATAK. When more than one Deploy App TAK server is connected, OD Voice asks which server's voice
 to use.
 
-### If you're looking for configurable voice plugin for TAK, check out [the XVoice plugin](https://github.com/TX-TAK/TAK-XVoice). 
-We appreciate the XVoice plugin as a model for ours. 
+### If you're looking for configurable voice plugin for TAK, check out [the XVoice plugin](https://github.com/TX-TAK/TAK-XVoice).
+
+We appreciate the XVoice plugin as a model for ours.
 
 ### Built upon
 
