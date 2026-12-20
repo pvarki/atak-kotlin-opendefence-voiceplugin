@@ -190,7 +190,7 @@
     columns: (auto, 1fr),
     stroke: none,
     [*Bluetooth PTT button*], [Works with ATAK in the background and the device locked. Pick it in the pane's
-      *Settings → Devices*. Tested with the Pryme PTT-Z mini.],
+      *Settings → Devices*. Tested with the Pryme PTT-Z mini and the Aina PTT Smart Button.],
     [*Volume up*], [Turn on *Volume-up PTT* in the pane's *Settings → TX/RX*. Volume up then talks in ATAK, in other apps and with
       the device locked, and no longer changes the volume.],
     [*Samsung Active Key*], [On Samsung XCover and Tab Active devices, with ATAK in front.],
@@ -212,7 +212,7 @@
 ]
 
 #tak-slide[
-  == Headset PTT Devices
+  == PTT Devices
 
   Pair a headset PTT such as the FC-PTT with one device only: in testing, an FC-PTT paired with two devices once sent a
   press to the other one. A press during a phone call is ignored, and a press held when the headset disconnects ends
@@ -220,6 +220,10 @@
 
   The Killets B01 and Killets IOS work through *Headset PTT*. Pair the B01 in Android's Bluetooth settings as *B01*,
   not as *B01\_BLE*. Only their PTT button works: the other buttons send nothing, and the SOS button raises no alarm.
+
+  To pair an Aina PTT Smart Button, hold its three buttons for 3 s, tap *Scan for PTT devices*, tap *Use* on *ASB…*
+  and accept Android's pairing prompt. Some devices ask twice. Afterwards the Aina reconnects without asking. Only its
+  green button is the PTT; the yellow and red buttons do nothing.
 
   == Bluetooth Headsets
 

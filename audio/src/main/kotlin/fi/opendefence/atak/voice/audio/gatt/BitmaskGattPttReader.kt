@@ -80,7 +80,8 @@ internal interface PttReader {
  * callbacks to it. Notifications and CCCD answers count only for the one characteristic subscribed to, by its handle
  * (instanceId) and UUID. The default connection parameters stay: no high-priority request.
  *
- * The device is never bonded: its GATT link is unauthenticated, an accepted residual risk. Without BLUETOOTH_CONNECT
+ * The reader never bonds a device: its GATT link is unauthenticated, an accepted residual risk, unless the device asks
+ * for encryption and the user accepts Android's own pairing prompt. Without BLUETOOTH_CONNECT
  * it logs one WARNING and keeps retrying, so the device connects once the grant is there.
  *
  * Threads: [open], [close], [bluetooth] and the link's work run on [scheduler], odvoice-audio; the platform's GATT
