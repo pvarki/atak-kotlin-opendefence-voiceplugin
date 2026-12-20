@@ -9,7 +9,7 @@
 
 An ATAK plugin that puts push-to-talk voice beside the map, on the OpenDefence platform's voice server.
 
-<!-- screenshot -->
+<img src="docs/images/odvoice-net.png" alt="OD Voice under the ATAK map, connected to a server, on the Missions/Guard net with one member and the HOLD TO TX button." width="360">
 
 ### Features
 
@@ -201,3 +201,5 @@ upgrades. Every line carries the same version.
 OpenDefence Voice is licensed under the Mozilla Public License 2.0 ([LICENSE](LICENSE)). The parts that
 [NOTICE](NOTICE) lists are open-source software under their own licences, and their texts are the `LICENSE-*.txt`
 files. The APK carries LICENSE, NOTICE and those texts under `assets/licenses/`.
+
+<sub>Map in the screenshot © National Land Survey of Finland (MML), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
