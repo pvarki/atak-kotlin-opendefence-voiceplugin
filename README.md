@@ -2,7 +2,7 @@
 
 [![Release](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/actions/workflows/push_to_main.yml/badge.svg)](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/actions/workflows/push_to_main.yml)
 [![Vulnerabilities](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/actions/workflows/vulnerabilities.yml/badge.svg)](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/actions/workflows/vulnerabilities.yml)
-[![Version 1.24.3+261220](https://img.shields.io/badge/version-1.24.3+261220-0969da?labelColor=24292e)](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/releases)
+[![Version 1.24.4+261220](https://img.shields.io/badge/version-1.24.4+261220-0969da?labelColor=24292e)](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/releases)
 [![ATAK 5.6 to 5.9](https://img.shields.io/badge/ATAK-5.6%20to%205.9-5b6b2e?labelColor=24292e)](#support)
 [![TAK.gov TPP signed releases](https://img.shields.io/badge/TAK.gov%20TPP-signed%20releases-2da44e?labelColor=24292e)](https://github.com/pvarki/atak-kotlin-opendefence-voiceplugin/releases/latest)
 [![Licence MPL 2.0](https://img.shields.io/badge/licence-MPL%202.0-6e7781?labelColor=24292e)](LICENSE)
@@ -38,8 +38,9 @@ There is no connection to configure. The voice server's address comes from the T
 certificate comes from ATAK. When more than one Deploy App TAK server is connected, OD Voice asks which server's voice
 to use.
 
-### If you're looking for configurable voice plugin for TAK, check out [the XVoice plugin](https://github.com/TX-TAK/TAK-XVoice). 
-We appreciate the XVoice plugin as a model for ours. 
+### If you're looking for configurable voice plugin for TAK, check out [the XVoice plugin](https://github.com/TX-TAK/TAK-XVoice).
+
+We appreciate the XVoice plugin as a model for ours.
 
 ### Built upon
 
