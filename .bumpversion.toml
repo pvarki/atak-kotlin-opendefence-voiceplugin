@@ -10,3 +10,13 @@ calver_format = "{0Y}{0M}{0D}"
 filename = "gradle.properties"
 search = "pluginVersion={current_version}"
 replace = "pluginVersion={new_version}"
+
+[[tool.bumpversion.files]]
+filename = "README.md"
+search = "[![Version {current_version}]"
+replace = "[![Version {new_version}]"
+
+[[tool.bumpversion.files]]
+filename = "README.md"
+search = "/badge/version-{current_version}-"
+replace = "/badge/version-{new_version}-"

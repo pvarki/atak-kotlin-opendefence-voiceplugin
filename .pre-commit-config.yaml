@@ -203,19 +203,19 @@ repos:
         stages: [pre-commit]
         entry: 'setSessionId\s*\((?!captureSession\(\)\))'
         files: "^audio/src/main/kotlin/fi/opendefence/atak/voice/audio/playback/"
-      # Manual screenshots carry no EXIF, GPS or XMP metadata, which can hold a position, a device or a name.
+      # Doc screenshots carry no EXIF, GPS or XMP metadata, which can hold a position, a device or a name.
       - id: manual-images-clean
-        name: Manual images carry no metadata
+        name: Doc images carry no metadata
         language: pygrep
         stages: [pre-commit]
         entry: 'Exif\x00\x00|eXIf|<x:xmpmeta|http://ns\.adobe\.com/xap/'
-        files: '^docs/user_manual/images/.*\.(?i:png|jpe?g)$'
+        files: '^docs/(user_manual/)?images/.*\.(?i:png|jpe?g)$'
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # Manual screenshots stay small: the PDF goes into every APK.
+      # Doc screenshots stay small: the manual's PDF goes into every APK.
       - id: check-added-large-files
-        name: Manual images are 400 kB or less
+        name: Doc images are 400 kB or less
         stages: [pre-commit]
         args: [--maxkb=400]
-        files: "^docs/user_manual/images/"
+        files: "^docs/(user_manual/)?images/"
