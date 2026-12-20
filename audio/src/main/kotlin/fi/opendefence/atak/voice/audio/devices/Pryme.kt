@@ -11,8 +11,8 @@ import java.util.UUID
  * which carries a button-state byte: any non-zero value is the PTT held, until wire-format documentation tells the
  * buttons apart. XV's second service UUID, taken from the Vx APK, is dropped.
  *
- * The name prefix is the "PTT-Z" family's; the advertised name is not verified on the unit tested, where the service
- * match alone found it.
+ * The name prefix is the "PTT-Z" family's: a PTT-Z mini advertises as "PTT-Z" and works unbonded through 0xFFE0 and
+ * 0xFFE1. Its separate classic Bluetooth entry carries only audio.
  */
 internal val PRYME =
     GattPttConfig(

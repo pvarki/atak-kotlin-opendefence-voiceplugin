@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 /** The Pryme config: its HM-10 service is scanned for, and any non-zero state byte is the PTT held. */
 class PrymeTest {
     @Test
-    fun `it is the only device family`() = assertEquals(listOf(PRYME), DEVICES)
+    fun `the device list holds Pryme and Aina, in that order`() = assertEquals(listOf(PRYME, AINA), DEVICES)
 
     @Test
     fun `the full mask makes any non-zero state byte the PTT held`() = assertEquals(0xFF, PRYME.pttMask)
