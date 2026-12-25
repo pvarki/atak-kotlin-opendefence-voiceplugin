@@ -9,6 +9,9 @@ import fi.opendefence.atak.voice.audio.ipc.redactMac
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 
+/** A connection that came up has this long to finish discovery and the CCCD write, or it is dropped and retried. */
+internal const val SETUP_TIMEOUT_MS = 15_000L
+
 /** The platform side of [GattPttLink], one connection [C] at a time. Every call runs on odvoice-audio. */
 internal interface GattPort<C : Any> {
     /** Whether Bluetooth is on now. */
@@ -44,7 +47,9 @@ internal interface GattPort<C : Any> {
  * - [open] connects. A connection that comes up discovers services and subscribes to the first of [configs] the
  *   device offers. The link is up ([onLink] true) only once the device confirmed the CCCD write; only then do
  *   notifications become edges ([PttBit]) and does the backoff start over.
- * - A loss, a failed discovery or a failed subscription closes the connection, reports a link that was up as down,
+ * - A connection that came up and has not had its CCCD write confirmed within [SETUP_TIMEOUT_MS] counts as lost: a
+ *   device that never answers discovery or the write would otherwise hold the link down without a retry.
+ * - A loss, a failed discovery, a failed subscription or the setup timeout closes the connection, reports a link that was up as down,
  *   and reconnects. A link that was up waits with autoConnect at once: the platform holds that connection and wakes
  *   the device when the PTT comes back, while an app timer stops in deep sleep (the APK holds no wakelock). Before
  *   the first link, and after a failed reconnect, it retries on timers: directly with growing delays
@@ -71,6 +76,7 @@ internal class GattPttLink<C : Any>(
     private var bit: PttBit? = null // set exactly while the link is up
     private var attempt = 0
     private var retry: ScheduledFuture<*>? = null
+    private var setup: ScheduledFuture<*>? = null // armed from a connection's coming up until its subscription
     private var offReported = false
 
     fun open() = connect(autoConnect = false)
@@ -83,7 +89,18 @@ internal class GattPttLink<C : Any>(
     }
 
     fun connected(c: C) {
-        if (current(c) && !port.discover(c)) lost()
+        if (!current(c)) return
+        if (bit == null && setup == null) {
+            setup =
+                scheduler.after(SETUP_TIMEOUT_MS) {
+                    setup = null
+                    if (current(c) && bit == null) {
+                        Log.w(TAG, "PTT device ${redactMac(address)}: not subscribed within ${SETUP_TIMEOUT_MS / 1000} s")
+                        lost()
+                    }
+                }
+        }
+        if (!port.discover(c)) lost()
     }
 
     fun disconnected(c: C) {
@@ -120,6 +137,7 @@ internal class GattPttLink<C : Any>(
             lost()
             return
         }
+        cancelSetup()
         attempt = 0
         offReported = false
         bit = PttBit(config.pttMask, onPtt)
@@ -192,6 +210,7 @@ internal class GattPttLink<C : Any>(
         val c = connection
         connection = null
         subscribing = null
+        cancelSetup()
         if (c != null) port.close(c)
         if (bit == null) return
         bit = null
@@ -212,5 +231,10 @@ internal class GattPttLink<C : Any>(
     private fun cancelRetry() {
         retry?.cancel(false)
         retry = null
+    }
+
+    private fun cancelSetup() {
+        setup?.cancel(false)
+        setup = null
     }
 }
