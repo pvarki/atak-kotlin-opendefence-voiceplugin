@@ -35,6 +35,7 @@ import fi.opendefence.atak.voice.core.VoiceClient
 import fi.opendefence.atak.voice.core.VoiceHost
 import fi.opendefence.atak.voice.core.VoiceState
 import fi.opendefence.atak.voice.devices.HoldKey
+import fi.opendefence.atak.voice.devices.KeyHolds
 import fi.opendefence.atak.voice.devices.SamsungKey
 import gov.tak.api.commons.graphics.Bitmap
 import gov.tak.api.plugin.IPlugin
@@ -101,7 +102,8 @@ internal fun timePress(
  *
  * Key sources: on a Samsung model with the Active Key ([SamsungKey]), a [HoldKey] reads
  * ATAK's key events while ATAK is in the foreground and presses INPUT_KEY, and so does volume up while the user's
- * "Volume-up PTT" is on ([VoicePrefs.volumeKeyPtt]); volume down stays ATAK's. The key listener is
+ * "Volume-up PTT" is on ([VoicePrefs.volumeKeyPtt]); volume down stays ATAK's. Both press INPUT_KEY through one
+ * [KeyHolds], so releasing one key never ends a press the other still holds. The key listener is
  * on ATAK's MapView only while a key needs it. Turning the setting off, voice off and the stop release a press; the
  * stop also unregisters the listener. ATAK's own volume-key listener, VolumeSwitchManager, which cycles the map layers,
  * is disabled while volume up is a hold key and voice is on, and enabled again otherwise ([atakVolumeSwitch]). The
@@ -158,6 +160,7 @@ class VoicePlugin(
     private var watcher: NetworkAvailabilityWatcher? = null
     private var samsungKey: HoldKey? = null
     private var volumeKey: HoldKey? = null // only while the user's Volume-up PTT is on
+    private val keyHolds = KeyHolds { ptt(IVoicePlant.INPUT_KEY, it) } // both keys press the one key input
     private var keysListening = false // [keys] is on the MapView
     private var volumeSwitchOff = false // ATAK's VolumeSwitchManager disabled by us
     private var inFront = false // ATAK's window has focus, on main
@@ -354,7 +357,7 @@ class VoicePlugin(
                     // ATAK's data directory: the plugin's code runs as ATAK, which cannot write the APK's own.
                     prefs = VoicePrefs(atak.getSharedPreferences(VoicePrefs.FILE, Context.MODE_PRIVATE))
                     if (SamsungKey.supported(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())) {
-                        samsungKey = HoldKey(SamsungKey.KEY_CODE) { ptt(IVoicePlant.INPUT_KEY, it) }
+                        samsungKey = HoldKey(SamsungKey.KEY_CODE) { keyHolds.key(it) }
                     }
                     if (prefs?.volumeKeyPtt == true) volumeKey = volumeUpKey()
                     listenKeys()
@@ -779,7 +782,7 @@ class VoicePlugin(
         render()
     }
 
-    private fun volumeUpKey() = HoldKey(KeyEvent.KEYCODE_VOLUME_UP) { ptt(IVoicePlant.INPUT_KEY, it) }
+    private fun volumeUpKey() = HoldKey(KeyEvent.KEYCODE_VOLUME_UP) { keyHolds.key(it) }
 
     // "Volume-up PTT": stored and sent, then volume up becomes a hold key, or stops being one, releasing a press in
     // progress (the late up then reaches ATAK, which acts on the down only).
