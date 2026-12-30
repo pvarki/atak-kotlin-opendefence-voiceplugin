@@ -339,6 +339,7 @@
   #table(
     columns: (auto, 1fr),
     stroke: none,
+    table.header([*Message*], [*What to do*]),
     [Connect ATAK to the TAK server first], [Connect ATAK to your TAK server. Voice follows.],
     [No service in connected TAK server], [Your TAK server offers no Deploy App Voice service. OD Voice requires it.
       Ask your administrator.],
@@ -360,6 +361,7 @@
   #table(
     columns: (auto, 1fr),
     stroke: none,
+    table.header([*Message*], [*What to do*]),
     [Audio service not running, PTT does nothing], [Turn *Voice on* off and on, or restart ATAK.],
     [Audio service not trusted, Audio service refused], [The plugin is not installed correctly. Reinstall it from
       where your unit gets its plugins, or ask your administrator.],
