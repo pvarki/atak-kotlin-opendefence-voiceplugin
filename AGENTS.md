@@ -35,6 +35,9 @@ The build conventions come from OpenDefence's ATAK Kotlin plugin template.
   it in the same PR as any change a user sees. CI's `manual-preview` job builds the PDF as the release does, with
   python-tpp-preflight's `tpp-manual` action and OpenDefence's template; the release adds it to the TPP zips
   (MAINTAINING.md, User manual).
+- Manual check, in every PR: a change a user sees updates the user manual's text and screenshots in the same PR, and
+  the built PDF (CI's `manual-preview`) is checked against `docs/user_manual/STYLE.md`: layout, page breaks and
+  screenshot sizes. A PR that changes nothing a user sees says "No manual change".
 - Version bump, once per PR, last: `bump-my-version bump patch|minor|major`.
 - Hooks, once per clone, with prek installed per user (`uv tool install prek`):
   `prek install --hook-type pre-commit --hook-type commit-msg`.
