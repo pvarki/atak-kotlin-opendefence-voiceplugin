@@ -167,6 +167,44 @@ class GattPttLinkTest {
     }
 
     @Test
+    fun `a connection that is not subscribed within the setup timeout is lost and retried`() {
+        link.open()
+        val c = port.connects.single()
+        link.connected(c) // discovery started, never answered
+        scheduler.advance(SETUP_TIMEOUT_MS - 1)
+        assertEquals(emptyList(), port.closes, "dropped before the timeout")
+        scheduler.advance(1)
+        assertEquals(listOf(c), port.closes)
+        assertEquals(emptyList(), links, "a link that was never up reported")
+        assertTrue(Log.lines.any { "not subscribed within 15 s" in it })
+        assertTrue(Log.lines.none { ADDRESS in it }, "a full address in the log")
+        advanceUntil { port.connects.size > 1 }
+        assertEquals(false, port.connects.last().auto, "retried directly, on the backoff")
+        val d = port.connects.last()
+        link.connected(d)
+        link.discovered(d, true) // the CCCD write never answered
+        scheduler.advance(SETUP_TIMEOUT_MS)
+        assertEquals(listOf(c, d), port.closes)
+    }
+
+    @Test
+    fun `the setup timeout ends with the subscription, a loss and the close`() {
+        up()
+        assertEquals(0, scheduler.queued, "a timer left after the subscription")
+        scheduler.advance(SETUP_TIMEOUT_MS)
+        assertEquals(listOf(true), links, "the timeout dropped a link that was up")
+
+        val other = GattPttLink(port, listOf(CONFIG), ADDRESS, scheduler, {}, { links += it }, {})
+        other.open()
+        val c = port.connects.last()
+        other.connected(c)
+        other.connected(c) // a repeated callback arms no second timer
+        assertEquals(1, scheduler.queued)
+        other.close()
+        assertEquals(0, scheduler.queued, "a timer left after the close")
+    }
+
+    @Test
     fun `a failed reconnect after a loss waits again with autoConnect`() {
         link.disconnected(up())
         assertEquals(5_000L to true, failAndWait())
